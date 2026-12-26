@@ -251,6 +251,8 @@ export function createStudio(inFrame = false) {
     /** Shows a layer in another place while it is dragged, without changing the document. */
     place: (scene: string, layer: string, placement: Placement) => player?.place(scene, layer, placement),
     mount(element: HTMLElement) { container = element },
+    /** Include pending edits without clearing errors or logging another user command. */
+    currentDocument: () => queue.then(() => document.value),
     /** Everything another player needs to show the same instant. */
     snapshot: async () => {
       await queue

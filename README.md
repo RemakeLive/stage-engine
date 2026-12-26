@@ -171,6 +171,11 @@ bun run test:browser
 Run `node scripts/pack-studio.mjs` to build the static studio archive for a web host.
 Serve its contents together, with anonymous CORS for modules, fonts and WebAssembly.
 Load `index.html?embed=1` in a fresh `sandbox="allow-scripts allow-downloads"` iframe per project.
+The studio uses `allow-downloads` for Save as JSON (including Ctrl/Cmd+S) and Export HTML.
+Omit it if the host intentionally blocks file downloads. The studio can request a download
+but cannot confirm that the browser saved the file. Keep the studio origin opaque.
+The nested player only has `allow-scripts`.
+
 On frame load, transfer a MessagePort to its content window.
 
 ```js

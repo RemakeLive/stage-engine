@@ -101,9 +101,10 @@ async function create() {
   closeProject()
   if (await run('new_document')) openLibrary()
 }
-function save() {
+async function save() {
   closeProject()
-  const url = URL.createObjectURL(new Blob([JSON.stringify(document.value, null, 2)], { type: 'application/json' }))
+  const project = await studio.currentDocument()
+  const url = URL.createObjectURL(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' }))
   Object.assign(globalThis.document.createElement('a'), { href: url, download: 'stage.json' }).click()
   URL.revokeObjectURL(url)
 }
@@ -122,13 +123,13 @@ async function openFile(event: Event) {
   }
 }
 async function exportHtml() {
-  if (await run('export_html')) say('HTML descargado. Se abre sin conexión.')
+  if (await run('export_html')) say('Se solicitó la descarga del HTML.')
 }
 function flushSave() { if (timer !== undefined) store() }
 function store() {
   clearTimeout(timer)
   timer = undefined
-  if (embedded) { save(); return }
+  if (embedded) return
   try {
     localStorage.setItem(storage, JSON.stringify(document.value))
     saved.value = true
@@ -197,6 +198,15 @@ function shortcut(event: KeyboardEvent) {
   const command = event.ctrlKey || event.metaKey
   if (command && key === 's') {
     event.preventDefault()
+    if (embedded) {
+      // Ctrl/Cmd+S does not commit a focused input like clicking the menu does.
+      if (event.target instanceof HTMLInputElement || (event.target instanceof HTMLTextAreaElement && event.target.closest('.field'))) {
+        event.target.blur()
+        event.target.focus({ preventScroll: true })
+      }
+      save()
+      return
+    }
     store()
     if (saved.value) say('Guardado en este navegador')
     return
@@ -348,7 +358,7 @@ onBeforeUnmount(() => {
     <dialog ref="help" :aria-label="t('Atajos de teclado')" @click.self="help?.close()">
       <div>
         <header><h2>{{ t('Atajos de teclado') }}</h2><button class="icon" :aria-label="t('Cerrar')" @click="help?.close()"><X /></button></header>
-        <dl><template v-for="[keys, action] in [['Ctrl Z', 'Deshacer'], ['Ctrl Mayús Z', 'Rehacer'], ['Ctrl S', 'Guardar en este navegador'], ['Ctrl D', 'Duplicar la capa'], ['Supr', 'Eliminar la capa'], ['Flechas', 'Mover la capa 1 px, o cambiar de diapositiva si no hay capa elegida'], ['Mayús + flechas', 'Mover la capa 10 px'], ['Espacio', 'Reproducir o pausar; en una secuencia, avanzar'], ['Ctrl Enter', 'Aplicar el código'], ['Alt al arrastrar', 'Ignorar las guías']]" :key="keys"><dt>{{ t(keys as Message) }}</dt><dd>{{ t(action as Message) }}</dd></template></dl>
+        <dl><template v-for="[keys, action] in [['Ctrl Z', 'Deshacer'], ['Ctrl Mayús Z', 'Rehacer'], ['Ctrl S', embedded ? 'Guardar como JSON' : 'Guardar en este navegador'], ['Ctrl D', 'Duplicar la capa'], ['Supr', 'Eliminar la capa'], ['Flechas', 'Mover la capa 1 px, o cambiar de diapositiva si no hay capa elegida'], ['Mayús + flechas', 'Mover la capa 10 px'], ['Espacio', 'Reproducir o pausar; en una secuencia, avanzar'], ['Ctrl Enter', 'Aplicar el código'], ['Alt al arrastrar', 'Ignorar las guías']]" :key="keys"><dt>{{ t(keys as Message) }}</dt><dd>{{ t(action as Message) }}</dd></template></dl>
       </div>
     </dialog>
   </div>

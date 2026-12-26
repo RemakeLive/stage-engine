@@ -67,7 +67,7 @@ const translations = {
   "Reproducir o pausar; en una secuencia, avanzar": "Play or pause; in a sequence, advance",
   "Aplicar el código": "Apply code",
   "Ignorar las guías": "Ignore guides",
-  "HTML descargado. Se abre sin conexión.": "HTML downloaded. It opens offline.",
+  "Se solicitó la descarga del HTML.": "HTML download requested.",
   "No se pudo guardar. Usa Proyecto → Guardar como JSON.": "Could not save. Use Project → Save as JSON.",
   "No se pudo leer el proyecto guardado.": "Could not read the saved project.",
   "Desde el principio": "From the beginning",
