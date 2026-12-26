@@ -9,7 +9,7 @@ function run(args, cwd = '.') {
 run(['run', 'build:playground'])
 await copyFile('LICENSE', 'dist-playground/LICENSE')
 await writeFile('dist-playground/package.json', JSON.stringify({
-  name: '@remakelive/stage-studio', version: '0.1.0', license: 'MIT',
+  name: '@remakelive/stage-studio', version: '0.1.1', license: 'MIT',
   files: ['index.html', 'assets', 'thumbnails', 'stage.svg'],
 }, null, 2))
 run(['pm', 'pack', '--destination', '..'], 'dist-playground')

@@ -168,6 +168,10 @@ bun run test:browser
 
 ### Embed an independent project
 
+When the host already provides a project picker, use `index.html?embed=1&examples=0`
+to hide the example gallery in the Project menu. File actions and shortcuts remain
+available. The standalone editor always includes the gallery.
+
 Run `node scripts/pack-studio.mjs` to build the static studio archive for a web host.
 Serve its contents together, with anonymous CORS for modules, fonts and WebAssembly.
 Load `index.html?embed=1` in a fresh `sandbox="allow-scripts allow-downloads"` iframe per project.

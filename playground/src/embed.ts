@@ -3,8 +3,10 @@ import type { Studio } from './studio.ts'
 import { setLocale } from './i18n.ts'
 import { examples } from './examples.ts'
 
+const query = new URLSearchParams(location.search)
 export const embedded = window.parent !== window && window.origin === 'null'
-  && new URLSearchParams(location.search).get('embed') === '1'
+  && query.get('embed') === '1'
+export const showExamples = !embedded || query.get('examples') !== '0'
 
 // Each host project gets a fresh studio. Neither the port nor the host document
 // is accessible to the opaque player running the project's component scripts.
