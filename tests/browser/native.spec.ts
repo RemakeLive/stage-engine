@@ -123,6 +123,8 @@ onMounted(async () => {
 
 for (const [width, height] of sizes) {
   test(`the editor fits in ${width} × ${height}`, async ({ page }) => {
+    // This covers many interactive tab transitions; CI software rendering can be slow.
+    test.setTimeout(90_000)
     await page.setViewportSize({ width, height })
     await page.goto('/#overlay')
     const iframe = page.locator('.stage iframe')
