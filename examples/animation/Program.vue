@@ -3,7 +3,7 @@ defineProps<{ rows: string[][]; ink: string; accent: string }>()
 </script>
 <template>
   <section class="flex flex-col justify-center h-full" :style="{ color: ink }">
-    <div v-for="row in rows" :key="row[0]" class="flex items-baseline"><time :style="{ color: accent }"><b data-motion="hour">{{ row[0] }}</b></time><h2><b data-motion="show">{{ row[1] }}</b></h2></div>
+    <div v-for="row in rows" :key="row[0]" class="flex items-center"><time :style="{ color: accent }"><b data-motion="hour">{{ row[0] }}</b></time><h2><b data-motion="show">{{ row[1] }}</b></h2></div>
   </section>
 </template>
 <style scoped>

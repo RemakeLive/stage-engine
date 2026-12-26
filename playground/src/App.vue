@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t, locale, setLocale, type Locale, type Message } from './i18n.ts'
 import { ChevronDown, Clock3, Download, FilePlus2, FolderOpen, Keyboard, Layers, LibraryBig, Moon, AudioLines, Volume2, VolumeX, Redo2, Save, SlidersHorizontal, Sun, Undo2, X, Zap, Eye } from '@lucide/vue'
-import { ChevronUp, Check, LoaderCircle } from '@lucide/vue'
+import { ChevronUp, Check, LoaderCircle, Pencil } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { StageDocument } from '../../src/index.ts'
 import { bindKeyboard, type StagePlayer } from '../../src/player/index.ts'
@@ -31,7 +31,29 @@ const mobile = ref<'left' | 'main' | 'side'>('main')
 const file = ref('')
 const connected = ref(false)
 const menu = ref(false)
-const help = ref(false)
+const help = ref<HTMLDialogElement>()
+const projectButton = ref<HTMLButtonElement>()
+const currentExample = ref('')
+function closeProject() {
+  if (!menu.value) return
+  menu.value = false
+  projectButton.value?.focus()
+}
+function onProjectBlur(event: FocusEvent) {
+  if (event.relatedTarget instanceof Node && !(event.currentTarget as HTMLElement).contains(event.relatedTarget)) menu.value = false
+}
+function navigateTabs(event: KeyboardEvent) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+  const current = (event.target as HTMLElement).closest<HTMLButtonElement>('[role=tab]')
+  if (!current) return
+  event.preventDefault()
+  event.stopPropagation()
+  const items = [...current.parentElement!.querySelectorAll<HTMLButtonElement>('[role=tab]')]
+  const next = items.indexOf(current) + (event.key === 'ArrowRight' ? 1 : -1)
+  const index = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (next + items.length) % items.length
+  items[index]!.focus()
+  items[index]!.click()
+}
 const saved = ref(false)
 const notice = ref<Message | ''>('')
 function storedValue(key: string) {
@@ -66,18 +88,19 @@ function openLibrary() {
   mobile.value = 'left'
 }
 async function example(name: string) {
-  menu.value = false
+  closeProject()
   if (!await run('load_example', { name })) return
+  currentExample.value = name
   history.replaceState(null, '', `#${name}`)
   bottom.value = (name === 'webgl' || name === 'impact' || name === 'music') ? 'audio' : 'time'
   mobile.value = 'main'
 }
 async function create() {
-  menu.value = false
+  closeProject()
   if (await run('new_document')) openLibrary()
 }
 function save() {
-  menu.value = false
+  closeProject()
   const url = URL.createObjectURL(new Blob([JSON.stringify(document.value, null, 2)], { type: 'application/json' }))
   Object.assign(globalThis.document.createElement('a'), { href: url, download: 'stage.json' }).click()
   URL.revokeObjectURL(url)
@@ -86,7 +109,7 @@ async function openFile(event: Event) {
   const input = event.target as HTMLInputElement
   const source = input.files?.[0]
   if (!source) return
-  menu.value = false
+  closeProject()
   mobile.value = 'main'
   try {
     await run('set_document', { document: JSON.parse(await source.text()) as StageDocument })
@@ -152,6 +175,7 @@ async function restart() {
   await run('play')
   if (scene.value?.duration && !inSequence.value) rehearsing.value = scene.value.id
 }
+const audioLabel = computed(() => !studio.audioEnabled.value ? t('Activar audio') : studio.volume.value ? t('Silenciar mezcla') : t('Restaurar volumen'))
 let previousVolume = 1
 function sound() {
   if (!studio.audioEnabled.value) return studio.enableAudio()
@@ -160,8 +184,13 @@ function sound() {
 }
 function shortcut(event: KeyboardEvent) {
   const key = event.key.toLowerCase()
-  if (key === 'escape') menu.value = help.value = wide.value = false
-  if (help.value) return
+  if (help.value?.open) return
+  if (key === 'escape') {
+    closeProject()
+    wide.value = false
+    return
+  }
+  if (menu.value) return
   const command = event.ctrlKey || event.metaKey
   if (command && key === 's') {
     event.preventDefault()
@@ -206,7 +235,10 @@ onMounted(async () => {
   else await example('animation')
   ready = true
   // An edited example is no longer the example: reloading must open the edited one.
-  watch(past, () => { if (location.hash) history.replaceState(null, '', location.pathname) })
+  watch(past, () => {
+    currentExample.value = ''
+    if (location.hash) history.replaceState(null, '', location.pathname)
+  })
   disconnect = connectControl(studio, value => { connected.value = value })
 })
 onBeforeUnmount(() => {
@@ -223,67 +255,82 @@ onBeforeUnmount(() => {
 <style src="./workspace.css"></style>
 
 <template>
-  <div class="app" :class="`show-${mobile}`">
+  <div class="app" :class="[`show-${wide ? 'main' : mobile}`, { wide, collapsed }]" @keydown="navigateTabs">
     <header class="top">
       <h1><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 8h20v5H2zM6 14.5h24v5H6zM2 21h14v5H2z" /></svg><span>Stage Engine</span></h1>
-      <div class="project">
-        <button :aria-expanded="menu" :aria-label="t('Proyecto')" @click="menu = !menu"><FolderOpen /><span>{{ t('Proyecto') }}</span><ChevronDown /></button>
-        <div v-if="menu" class="menu">
-          <h2>{{ t('Empezar desde un ejemplo') }}</h2>
-          <nav :aria-label="t('Ejemplos')" class="cards">
-            <button v-for="(item, id) in examples" :key="id" @click="example(String(id))"><img :src="`./thumbnails/example-${id}.jpg`" alt="" width="480" height="270"><span>{{ item.document.name }}<small>{{ t(exampleCategories[id as keyof typeof exampleCategories]) }}</small></span></button>
+      <div class="project" @focusout="onProjectBlur">
+        <button ref="projectButton" :aria-expanded="menu" aria-controls="project-menu" :title="t('Proyecto')" :aria-label="t('Proyecto')" @click="menu = !menu"><FolderOpen /><span>{{ t('Proyecto') }}</span><ChevronDown /></button>
+        <div v-if="menu" id="project-menu" class="menu">
+          <div class="file-actions">
+            <button @click="create"><FilePlus2 />{{ t('Documento nuevo') }}</button>
+            <button @click="upload!.click()"><FolderOpen />{{ t('Abrir un archivo JSON') }}</button>
+            <button @click="save"><Save />{{ t('Guardar como JSON') }}</button>
+            <button @click="closeProject(); help?.showModal()"><Keyboard />{{ t('Atajos de teclado') }}</button>
+          </div>
+          <h2>{{ t('Ejemplos') }}</h2>
+          <nav :aria-label="t('Ejemplos')" class="examples">
+            <button v-for="(item, id) in examples" :key="id" :aria-current="id === currentExample" @click="example(String(id))">
+              <img :src="`./thumbnails/example-${id}.jpg`" alt="" width="480" height="270">
+              <span>{{ item.document.name }}<small>{{ t(exampleCategories[id as keyof typeof exampleCategories]) }}</small></span>
+              <Check v-if="id === currentExample" />
+            </button>
           </nav>
-          <button @click="create"><FilePlus2 />{{ t('Documento nuevo') }}</button>
-          <button @click="upload!.click()"><FolderOpen />{{ t('Abrir un archivo JSON') }}</button>
-          <button @click="save"><Save />{{ t('Guardar como JSON') }}</button>
-          <button @click="help = true; menu = false"><Keyboard />{{ t('Atajos de teclado') }}</button>
         </div>
         <input ref="upload" type="file" accept=".json,application/json" :aria-label="t('Abrir un documento')" hidden @change="openFile">
       </div>
       <i class="gap" />
       <button class="icon" :aria-label="t('Deshacer')" :title="t('Deshacer (Ctrl Z)')" :disabled="!past.length" @click="run('undo')"><Undo2 /></button>
       <button class="icon" :aria-label="t('Rehacer')" :title="t('Rehacer (Ctrl Mayús Z)')" :disabled="!future.length" @click="run('redo')"><Redo2 /></button>
-      <input class="name" :aria-label="t('Nombre del proyecto')" :value="document.name" @change="run('update_document', { changes: { name: ($event.target as HTMLInputElement).value || null } })">
-      <span class="grow" />
+      <label class="project-title"><input class="name" :title="t('Nombre del proyecto')" :aria-label="t('Nombre del proyecto')" :value="document.name" @change="run('update_document', { changes: { name: ($event.target as HTMLInputElement).value || null } })"><Pencil /></label>
       <small class="status" role="status"><LoaderCircle v-if="busy" /><Check v-else-if="saved" />{{ busy ? t('Compilando…') : saved ? t('Guardado en este navegador') : '' }}</small>
       <select :aria-label="t('Idioma')" :title="t('Idioma')" :value="locale" @change="setLocale(($event.target as HTMLSelectElement).value as Locale)"><option value="es">ES</option><option value="en">EN</option></select>
       <button class="icon" :aria-label="light ? t('Tema oscuro') : t('Tema claro')" :title="light ? t('Tema oscuro') : t('Tema claro')" @click="light = !light"><Moon v-if="light" /><Sun v-else /></button>
-      <button class="primary" :aria-label="t('Exportar HTML')" :disabled="!bundle" @click="exportHtml"><Download /><span>{{ t('Exportar HTML') }}</span></button>
+      <button class="primary" :title="t('Exportar HTML')" :aria-label="t('Exportar HTML')" :disabled="!bundle" @click="exportHtml"><Download /><span>{{ t('Exportar HTML') }}</span></button>
     </header>
 
     <aside class="left">
       <nav role="tablist" :aria-label="t('Contenido y biblioteca')">
-        <button role="tab" :aria-selected="left === 'layers'" @click="left = 'layers'"><Layers />{{ t('Capas') }}</button>
-        <button role="tab" :aria-selected="left === 'library'" @click="left = 'library'"><LibraryBig />{{ t('Biblioteca') }}</button>
+        <button role="tab" :aria-selected="left === 'layers'" :tabindex="left === 'layers' ? 0 : -1" @click="left = 'layers'"><Layers />{{ t('Capas') }}</button>
+        <button role="tab" :aria-selected="left === 'library'" :tabindex="left === 'library' ? 0 : -1" @click="left = 'library'"><LibraryBig />{{ t('Biblioteca') }}</button>
       </nav>
       <Outline v-if="left === 'layers'" :studio="studio" @code="openCode" @library="openLibrary" />
       <Library v-else :studio="studio" @added="mobile = 'main'" />
     </aside>
 
-    <main :class="{ wide }">
+    <main>
       <Canvas v-model:wide="wide" :studio="studio" @library="openLibrary" />
       <p v-if="error || failures.length" role="alert"><span>{{ [error, ...failures].filter(Boolean).join('\n') }}</span><button class="icon" :aria-label="t('Cerrar el aviso')" @click="error = ''; failures = []"><X /></button></p>
-      <Transport :studio="studio" :playing="playing" @restart="restart" @toggle="toggle" />
-      <section v-show="!wide" class="bottom" :class="{ collapsed }">
+    </main>
+
+    <section class="dock">
+      <div class="playback">
+        <Transport :studio="studio" :playing="playing" @restart="restart" @toggle="toggle" />
+      </div>
+      <div v-show="!wide" class="dock-tabs">
         <nav role="tablist" :aria-label="t('Tiempo, señales y audio')">
-          <button role="tab" :aria-selected="!collapsed && bottom === 'time'" @click="bottom = 'time'; collapsed = false"><Clock3 />{{ t('Tiempo') }}</button>
-          <button role="tab" :aria-selected="!collapsed && bottom === 'signals'" @click="bottom = 'signals'; collapsed = false"><Zap />{{ t('Señales') }}</button>
-          <button role="tab" :aria-selected="!collapsed && bottom === 'audio'" @click="bottom = 'audio'; collapsed = false"><AudioLines />{{ t('Audio') }}</button>
-          <span class="grow" />
-          <button class="icon" :aria-label="!studio.audioEnabled.value ? t('Activar audio') : studio.volume.value ? t('Silenciar mezcla') : t('Restaurar volumen')" :aria-pressed="studio.audioEnabled.value && !!studio.volume.value" @click="sound"><Volume2 v-if="studio.audioEnabled.value && studio.volume.value" /><VolumeX v-else /></button>
-          <button class="icon" :aria-label="collapsed ? t('Mostrar panel inferior') : t('Ocultar panel inferior')" :aria-expanded="!collapsed" @click="collapsed = !collapsed"><ChevronUp v-if="collapsed" /><ChevronDown v-else /></button>
+          <button role="tab" :aria-selected="!collapsed && bottom === 'time'" :tabindex="bottom === 'time' ? 0 : -1" @click="bottom = 'time'; collapsed = false"><Clock3 />{{ t('Tiempo') }}</button>
+          <button role="tab" :aria-selected="!collapsed && bottom === 'signals'" :tabindex="bottom === 'signals' ? 0 : -1" @click="bottom = 'signals'; collapsed = false"><Zap />{{ t('Señales') }}</button>
+          <button role="tab" :aria-selected="!collapsed && bottom === 'audio'" :tabindex="bottom === 'audio' ? 0 : -1" @click="bottom = 'audio'; collapsed = false"><AudioLines />{{ t('Audio') }}</button>
         </nav>
+        <div class="dock-actions">
+          <button class="icon" :aria-label="audioLabel" :title="audioLabel" :aria-pressed="studio.audioEnabled.value && !!studio.volume.value" @click="sound"><Volume2 v-if="studio.audioEnabled.value && studio.volume.value" /><VolumeX v-else /></button>
+          <button class="icon" :title="collapsed ? t('Mostrar panel inferior') : t('Ocultar panel inferior')" :aria-label="collapsed ? t('Mostrar panel inferior') : t('Ocultar panel inferior')" :aria-expanded="!collapsed" @click="collapsed = !collapsed"><ChevronUp v-if="collapsed" /><ChevronDown v-else /></button>
+        </div>
+      </div>
+      <div v-show="!wide && !collapsed" class="bottom">
         <Timeline v-if="bottom === 'time'" :studio="studio" />
         <Mixer v-else-if="bottom === 'audio'" :studio="studio" />
         <Signals v-else :studio="studio" />
-      </section>
-    </main>
+      </div>
+    </section>
 
     <aside class="side">
-      <nav role="tablist" :aria-label="t('Panel')"><button v-for="[id, label] in tabs" :key="id" role="tab" :aria-selected="tab === id" @click="tab = id">{{ t(label) }}</button></nav>
+      <nav role="tablist" :aria-label="t('Panel')"><button v-for="[id, label] in tabs" :key="id" role="tab" :aria-selected="tab === id" :tabindex="tab === id ? 0 : -1" @click="tab = id">{{ t(label) }}</button></nav>
       <Inspector v-if="tab === 'design' || tab === 'motion'" :studio="studio" :view="tab" />
-      <Code v-else-if="tab === 'code'" v-model="file" :studio="studio" />
-      <Control v-else :studio="studio" :connected="connected" />
+      <Control v-else-if="tab === 'control'" :studio="studio" :connected="connected" />
+      <KeepAlive>
+        <Code v-if="tab === 'code'" v-model="file" :studio="studio" />
+      </KeepAlive>
     </aside>
 
     <nav class="places" :aria-label="t('Zona visible')">
@@ -291,11 +338,11 @@ onBeforeUnmount(() => {
     </nav>
 
     <p v-if="notice" class="notice" role="status">{{ notice && t(notice) }}</p>
-    <div v-if="help" class="shade" @click.self="help = false">
-      <div role="dialog" aria-modal="true" :aria-label="t('Atajos de teclado')">
-        <header><h2>{{ t('Atajos de teclado') }}</h2><button class="icon" :aria-label="t('Cerrar')" @click="help = false"><X /></button></header>
+    <dialog ref="help" :aria-label="t('Atajos de teclado')" @click.self="help?.close()">
+      <div>
+        <header><h2>{{ t('Atajos de teclado') }}</h2><button class="icon" :aria-label="t('Cerrar')" @click="help?.close()"><X /></button></header>
         <dl><template v-for="[keys, action] in [['Ctrl Z', 'Deshacer'], ['Ctrl Mayús Z', 'Rehacer'], ['Ctrl S', 'Guardar en este navegador'], ['Ctrl D', 'Duplicar la capa'], ['Supr', 'Eliminar la capa'], ['Flechas', 'Mover la capa 1 px, o cambiar de diapositiva si no hay capa elegida'], ['Mayús + flechas', 'Mover la capa 10 px'], ['Espacio', 'Reproducir o pausar; en una secuencia, avanzar'], ['Ctrl Enter', 'Aplicar el código'], ['Alt al arrastrar', 'Ignorar las guías']]" :key="keys"><dt>{{ t(keys as Message) }}</dt><dd>{{ t(action as Message) }}</dd></template></dl>
       </div>
-    </div>
+    </dialog>
   </div>
 </template>

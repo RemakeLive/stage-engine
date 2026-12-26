@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from './i18n.ts'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { exitLength, motionLength, type Layer, type Motion } from '../../src/index.ts'
 import { labelOf } from './colors.ts'
 import type { Studio } from './studio.ts'
@@ -21,11 +21,32 @@ const now = computed(() => {
   const active = state.value?.active.findLast(item => item.scene === scene.value?.id)
   return active ? Math.min(active.time, length.value) : null
 })
-const marks = computed(() => {
-  const step = [100, 250, 500, 1000, 2000, 5000, 10000, 30000, 60000].find(value => length.value / value <= 10) ?? 120000
-  return Array.from({ length: Math.floor(length.value / step) + 1 }, (_, i) => i * step)
+const layers = computed(() => [...(scene.value?.layers ?? [])].reverse())
+const width = ref(0)
+watch(tracks, (element, _, cleanup) => {
+  if (!element) return
+  const observer = new ResizeObserver(([entry]) => { width.value = entry!.contentRect.width })
+  observer.observe(element)
+  cleanup(() => observer.disconnect())
+})
+// Keep labels legible on narrow screens and bound the tick count for long scenes.
+const interval = computed(() => {
+  const count = Math.min(10, Math.max(1, width.value / 56))
+  const minimum = length.value / count
+  return [100, 250, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000].find(step => step >= minimum)
+    ?? Math.ceil(minimum / 60000) * 60000
 })
 const percent = (time: number) => `${(time / length.value) * 100}%`
+const marks = computed(() => {
+  const spacing = width.value * interval.value / length.value
+  const count = Math.floor(length.value / interval.value) + 1
+  return Array.from({ length: count }, (_, index) => {
+    const time = index * interval.value
+    const label = `${time / 1000}s`
+    const trailing = index > 0 && width.value - index * spacing < label.length * 7 + 6
+    return { left: percent(time), trailing, label: trailing && spacing < 84 ? '' : label }
+  })
+})
 
 const bounds = (layer: Layer) => {
   let start = layer.start ?? 0
@@ -75,16 +96,15 @@ function grab(event: PointerEvent, layer: Layer, motion: number | null, edge: 'm
   target.addEventListener('lostpointercapture', finish, { once: true })
 }
 
-function seek(event: PointerEvent) {
-  const target = event.currentTarget as HTMLElement
-  const { left, width } = target.getBoundingClientRect()
-  const go = ({ clientX }: PointerEvent) => run('seek', { scene: scene.value!.id, time: Math.round(Math.min(1, Math.max(0, (clientX - left) / width)) * length.value) })
-  target.setPointerCapture(event.pointerId)
-  go(event)
-  target.addEventListener('pointermove', go)
-  target.addEventListener('lostpointercapture', () => target.removeEventListener('pointermove', go), { once: true })
+// A closed scene reads as zero. Native range controls emit no input
+// when the user chooses that same position again.
+function openAtStart(event: Event) {
+  if (scene.value && now.value === null && (event.target as HTMLInputElement).valueAsNumber === 0) {
+    run('seek', { scene: scene.value.id, time: 0 })
+  }
 }
-const rowHeight = (layer: Layer) => (selection.layer === layer.id ? 34 + (layer.motions?.length ?? 0) * 22 : 34)
+
+const rowHeight = (layer: Layer) => (selection.layer === layer.id ? 36 + (layer.motions?.length ?? 0) * 26 : 36)
 const targetOf = (motion: Motion) => motion.target ?? t('capa')
 </script>
 
@@ -92,16 +112,22 @@ const targetOf = (motion: Motion) => motion.target ?? t('capa')
   <section v-if="scene" class="timeline" :aria-label="t('Línea de tiempo')">
     <div class="names">
       <div class="ruler">{{ now === null ? t('Cerrada') : `${(now / 1000).toFixed(2)} s` }}</div>
-      <button v-for="layer in [...scene.layers].reverse()" :key="layer.id" :aria-pressed="selection.layer === layer.id" :style="{ height: `${rowHeight(layer)}px`, '--label': labelOf(scene, layer.id) }" @click="run('select', { scene: scene.id, layer: layer.id })"><i class="label" />{{ layer.name ?? layer.id }}</button>
+      <button v-for="layer in layers" :key="layer.id" :aria-pressed="selection.layer === layer.id" :style="{ height: `${rowHeight(layer)}px`, '--label': labelOf(scene, layer.id) }" @click="run('select', { scene: scene.id, layer: layer.id })"><i class="label" /><span :title="layer.name ?? layer.id">{{ layer.name ?? layer.id }}</span></button>
     </div>
-    <div ref="tracks" class="tracks">
-      <div class="ruler seekable" :aria-label="t('Mover el cabezal')" @pointerdown="seek($event)"><span v-for="mark in marks" :key="mark" :style="{ left: percent(mark) }">{{ mark / 1000 }}</span></div>
-      <div v-for="layer in [...scene.layers].reverse()" :key="layer.id" class="track" :class="{ chosen: selection.layer === layer.id }" :style="{ height: `${rowHeight(layer)}px`, '--label': labelOf(scene, layer.id) }">
+    <div ref="tracks" class="tracks" :style="{ '--interval': percent(interval) }">
+      <div class="ruler seekable">
+        <span v-for="mark in marks" :key="mark.left" :style="{ left: mark.left }" :class="{ trailing: mark.trailing }" aria-hidden="true">{{ mark.label }}</span>
+        <input type="range" min="0" :max="length" :value="now ?? 0"
+          :aria-label="t('Mover el cabezal')" :aria-valuetext="now === null ? t('Cerrada') : `${(now / 1000).toFixed(3)} s`"
+          @keydown.home="openAtStart" @click="openAtStart"
+          @input="run('seek', { scene: scene.id, time: ($event.target as HTMLInputElement).valueAsNumber })">
+      </div>
+      <div v-for="layer in layers" :key="layer.id" class="track" :class="{ chosen: selection.layer === layer.id }" :style="{ height: `${rowHeight(layer)}px`, '--label': labelOf(scene, layer.id) }">
         <div class="clip" :class="{ hidden: layer.hidden }" :data-bar="layer.id" :style="{ left: percent(bounds(layer).start), width: percent(bounds(layer).end - bounds(layer).start) }" @pointerdown="grab($event, layer, null, 'move')">
-          <span>{{ layer.name ?? layer.id }}</span>
+          <span :title="layer.name ?? layer.id">{{ layer.name ?? layer.id }}</span>
           <i class="edge" @pointerdown.stop="grab($event, layer, null, 'start')" /><i class="edge end" @pointerdown.stop="grab($event, layer, null, 'end')" />
         </div>
-        <div v-for="(motion, i) in layer.motions" :key="i" class="motion" :class="{ selected: selection.layer === layer.id && selection.motion === i, exit: motion.at === 'end', step: typeof motion.at === 'number' }" :style="{ ...(selection.layer === layer.id && { top: `${32 + i * 22}px` }), ...motionBounds(layer, motion, i) }" :title="`${targetOf(motion)}: ${Object.keys(motion.properties).join(', ')}`" @pointerdown="grab($event, layer, i, 'move')">
+        <div v-for="(motion, i) in layer.motions" :key="i" class="motion" :class="{ selected: selection.layer === layer.id && selection.motion === i, exit: motion.at === 'end', step: typeof motion.at === 'number' }" :style="{ ...(selection.layer === layer.id && { top: `${34 + i * 26}px` }), ...motionBounds(layer, motion, i) }" :title="`${targetOf(motion)}: ${Object.keys(motion.properties).join(', ')}`" @pointerdown="grab($event, layer, i, 'move')">
           <template v-if="selection.layer === layer.id"><span>{{ typeof motion.at === 'number' ? `${motion.at} · ` : '' }}{{ targetOf(motion) }} <small>{{ Object.keys(motion.properties).join(', ') }}</small></span><i class="edge end" @pointerdown.stop="grab($event, layer, i, 'end')" /></template>
         </div>
       </div>
@@ -110,3 +136,99 @@ const targetOf = (motion: Motion) => motion.target ?? t('capa')
   </section>
   <p v-else class="hint">{{ t('Selecciona una escena para ver sus tiempos.') }}</p>
 </template>
+
+<style scoped>
+.timeline {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: var(--rail, 158px) minmax(0, 1fr);
+  overflow: auto;
+  user-select: none;
+  background: var(--ground);
+}
+.ruler {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  height: 30px;
+  background: var(--panel);
+  color: var(--muted);
+  font: 11px/30px 'JetBrains Mono Variable', monospace;
+}
+.names { background: var(--panel); border-right: 1px solid var(--line) }
+.names .ruler { padding-left: 14px; color: var(--accent-text); font-size: 13px }
+.names button {
+  display: flex;
+  align-items: start;
+  justify-content: start;
+  gap: 9px;
+  width: 100%;
+  min-height: 0;
+  padding: 9px 14px;
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  line-height: 17px;
+  scroll-margin-top: 30px;
+}
+.names .label { margin-top: 4px }
+.names button span { overflow: hidden; text-overflow: ellipsis }
+.names button[aria-pressed=true] { background: var(--raised); font-weight: 650 }
+.names button:focus-visible { outline-offset: -2px }
+.tracks {
+  position: relative;
+  margin-inline: 14px 16px;
+  background: linear-gradient(to right, var(--line) 1px, transparent 1px) left top / var(--interval) 100%;
+}
+.seekable { background: linear-gradient(to right, var(--line-strong) 1px, transparent 1px) left bottom / calc(var(--interval) / 5) 5px repeat-x, var(--ground) }
+.seekable span { position: absolute; bottom: 0; padding-left: 5px; border-left: 1px solid var(--line-strong); line-height: 18px; height: 24px }
+.seekable span.trailing { transform: translateX(-100%); padding: 0 5px 0 0; border-left: 0; border-right: 1px solid var(--line-strong) }
+.seekable input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: ew-resize; touch-action: none }
+.seekable input::-webkit-slider-thumb { width: 1px }
+.seekable input::-moz-range-thumb { width: 1px }
+.seekable:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px }
+.track { position: relative; border-top: 1px solid var(--line) }
+.clip, .motion { position: absolute; overflow: hidden; border-radius: 3px; cursor: grab; touch-action: none; white-space: nowrap }
+.clip {
+  top: 5px;
+  height: 25px;
+  background: color-mix(in srgb, var(--label) 18%, var(--panel));
+  box-shadow: inset 3px 0 var(--label);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 23px;
+}
+.clip span { padding-inline: 10px }
+.chosen .clip, .clip:hover {
+  box-shadow: inset 0 0 0 1px var(--label), inset 3px 0 var(--label), inset -3px 0 var(--label);
+  background: color-mix(in srgb, var(--label) 32%, var(--panel));
+}
+.clip.hidden { opacity: .45 }
+.motion { top: 25px; height: 3px; border-radius: 1px; background: var(--label); pointer-events: none }
+.motion.exit { opacity: .6 }
+.chosen .motion {
+  height: 24px;
+  border-radius: 3px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line-strong), inset 3px 0 var(--label);
+  font-size: 12px;
+  line-height: 24px;
+  pointer-events: auto;
+  opacity: 1;
+}
+.chosen .motion span { display: block; overflow: hidden; text-overflow: ellipsis; padding-inline: 8px }
+.chosen .motion.exit { box-shadow: inset 0 0 0 1px var(--line-strong), inset -3px 0 var(--label) }
+.chosen .motion:hover { background: var(--hover) }
+.chosen .motion.selected { background: var(--text); color: var(--panel); z-index: 2 }
+.motion.selected small { color: inherit }
+.edge { position: absolute; inset: 0 auto 0 0; width: min(10px, 35%); cursor: ew-resize }
+.edge.end { left: auto; right: 0 }
+.head { position: absolute; top: 0; bottom: 0; z-index: 5; width: 1px; background: var(--accent); pointer-events: none }
+.head::before { content: ''; position: sticky; display: block; top: 0; width: 11px; height: 11px; margin-left: -5px; background: var(--accent); clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%) }
+@media (max-width: 900px) {
+  .timeline { grid-template-columns: 104px minmax(0, 1fr) }
+  .names button, .names .ruler { padding-inline: 9px }
+  .tracks { margin-inline: 8px 12px }
+}
+</style>

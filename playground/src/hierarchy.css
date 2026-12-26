@@ -1,0 +1,39 @@
+.outline { padding: 4px 14px 18px }
+.outline section > header, .outline .components summary { min-height: 40px }
+.outline h2 { font-size: 12px; font-weight: 650; color: var(--muted) }
+.outline .scene .pick { min-height: 36px; font-weight: 600 }
+.outline .item .pick:hover:enabled { background: none }
+.outline .scene.chosen { color: var(--accent-text); background: color-mix(in srgb, var(--accent) 10%, transparent) }
+.outline .scene .pick small { max-width: 48%; overflow: hidden }
+.outline .layers { margin: 4px 0 8px 5px; padding: 0 0 4px 12px; border-left: 1px solid var(--line-strong) }
+.outline .layer .pick { padding-right: 2px }
+.outline .layer .grip { width: 12px }
+.outline .layer .tools .icon, .outline .components .item:focus-within .icon { opacity: 1 }
+.outline .layer.chosen { background: color-mix(in srgb, var(--label) 18%, transparent) }
+.outline .insert-block { background: none; color: var(--muted); padding-inline: 5px; margin-top: 4px }
+.outline .insert-block:hover { color: var(--text) }
+.outline .add { margin-top: 4px }
+.outline .components { padding-top: 4px; border-top: 1px solid var(--line) }
+.outline .components summary small { margin-left: auto; font-variant-numeric: tabular-nums }
+.outline .components .pick { font: 12px 'JetBrains Mono Variable', monospace }
+
+.side .panel { scroll-padding-top: 50px }
+.panel > header { position: sticky; top: -12px; z-index: 2; margin: -12px -14px 0; padding: 10px 14px 0; background: var(--panel) }
+.panel > header .title { font-size: 17px; letter-spacing: -.02em; text-overflow: ellipsis }
+.panel > header .label { margin-right: 4px }
+.panel > details { padding-block: 4px; grid-template-columns: minmax(0, 1fr) }
+.panel > details + details { margin-top: -11px }
+.panel summary { min-height: 36px }
+.panel .alignment { min-width: 0; justify-content: space-between }
+.panel .alignment .icon { flex-shrink: 1 }
+.panel .bounds .field { grid-template-columns: 38px minmax(0, 1fr); align-items: center }
+@media (max-width: 900px), (pointer: coarse) {
+  .outline .item .tools .icon { opacity: 1 }
+  .outline .item .pick, .outline .insert-block, .panel summary { min-height: 40px }
+  .panel .alignment .gap { margin-inline: 1px }
+  .panel .prop.compact .field { grid-template-columns: minmax(0, 1fr) minmax(114px, 2fr) }
+}
+
+.scene-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+.document-settings { justify-content: start; gap: 9px; min-height: 38px; margin-top: 2px; background: none; border-top: 1px solid var(--line); border-radius: 0; padding-inline: 0 }
+.document-settings svg { color: var(--muted) }
