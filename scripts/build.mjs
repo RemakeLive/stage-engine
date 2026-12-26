@@ -20,4 +20,4 @@ await build({
   },
   outdir: 'dist', bundle: true, splitting: true, format: 'esm', target: 'es2022', packages: 'external', chunkNames: 'shared/[name]-[hash]',
 })
-execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'tsconfig.build.json'], { stdio: 'inherit' })
+execFileSync(process.execPath, ['node_modules/ts-native/bin/tsc', '-p', 'tsconfig.build.json'], { stdio: 'inherit' })
