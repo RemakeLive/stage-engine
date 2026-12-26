@@ -124,7 +124,7 @@ To import other libraries, pass their source as an ES module: `compiler.compile(
 | `./compiler/node` | `createNodeCompiler`. |
 | `./player` | `createPlayer`, `mountStage` and `bindKeyboard`. |
 | `./export` | `exportHtml`, for a single file that works offline. |
-| `./tiktools` | `importTikTools` and `connectTikTools`. Pass an `OverlaySource` from [the SDK](https://github.com/RemakeLive/tiktools-plugin-sdk/tree/overlay-sdk-v0.1.1/overlay-sdk) or use the default WebView listener. Call the returned disposer when unmounting. |
+| `./tiktools` | `importTikTools` and `connectTikTools`. Pass an `OverlaySource` from [the SDK](https://github.com/RemakeLive/tiktools-plugin-sdk/tree/overlay-sdk-v0.1.2/overlay-sdk) or use the default WebView listener. Call the returned disposer when unmounting. |
 
 `createPlayer` runs the components in a sandboxed iframe without network access; `origins` allows specific ones. `mountStage` runs them **in your page with its permissions**, so use it only with code you trust.
 
