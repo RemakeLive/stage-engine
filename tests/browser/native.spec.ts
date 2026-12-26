@@ -97,6 +97,8 @@ test('a WebGL scene follows the timeline and works offline', async ({ page, cont
 test('the isolated player lets components use workers and WebAssembly', async ({ page, request }) => {
   await page.goto('/#animation')
   await expect(page.getByRole('button', { name: 'Pausar' })).toBeVisible({ timeout: 30_000 })
+  await page.getByRole('tab', { name: 'Control' }).click()
+  await expect(page.getByText('Control externo activo')).toBeVisible({ timeout: 30_000 })
   const source = `<script setup>
 import { onMounted, ref } from 'vue'
 const text = ref('')
