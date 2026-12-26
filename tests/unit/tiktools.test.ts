@@ -1,5 +1,6 @@
+import { webViewSource, overlayEvent } from '@tiktools/overlay-sdk'
 import { expect, test, vi } from 'vitest'
-import { connectTikTools, fromGateway, importTikTools } from '../../src/adapters/tiktools.ts'
+import { connectTikTools, fromLiveEvent, importTikTools } from '../../src/adapters/tiktools.ts'
 
 const layer = {
   id: '3f', name: 'Gift', source: '<template><b/></template>', trigger: 'gift', x: 60, y: 50, color: '#ff578c', text: 'Thanks', seconds: 5, delay: 1,
@@ -20,16 +21,18 @@ test.each(['fade', 'rise', 'slide', 'drop', 'pop', 'spin', 'flip', 'blur', 'burs
   }
 })
 
-test('forwards only display fields from the gateway', () => {
+test('forwards only display fields from a WebView', () => {
   const detail = { topic: 'live.event', data: { event: { id: 'e1', type: 'live.gift', user: { nickname: 'Luna', token: 'x' }, data: { giftName: 'Rosa' } } } }
-  const expected = { name: 'Luna', message: '', gift: 'Rosa' }
-  expect(fromGateway(detail)).toEqual({ name: 'gift', id: 'e1', data: expected })
-  expect(fromGateway({ topic: 'other' })).toBeUndefined()
+  const expected = { name: 'Luna', message: '', gift: 'Rosa', count: 0 }
+  expect(fromLiveEvent(detail)).toEqual({ name: 'gift', id: 'e1', data: expected })
+  expect(fromLiveEvent({ topic: 'other' })).toBeUndefined()
   const target = new EventTarget()
   const signal = vi.fn()
-  const disconnect = connectTikTools({ signal }, target)
-  target.dispatchEvent(new CustomEvent('tiktools:event', { detail }))
+  const disconnect = connectTikTools({ signal }, webViewSource(target))
+  target.dispatchEvent(new CustomEvent(overlayEvent, { detail }))
+  target.dispatchEvent(new CustomEvent(overlayEvent, { detail }))
   disconnect()
-  target.dispatchEvent(new CustomEvent('tiktools:event', { detail }))
+  detail.data.event.id = "after"
+  target.dispatchEvent(new CustomEvent(overlayEvent, { detail }))
   expect(signal.mock.calls).toEqual([['gift', expected, 'e1']])
 })
