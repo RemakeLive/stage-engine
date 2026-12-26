@@ -1,0 +1,51 @@
+import { watch } from 'vue'
+import type { Studio } from './studio.ts'
+import { setLocale } from './i18n.ts'
+import { examples } from './examples.ts'
+
+export const embedded = window.parent !== window && window.origin === 'null'
+  && new URLSearchParams(location.search).get('embed') === '1'
+
+// Each host project gets a fresh studio. Neither the port nor the host document
+// is accessible to the opaque player running the project's component scripts.
+export function bindProject(studio: Studio) {
+  let port: MessagePort | undefined
+  let stop: (() => void) | undefined
+  function publish() {
+    const { document, selection } = studio
+    const scene = document.value.scenes.find(item => item.id === selection.scene)
+    const layer = scene?.layers.find(item => item.id === selection.layer) ?? scene?.layers[0]
+    port?.postMessage({ type: 'project', document: document.value, component: layer?.component })
+  }
+  async function attach(event: MessageEvent) {
+    if (event.source !== parent || event.data?.type !== 'stage:project:v1' || !event.ports[0] || port) return
+    const channel = event.ports[0]
+    port = channel
+    const { document, example, locale } = event.data
+    setLocale(locale)
+    const ok = document ? await studio.run('set_document', { document })
+      : await studio.run('load_example', { name: Object.hasOwn(examples, example) ? example : 'overlay' })
+    if (port !== channel) return
+    if (!ok) {
+      channel.postMessage({ type: 'error', message: studio.error.value })
+      return
+    }
+    studio.past.value = []
+    publish()
+    stop = watch([studio.document, () => studio.selection.scene, () => studio.selection.layer], publish)
+    channel.onmessage = async ({ data }) => {
+      if (data?.type === 'signal' && typeof data.name === 'string') {
+        await studio.run('send_signal', { name: data.name, data: data.data ?? {} })
+      } else if (data?.type === 'test' && studio.selection.scene) {
+        await studio.run('preview_scene', { scene: studio.selection.scene })
+      } else if (data?.type === 'snapshot') publish()
+    }
+  }
+  addEventListener('message', attach)
+  return () => {
+    removeEventListener('message', attach)
+    stop?.()
+    port?.close()
+    port = undefined
+  }
+}

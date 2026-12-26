@@ -19,8 +19,10 @@ import Transport from './Transport.vue'
 import Mixer from './audio/Mixer.vue'
 import Timeline from './Timeline.vue'
 
+import { bindProject, embedded } from './embed.ts'
+
 const storage = 'stage-engine:document'
-const studio = createStudio()
+const studio = createStudio(embedded)
 const { document, bundle, state, past, future, busy, failures, error, selection, run } = studio
 const tab = ref<'design' | 'motion' | 'code' | 'control'>('design')
 const left = ref<'layers' | 'library'>('layers')
@@ -91,7 +93,7 @@ async function example(name: string) {
   closeProject()
   if (!await run('load_example', { name })) return
   currentExample.value = name
-  history.replaceState(null, '', `#${name}`)
+  if (!embedded) history.replaceState(null, '', `#${name}`)
   bottom.value = (name === 'webgl' || name === 'impact' || name === 'music') ? 'audio' : 'time'
   mobile.value = 'main'
 }
@@ -99,9 +101,10 @@ async function create() {
   closeProject()
   if (await run('new_document')) openLibrary()
 }
-function save() {
+async function save() {
   closeProject()
-  const url = URL.createObjectURL(new Blob([JSON.stringify(document.value, null, 2)], { type: 'application/json' }))
+  const project = await studio.currentDocument()
+  const url = URL.createObjectURL(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' }))
   Object.assign(globalThis.document.createElement('a'), { href: url, download: 'stage.json' }).click()
   URL.revokeObjectURL(url)
 }
@@ -120,12 +123,13 @@ async function openFile(event: Event) {
   }
 }
 async function exportHtml() {
-  if (await run('export_html')) say('HTML descargado. Se abre sin conexión.')
+  if (await run('export_html')) say('Se solicitó la descarga del HTML.')
 }
 function flushSave() { if (timer !== undefined) store() }
 function store() {
   clearTimeout(timer)
   timer = undefined
+  if (embedded) return
   try {
     localStorage.setItem(storage, JSON.stringify(document.value))
     saved.value = true
@@ -194,6 +198,15 @@ function shortcut(event: KeyboardEvent) {
   const command = event.ctrlKey || event.metaKey
   if (command && key === 's') {
     event.preventDefault()
+    if (embedded) {
+      // Ctrl/Cmd+S does not commit a focused input like clicking the menu does.
+      if (event.target instanceof HTMLInputElement || (event.target instanceof HTMLTextAreaElement && event.target.closest('.field'))) {
+        event.target.blur()
+        event.target.focus({ preventScroll: true })
+      }
+      save()
+      return
+    }
     store()
     if (saved.value) say('Guardado en este navegador')
     return
@@ -228,6 +241,10 @@ onMounted(async () => {
   addEventListener('keydown', shortcut)
   addEventListener('pointerdown', closeMenu)
   unbind = bindKeyboard({ next: () => run('next'), previous: () => run('previous'), goTo: () => run('go_to', { scene: document.value.sequence?.scenes[0] }) } as unknown as StagePlayer)
+  if (embedded) {
+    disconnect = bindProject(studio)
+    return
+  }
   let stored: StageDocument | undefined
   try { stored = JSON.parse(storedValue(storage) ?? 'null') } catch { say('No se pudo leer el proyecto guardado.') }
   if (Object.hasOwn(examples, name)) await example(name)
@@ -341,7 +358,7 @@ onBeforeUnmount(() => {
     <dialog ref="help" :aria-label="t('Atajos de teclado')" @click.self="help?.close()">
       <div>
         <header><h2>{{ t('Atajos de teclado') }}</h2><button class="icon" :aria-label="t('Cerrar')" @click="help?.close()"><X /></button></header>
-        <dl><template v-for="[keys, action] in [['Ctrl Z', 'Deshacer'], ['Ctrl Mayús Z', 'Rehacer'], ['Ctrl S', 'Guardar en este navegador'], ['Ctrl D', 'Duplicar la capa'], ['Supr', 'Eliminar la capa'], ['Flechas', 'Mover la capa 1 px, o cambiar de diapositiva si no hay capa elegida'], ['Mayús + flechas', 'Mover la capa 10 px'], ['Espacio', 'Reproducir o pausar; en una secuencia, avanzar'], ['Ctrl Enter', 'Aplicar el código'], ['Alt al arrastrar', 'Ignorar las guías']]" :key="keys"><dt>{{ t(keys as Message) }}</dt><dd>{{ t(action as Message) }}</dd></template></dl>
+        <dl><template v-for="[keys, action] in [['Ctrl Z', 'Deshacer'], ['Ctrl Mayús Z', 'Rehacer'], ['Ctrl S', embedded ? 'Guardar como JSON' : 'Guardar en este navegador'], ['Ctrl D', 'Duplicar la capa'], ['Supr', 'Eliminar la capa'], ['Flechas', 'Mover la capa 1 px, o cambiar de diapositiva si no hay capa elegida'], ['Mayús + flechas', 'Mover la capa 10 px'], ['Espacio', 'Reproducir o pausar; en una secuencia, avanzar'], ['Ctrl Enter', 'Aplicar el código'], ['Alt al arrastrar', 'Ignorar las guías']]" :key="keys"><dt>{{ t(keys as Message) }}</dt><dd>{{ t(action as Message) }}</dd></template></dl>
       </div>
     </dialog>
   </div>

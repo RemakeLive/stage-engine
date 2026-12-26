@@ -1,0 +1,88 @@
+import { expect, test, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
+import type { StageDocument } from '../../src/index.ts'
+
+async function openStudio(page: Page, downloads = true) {
+  const sandbox = downloads ? 'allow-scripts allow-downloads' : 'allow-scripts'
+  await page.route('**/embed-test.html', route => route.fulfill({
+    contentType: 'text/html',
+    body: `<iframe width="1120" height="640" sandbox="${sandbox}" src="./index.html?embed=1"></iframe>`,
+  }))
+  await page.goto('/embed-test.html')
+  const frame = page.frameLocator('iframe')
+  await expect(frame.locator('.app')).toBeVisible()
+  const port = await page.evaluateHandle(() => {
+    const { port1, port2 } = new MessageChannel()
+    document.querySelector('iframe')?.contentWindow?.postMessage({
+      type: 'stage:project:v1', example: 'overlay', locale: 'es',
+    }, '*', [port2])
+    return port1
+  })
+  const title = frame.locator('.project-title input')
+  await expect(title).toHaveValue('Tribuna Sur', { timeout: 15000 })
+  const project = await port.evaluate(channel => new Promise<StageDocument>(resolve => {
+    channel.onmessage = event => resolve(event.data.document)
+  }))
+  expect(project.name).toBe('Tribuna Sur')
+  expect(await title.evaluate(() => window.origin)).toBe('null')
+  await expect(frame.locator('iframe')).toHaveAttribute('sandbox', 'allow-scripts')
+  return { frame, port, title, project }
+}
+
+test('opaque project frames edit and play signals on a private channel', async ({ page }) => {
+  const { frame, port, title } = await openStudio(page)
+  await port.evaluate(channel => channel.postMessage({ type: 'signal', name: 'follow', data: { name: 'Olivia' } }))
+  await expect(frame.frameLocator('iframe').getByText(/Olivia/).first()).toBeVisible()
+  const change = port.evaluate(channel => new Promise<string>(resolve => {
+    channel.onmessage = event => resolve(event.data.document.name)
+  }))
+  await title.fill('Nueva escena')
+  await title.blur()
+  expect(await change).toBe('Nueva escena')
+})
+
+test('embedded saves include the current edit and the exported HTML plays offline', async ({ page, context }, info) => {
+  const { frame, title, project } = await openStudio(page)
+  async function saveJSON(action: () => Promise<void>, name: string, styles = project.styles) {
+    const [download] = await Promise.all([page.waitForEvent('download'), action()])
+    expect(download.suggestedFilename()).toBe('stage.json')
+    const file = info.outputPath(name + '.json')
+    await download.saveAs(file)
+    const content = await readFile(file, 'utf8')
+    expect(JSON.parse(content).name).toBe(name)
+    expect(content).toBe(JSON.stringify({ ...project, name, styles }, null, 2))
+  }
+
+  // The field is still focused. Saving must commit it and wait for compilation.
+  await title.fill('Nueva escena')
+  await saveJSON(() => title.press('Control+s'), 'Nueva escena')
+  await frame.getByRole('button', { name: 'Ajustes del documento' }).click()
+  const css = frame.getByLabel('CSS común')
+  const styles = 'strong { color: coral }'
+  await css.fill(styles)
+  await saveJSON(() => css.press('Meta+s'), 'Nueva escena', styles)
+  await title.fill('Edición final')
+  await frame.getByRole('button', { name: 'Proyecto', exact: true }).click()
+  await saveJSON(() => frame.getByRole('button', { name: 'Guardar como JSON' }).click(), 'Edición final', styles)
+
+  const pending = page.waitForEvent('download')
+  await frame.getByRole('button', { name: 'Exportar HTML' }).click()
+  const html = await pending
+  expect(html.suggestedFilename()).toBe('edición-final.html')
+  const file = info.outputPath('overlay.html')
+  await html.saveAs(file)
+  await context.setOffline(true)
+  await page.goto(pathToFileURL(file).href)
+  await expect(page).toHaveTitle('Edición final')
+  await expect(page.frameLocator('iframe').locator('strong')).toHaveText(['2', '1', '684'])
+})
+
+test('a host that blocks downloads never sees a completed HTML download notice', async ({ page }) => {
+  const { frame } = await openStudio(page, false)
+  const files: string[] = []
+  page.on('download', download => files.push(download.suggestedFilename()))
+  await frame.getByRole('button', { name: 'Exportar HTML' }).click()
+  await expect(frame.locator('.notice')).toHaveText('Se solicitó la descarga del HTML.')
+  expect(files).toEqual([])
+})
