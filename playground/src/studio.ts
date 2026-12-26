@@ -1,6 +1,6 @@
 import { reactive, readonly, ref, shallowRef } from 'vue'
 import anime from '../../node_modules/animejs/dist/bundles/anime.esm.min.js?raw'
-import { createWorkerCompiler } from '../../src/compiler/client.ts'
+import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
 import { exportHtml } from '../../src/export.ts'
 import { matchesSignal, sceneSteps, type Json, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
 import { createPlayer, type Placement, type StagePlayer } from '../../src/player/index.ts'
@@ -20,8 +20,14 @@ export interface LogEntry {
 
 type Args = Record<string, any>
 
-export function createStudio() {
-  const compiler = createWorkerCompiler(new Worker(new URL('../../src/compiler/worker.ts', import.meta.url), { type: 'module' }))
+function createFrameCompiler(): WorkerCompiler {
+  // An opaque iframe cannot construct a same-origin module worker.
+  const compiler = import('../../src/compiler/index.ts').then(module => module.createCompiler())
+  return { async compile(document, options) { return (await compiler).compile(document, options) }, dispose() {} }
+}
+
+export function createStudio(inFrame = false) {
+  const compiler = inFrame ? createFrameCompiler() : createWorkerCompiler(new Worker(new URL('../../src/compiler/worker.ts', import.meta.url), { type: 'module' }))
   const document = shallowRef<StageDocument>(emptyDocument())
   const bundle = shallowRef<StageBundle>()
   const state = shallowRef<StageState>()

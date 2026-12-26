@@ -165,3 +165,27 @@ bun run test
 bun run build && bun run test:package
 bun run test:browser
 ```
+
+### Embed an independent project
+
+Run `node scripts/pack-studio.mjs` to build the static studio archive for a web host.
+Serve its contents together, with anonymous CORS for modules, fonts and WebAssembly.
+Load `index.html?embed=1` in a fresh `sandbox="allow-scripts"` iframe per project.
+On frame load, transfer a MessagePort to its content window.
+
+```js
+const channel = new MessageChannel()
+channel.port1.onmessage = ({ data }) => {
+  if (data.type === 'project') console.log(data.document.name, data.component)
+}
+frame.contentWindow.postMessage({
+  type: 'stage:project:v1', example: 'overlay', locale: 'es',
+}, '*', [channel.port2])
+```
+
+Pass a Stage `document` instead of an example to restore a draft. The private port
+reports each compiled document and selected component. Send `{ type: 'test' }`
+to preview the selected scene or `{ type: 'signal', name: 'follow', data: { name: 'Luna' } }`
+to drive a signal. The host owns persistence and listener lifetime. Close the port
+and remove the frame on disposal. Embedded projects skip browser storage and
+the development control server. Scripts run in the player's separate sandbox.

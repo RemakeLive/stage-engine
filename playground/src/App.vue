@@ -19,8 +19,10 @@ import Transport from './Transport.vue'
 import Mixer from './audio/Mixer.vue'
 import Timeline from './Timeline.vue'
 
+import { bindProject, embedded } from './embed.ts'
+
 const storage = 'stage-engine:document'
-const studio = createStudio()
+const studio = createStudio(embedded)
 const { document, bundle, state, past, future, busy, failures, error, selection, run } = studio
 const tab = ref<'design' | 'motion' | 'code' | 'control'>('design')
 const left = ref<'layers' | 'library'>('layers')
@@ -91,7 +93,7 @@ async function example(name: string) {
   closeProject()
   if (!await run('load_example', { name })) return
   currentExample.value = name
-  history.replaceState(null, '', `#${name}`)
+  if (!embedded) history.replaceState(null, '', `#${name}`)
   bottom.value = (name === 'webgl' || name === 'impact' || name === 'music') ? 'audio' : 'time'
   mobile.value = 'main'
 }
@@ -126,6 +128,7 @@ function flushSave() { if (timer !== undefined) store() }
 function store() {
   clearTimeout(timer)
   timer = undefined
+  if (embedded) { save(); return }
   try {
     localStorage.setItem(storage, JSON.stringify(document.value))
     saved.value = true
@@ -228,6 +231,10 @@ onMounted(async () => {
   addEventListener('keydown', shortcut)
   addEventListener('pointerdown', closeMenu)
   unbind = bindKeyboard({ next: () => run('next'), previous: () => run('previous'), goTo: () => run('go_to', { scene: document.value.sequence?.scenes[0] }) } as unknown as StagePlayer)
+  if (embedded) {
+    disconnect = bindProject(studio)
+    return
+  }
   let stored: StageDocument | undefined
   try { stored = JSON.parse(storedValue(storage) ?? 'null') } catch { say('No se pudo leer el proyecto guardado.') }
   if (Object.hasOwn(examples, name)) await example(name)
