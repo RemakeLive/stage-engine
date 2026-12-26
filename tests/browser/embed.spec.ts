@@ -3,11 +3,11 @@ import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import type { StageDocument } from '../../src/index.ts'
 
-async function openStudio(page: Page, downloads = true) {
+async function openStudio(page: Page, downloads = true, query = '') {
   const sandbox = downloads ? 'allow-scripts allow-downloads' : 'allow-scripts'
   await page.route('**/embed-test.html', route => route.fulfill({
     contentType: 'text/html',
-    body: `<iframe width="1120" height="640" sandbox="${sandbox}" src="./index.html?embed=1"></iframe>`,
+    body: `<iframe width="1120" height="640" sandbox="${sandbox}" src="./index.html?embed=1${query}"></iframe>`,
   }))
   await page.goto('/embed-test.html')
   const frame = page.frameLocator('iframe')
@@ -85,4 +85,11 @@ test('a host that blocks downloads never sees a completed HTML download notice',
   await frame.getByRole('button', { name: 'Exportar HTML' }).click()
   await expect(frame.locator('.notice')).toHaveText('Se solicitó la descarga del HTML.')
   expect(files).toEqual([])
+})
+
+test('hosts with their own project picker can omit the example gallery while keeping file actions', async ({ page }) => {
+  const { frame } = await openStudio(page, true, '&examples=0')
+  await frame.getByRole('button', { name: 'Proyecto', exact: true }).click()
+  await expect(frame.getByRole('button', { name: 'Guardar como JSON' })).toBeVisible()
+  await expect(frame.locator('#project-menu h2, #project-menu .examples')).toHaveCount(0)
 })

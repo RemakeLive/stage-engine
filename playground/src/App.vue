@@ -19,7 +19,7 @@ import Transport from './Transport.vue'
 import Mixer from './audio/Mixer.vue'
 import Timeline from './Timeline.vue'
 
-import { bindProject, embedded } from './embed.ts'
+import { bindProject, embedded, showExamples } from './embed.ts'
 
 const storage = 'stage-engine:document'
 const studio = createStudio(embedded)
@@ -276,7 +276,7 @@ onBeforeUnmount(() => {
     <header class="top">
       <h1><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 8h20v5H2zM6 14.5h24v5H6zM2 21h14v5H2z" /></svg><span>Stage Engine</span></h1>
       <div class="project" @focusout="onProjectBlur">
-        <button ref="projectButton" :aria-expanded="menu" aria-controls="project-menu" :title="t('Proyecto')" :aria-label="t('Proyecto')" @click="menu = !menu"><FolderOpen /><span>{{ t('Proyecto') }}</span><ChevronDown /></button>
+        <button ref="projectButton" :aria-expanded="menu" aria-controls="project-menu" :aria-label="t('Proyecto')" @click="menu = !menu"><FolderOpen /><span>{{ t('Proyecto') }}</span><ChevronDown /></button>
         <div v-if="menu" id="project-menu" class="menu">
           <div class="file-actions">
             <button @click="create"><FilePlus2 />{{ t('Documento nuevo') }}</button>
@@ -284,14 +284,16 @@ onBeforeUnmount(() => {
             <button @click="save"><Save />{{ t('Guardar como JSON') }}</button>
             <button @click="closeProject(); help?.showModal()"><Keyboard />{{ t('Atajos de teclado') }}</button>
           </div>
-          <h2>{{ t('Ejemplos') }}</h2>
-          <nav :aria-label="t('Ejemplos')" class="examples">
-            <button v-for="(item, id) in examples" :key="id" :aria-current="id === currentExample" @click="example(String(id))">
-              <img :src="`./thumbnails/example-${id}.jpg`" alt="" width="480" height="270">
-              <span>{{ item.document.name }}<small>{{ t(exampleCategories[id as keyof typeof exampleCategories]) }}</small></span>
-              <Check v-if="id === currentExample" />
-            </button>
-          </nav>
+          <template v-if="showExamples">
+            <h2>{{ t('Ejemplos') }}</h2>
+            <nav :aria-label="t('Ejemplos')" class="examples">
+              <button v-for="(item, id) in examples" :key="id" :aria-current="id === currentExample" @click="example(String(id))">
+                <img :src="`./thumbnails/example-${id}.jpg`" alt="" width="480" height="270">
+                <span>{{ item.document.name }}<small>{{ t(exampleCategories[id as keyof typeof exampleCategories]) }}</small></span>
+                <Check v-if="id === currentExample" />
+              </button>
+            </nav>
+          </template>
         </div>
         <input ref="upload" type="file" accept=".json,application/json" :aria-label="t('Abrir un documento')" hidden @change="openFile">
       </div>
