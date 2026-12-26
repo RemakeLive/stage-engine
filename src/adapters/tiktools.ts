@@ -1,5 +1,6 @@
+import { connectOverlay, webViewSource, type OverlaySource } from '@tiktools/overlay-sdk'
 import { emphasize, enter, exit } from '../core/effects.ts'
-import type { Json, Layer, Motion, Scene, StageDocument } from '../core/types.ts'
+import type { Layer, Motion, Scene, StageDocument } from '../core/types.ts'
 import { validateDocument } from '../core/validate.ts'
 import type { StagePlayer } from '../player/types.ts'
 
@@ -127,37 +128,9 @@ export function importTikTools(project: TikToolsProject): StageDocument {
   })
 }
 
-export interface Signal {
-  name: string
-  data: Json
-  id: string
-}
+export { toSignal as fromLiveEvent, type OverlaySignal as Signal } from '@tiktools/overlay-sdk'
 
-const row = (value: unknown) => (typeof value === 'object' && value !== null ? value as Record<string, unknown> : {})
-const text = (value: unknown) => (typeof value === 'string' ? value.slice(0, 300) : '')
-
-/** Reads a TikTools Event Gateway envelope. Only display fields reach the components. */
-export function fromGateway(input: unknown): Signal | undefined {
-  const { topic, data } = row(input)
-  if (topic !== 'live.event') return
-  const event = row(row(data).event)
-  const type = text(event.type ?? row(data).eventType)
-  const id = text(event.id)
-  if (!type.startsWith('live.') || !id) return
-  const user = row(event.user)
-  const payload = row(event.data)
-  return {
-    name: type.slice('live.'.length), id,
-    data: { name: text(user.nickname) || text(user.uniqueId), message: text(payload.comment), gift: text(payload.giftName) },
-  }
-}
-
-/** Forwards `tiktools:event` to a player. Returns a function that disconnects it. */
-export function connectTikTools(player: Pick<StagePlayer, 'signal'>, target: EventTarget = window) {
-  const receive = (event: Event) => {
-    const signal = fromGateway((event as CustomEvent).detail)
-    if (signal) player.signal(signal.name, signal.data, signal.id)
-  }
-  target.addEventListener('tiktools:event', receive)
-  return () => target.removeEventListener('tiktools:event', receive)
+/** Subscribe a player to a host WebView or an explicitly supplied overlay source. */
+export function connectTikTools(player: Pick<StagePlayer, 'signal'>, source: OverlaySource = webViewSource()) {
+  return connectOverlay(source, ({ name, data, id }) => player.signal(name, data, id))
 }

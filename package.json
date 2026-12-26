@@ -70,6 +70,7 @@
   },
   "dependencies": {
     "@babel/parser": "7.29.21",
+    "@tiktools/overlay-sdk": "https://github.com/RemakeLive/tiktools-plugin-sdk/releases/download/overlay-sdk-v0.1.1/tiktools-overlay-sdk-0.1.1.tgz",
     "@vizejs/wasm": "0.928.0",
     "@windrust/wasm": "https://github.com/RemakeLive/windrust/releases/download/v0.2.0/windrust-wasm-0.2.0.tgz"
   },
