@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 test('opaque project frames edit and play signals on a private channel', async ({ page }) => {
   await page.route('**/embed-test.html', route => route.fulfill({
     contentType: 'text/html',
-    body: '<iframe width="1120" height="640" sandbox="allow-scripts" src="./?embed=1"></iframe>',
+    body: '<iframe width="1120" height="640" sandbox="allow-scripts allow-downloads" src="./?embed=1"></iframe>',
   }))
   await page.goto('/embed-test.html')
   const frame = page.frameLocator('iframe')
@@ -28,4 +28,7 @@ test('opaque project frames edit and play signals on a private channel', async (
   await frame.locator('.project-title input').fill('Nueva escena')
   await frame.locator('.project-title input').blur()
   expect(await change).toBe('Nueva escena')
+  const saved = page.waitForEvent('download')
+  await frame.locator('.project-title input').press('Control+s')
+  expect((await saved).suggestedFilename()).toMatch(/\.json$/)
 })
