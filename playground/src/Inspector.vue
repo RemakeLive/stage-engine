@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { t, type Message } from './i18n.ts'
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowLeft, BringToFront, ChevronDown, Copy, Link, Plus, SendToBack, Trash2, Unlink, X } from '@lucide/vue'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowLeft, BringToFront, ChevronDown, Settings2, Eye, EyeOff, Copy, Link, Plus, SendToBack, Trash2, Unlink, X } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { easings, type MotionStop, type MotionValue } from '../../src/index.ts'
 import Curve from './Curve.vue'
 import Effects from './Effects.vue'
 import Field from './Field.vue'
+import { labelOf } from './colors.ts'
 import { shortenStyles } from './commands.ts'
 import { fromText, toText } from './json.ts'
 import type { Studio } from './studio.ts'
@@ -57,7 +58,7 @@ async function addPreset(kind: string, effect: string) {
 
 const isColor = (name: string, value: unknown) => typeof value === 'string' && (/^#[\da-f]{3,8}$/i.test(value) || /^(rgb|hsl|oklch)a?\(/.test(value) || /colou?r$/i.test(name))
 const propNames: Partial<Record<string, Message>> = {
-  accent: 'Acento', ink: 'Tinta', paper: 'Papel', muted: 'Secundario', label: 'Etiqueta', name: 'Nombre', title: 'Título', text: 'Texto', detail: 'Detalle', role: 'Cargo', gift: 'Regalo', count: 'Cantidad',
+  accent: 'Acento', frequency: 'Frecuencia', ink: 'Tinta', paper: 'Papel', muted: 'Secundario', label: 'Etiqueta', name: 'Nombre', title: 'Título', text: 'Texto', detail: 'Detalle', role: 'Cargo', gift: 'Regalo', count: 'Cantidad',
   value: 'Valor', goal: 'Objetivo', home: 'Local', away: 'Visitante', points: 'Puntos', minute: 'Minuto', seconds: 'Segundos', items: 'Textos', rows: 'Filas', bars: 'Barras', unit: 'Unidad', lines: 'Líneas', size: 'Tamaño', color: 'Color', from: 'Desde', to: 'Hasta', line: 'Línea', stops: 'Estaciones', number: 'Número', subtitle: 'Subtítulo',
 }
 const translated = (key: Message | undefined, fallback: string) => key ? t(key) : fallback
@@ -139,6 +140,7 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
 
   <section v-else-if="layer && scene" class="panel" :aria-label="t('Capa')">
     <header>
+      <i class="label" :style="{ '--label': labelOf(scene, layer.id) }" />
       <input class="title" :aria-label="t('Nombre de la capa')" :value="layer.name ?? layer.id" @change="updateLayer({ name: ($event.target as HTMLInputElement).value || null })">
       <button class="icon" :aria-label="t('Duplicar capa')" :title="t('Duplicar (Ctrl D)')" @click="run('duplicate_layer', place())"><Copy /></button>
       <button class="icon" :aria-label="t('Eliminar capa')" :title="t('Eliminar (Supr)')" @click="run('remove_layer', place())"><Trash2 /></button>
@@ -159,11 +161,11 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
     </details>
     <details open>
       <summary><h3>{{ t('Posición') }}</h3><ChevronDown /></summary>
-      <div class="buttons"><button v-for="[axis, at, title, icon] in alignButtons" :key="title" class="icon" :aria-label="t(title)" :title="t(title)" @click="align(axis, at)"><component :is="icon" /></button><i class="gap" />
+      <div class="buttons alignment"><button v-for="[axis, at, title, icon] in alignButtons" :key="title" class="icon" :aria-label="t(title)" :title="t(title)" @click="align(axis, at)"><component :is="icon" /></button><i class="gap" />
         <button class="icon" :aria-label="t('Traer adelante')" :title="t('Traer adelante')" :disabled="scene.layers.at(-1) === layer" @click="updateLayer({}, scene.layers.indexOf(layer) + 1)"><BringToFront /></button>
         <button class="icon" :aria-label="t('Enviar atrás')" :title="t('Enviar atrás')" :disabled="scene.layers[0] === layer" @click="updateLayer({}, scene.layers.indexOf(layer) - 1)"><SendToBack /></button>
       </div>
-      <div class="grid">
+      <div class="grid bounds">
         <Field label="X" type="number" :value="layer.x" placeholder="0" @change="updateLayer({ x: $event })" />
         <Field label="Y" type="number" :value="layer.y" placeholder="0" @change="updateLayer({ y: $event })" />
         <Field :label="t('Ancho')" type="number" :min="0" :value="layer.width" :placeholder="document.width" @change="updateLayer({ width: $event })" />
@@ -207,7 +209,11 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
     </div>
     <Field :label="t('Repetir en bucle')" type="checkbox" :value="scene.loop" @change="updateScene({ loop: $event })" />
     <Field :label="t('Incluir en la secuencia')" type="checkbox" :value="document.sequence?.scenes.includes(scene.id)" @change="setSequence(!!$event)" />
-    <div class="buttons text"><button @click="run('show_scene', { scene: scene.id })">{{ t('Abrir') }}</button><button @click="run('hide_scene', { scene: scene.id })">{{ t('Cerrar') }}</button><button @click="run('select')">{{ t('Ajustes del documento') }}</button></div>
+    <div class="scene-actions">
+      <button @click="run('show_scene', { scene: scene.id })"><Eye />{{ t('Abrir') }}</button>
+      <button @click="run('hide_scene', { scene: scene.id })"><EyeOff />{{ t('Cerrar') }}</button>
+    </div>
+    <button class="document-settings" @click="run('select')"><Settings2 />{{ t('Ajustes del documento') }}</button>
   </section>
 
   <section v-else class="panel" :aria-label="t('Documento')">

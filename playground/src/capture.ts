@@ -38,7 +38,7 @@ async function thumbnails() {
       },
     }
   }
-  const moments: Record<string, [scene: string, time?: number, step?: number, also?: string]> = { impact: ['arena', 2800], music: ['session', 3000], animation: ['tuner', 3300], overlay: ['alert', undefined, 0, 'live'], presentation: ['cover', 3000], webgl: ['volcano', 19200], nadir: ['expedition', 6000] }
+  const moments: Record<string, [scene: string, time?: number, step?: number, also?: string]> = { impact: ['arena', 2800], music: ['session', 3000], animation: ['name', 2300], overlay: ['alert', undefined, 0, 'live'], presentation: ['cover', 3000], webgl: ['volcano', 19200], nadir: ['expedition', 6000] }
   for (const [name, { document }] of Object.entries(examples)) {
     const [scene, time, step, also] = moments[name]!
     pictures[`example-${name}`] = { document: name === 'overlay' ? { ...document, background: '#3d4b63' } : document, scene, time, step, also }

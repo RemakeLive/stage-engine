@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t, type Message } from './i18n.ts'
-import { Grid3X3, Magnet, Maximize, Minimize, Minus, Plus, ScanLine } from '@lucide/vue'
+import { ChevronDown, Grid3X3, Ratio, Magnet, Maximize, Minimize, Minus, Plus, ScanLine } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Layer } from '../../src/index.ts'
 import { labelOf } from './colors.ts'
@@ -24,6 +24,7 @@ const guides = ref<{ x: number[]; y: number[] }>({ x: [], y: [] })
 
 const formats: Array<[Message, number, number]> = [['Horizontal', 1920, 1080], ['Vertical', 1080, 1920], ['Cuadrado', 1080, 1080], ['Retrato', 1080, 1350], ['HD', 1280, 720]]
 const format = computed(() => formats.findIndex(([, width, height]) => width === document.value.width && height === document.value.height))
+const ratio = computed(() => ['16:9', '9:16', '1:1', '4:5', '16:9'][format.value])
 const backdrops = [['studio', 'Estudio'], ['checkers', 'Transparente'], ['black', 'Negro'], ['white', 'Blanco'], ['green', 'Croma']] as const
 
 const scale = computed(() => (Math.min(size.value.width / document.value.width, size.value.height / document.value.height) * zoom.value) / 100)
@@ -152,18 +153,24 @@ const handles: Array<[string, number, number]> = [['nw', -1, -1], ['n', 0, -1], 
 <template>
   <div class="canvas-panel">
     <div class="bar">
-      <select :aria-label="t('Formato del lienzo')" :title="t('Formato del lienzo')" :value="format" @change="resizeCanvas">
-        <option v-if="format < 0" value="-1">{{ document.width }} × {{ document.height }}</option>
-        <option v-for="([name, width, height], i) in formats" :key="name" :value="i">{{ t(name) }} · {{ width }} × {{ height }}</option>
-      </select>
-      <select v-if="!document.background" v-model="backdrop" :aria-label="t('Fondo de prueba')" :title="t('Fondo de prueba: no se exporta')"><option v-for="[id, name] in backdrops" :key="id" :value="id">{{ t(name) }}</option></select>
+      <div class="canvas-format">
+        <span aria-hidden="true"><template v-if="ratio">{{ ratio }}</template><Ratio v-else /><ChevronDown /></span>
+        <select :aria-label="t('Formato del lienzo')" :title="t('Formato del lienzo')" :value="format" @change="resizeCanvas">
+          <option v-if="format < 0" value="-1">{{ document.width }} × {{ document.height }}</option>
+          <option v-for="([name, width, height], i) in formats" :key="name" :value="i">{{ t(name) }} · {{ width }} × {{ height }}</option>
+        </select>
+      </div>
+      <div v-if="!document.background" class="canvas-backdrop">
+        <span aria-hidden="true"><i :class="backdrop" /><ChevronDown /></span>
+        <select v-model="backdrop" :aria-label="t('Fondo de prueba')" :title="t('Fondo de prueba: no se exporta')"><option v-for="[id, name] in backdrops" :key="id" :value="id">{{ t(name) }}</option></select>
+      </div>
       <span class="grow" />
       <button class="icon" :aria-label="t('Cuadrícula')" :title="t('Cuadrícula')" :aria-pressed="grid" @click="grid = !grid"><Grid3X3 /></button>
       <button class="icon" :aria-label="t('Zona segura')" :title="t('Zona segura')" :aria-pressed="safe" @click="safe = !safe"><ScanLine /></button>
       <button class="icon" :aria-label="t('Ajustar a las guías')" :title="t('Ajustar a las guías (Alt para omitir)')" :aria-pressed="magnet" @click="magnet = !magnet"><Magnet /></button>
       <i class="gap" />
       <button class="icon" :aria-label="t('Alejar')" :title="t('Alejar')" @click="zoomBy(-25)"><Minus /></button>
-      <button class="zoom" :title="t('Ajustar al espacio')" @click="zoom = 100">{{ Math.round(scale * 100) }}%</button>
+      <button class="zoom" :aria-label="t('Ajustar al espacio')" :title="t('Ajustar al espacio')" @click="zoom = 100">{{ Math.round(scale * 100) }}%</button>
       <button class="icon" :aria-label="t('Acercar')" :title="t('Acercar')" @click="zoomBy(25)"><Plus /></button>
       <button class="icon expand" :aria-label="wide ? t('Restaurar el lienzo') : t('Ampliar el lienzo')" :title="wide ? t('Restaurar (Esc)') : t('Ampliar el lienzo')" :aria-pressed="wide" @click="wide = !wide"><Minimize v-if="wide" /><Maximize v-else /></button>
     </div>
@@ -188,3 +195,26 @@ const handles: Array<[string, number, number]> = [['nw', -1, -1], ['n', 0, -1], 
     </div>
   </div>
 </template>
+
+<style scoped>
+.canvas-format > span, .canvas-backdrop > span { display: none }
+/* Keep native options (including exact dimensions) behind a compact readout. */
+@container (max-width: 625px) {
+  .canvas-format, .canvas-backdrop { position: relative; flex: none }
+  .bar select { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; opacity: 0; cursor: pointer }
+  .bar div:has(:focus-visible) { outline: 2px solid var(--accent); border-radius: 4px }
+  .bar div > span { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 4px; min-height: 36px; font-variant-numeric: tabular-nums }
+  .bar div svg:last-child { width: 13px; color: var(--muted) }
+  .canvas-backdrop i { width: 17px; height: 17px; border-radius: 3px; border: 1px solid var(--line-strong) }
+  .canvas-backdrop .black { background: black }
+  .canvas-backdrop .studio { background: #7d8fa6 }
+  .canvas-backdrop .checkers { background-size: 8px 8px }
+}
+@container (max-width: 365px) {
+  .bar { padding-inline: 3px; gap: 0 }
+  .bar .icon { width: 31px }
+  .bar .gap { margin-inline: 1px }
+  .bar .zoom { min-width: 38px }
+  .bar div > span { padding-inline: 3px }
+}
+</style>

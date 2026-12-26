@@ -70,6 +70,7 @@ export const details = {
   "Elegir {name}": "Choose {name}",
   "Acento": "Accent",
   "Tinta": "Ink",
+  "Frecuencia": "Frequency",
   "Papel": "Paper",
   "Secundario": "Secondary",
   "Etiqueta": "Label",
