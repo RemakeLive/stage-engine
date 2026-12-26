@@ -10,7 +10,11 @@ The core has no knowledge of any event source. TikTools support is an optional a
 
 ## Quick start
 
-The package is not published on npm yet. Build a tarball with `npm pack` and install it together with `vue`.
+Install the GitHub release archive with Vue. TypeScript 7 declarations and maps link all exported modules to the included source.
+
+```sh
+bun add https://github.com/RemakeLive/stage-engine/releases/download/stage-engine-v0.1.1/remakelive-stage-engine-0.1.1.tgz vue@3.5.48
+```
 
 ```ts
 import { enter, exit, type StageDocument } from '@remakelive/stage-engine'
@@ -154,12 +158,10 @@ The server only controls the editor, on your machine. It has no authentication: 
 ## Development
 
 ```sh
-npm ci
-npm run dev            # playground at http://localhost:4180
-npm run typecheck
-npm test
-npm run build && npm run test:package
-npm run test:browser
+bun ci
+bun run dev            # playground at http://localhost:4180
+bun run typecheck
+bun run test
+bun run build && bun run test:package
+bun run test:browser
 ```
-
-On npm 12+, permit the pinned WindRust release tarball explicitly for installation: `npm ci --allow-remote=all`. The lockfile verifies its integrity.

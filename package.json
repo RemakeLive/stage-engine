@@ -1,6 +1,7 @@
 {
   "name": "@remakelive/stage-engine",
-  "version": "0.1.0",
+  "version": "0.1.1",
+  "packageManager": "bun@1.4.4",
   "description": "Engine for animations, overlays and presentations built from Vue components",
   "type": "module",
   "license": "MIT",
@@ -13,6 +14,7 @@
   },
   "files": [
     "dist",
+    "src",
     "LICENSE",
     "README.md",
     "ROADMAP.md"
@@ -60,17 +62,17 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
-    "typecheck": "node scripts/generate.mjs && tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p playground/tsconfig.json",
+    "typecheck": "node scripts/generate.mjs && node node_modules/ts-native/bin/tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p playground/tsconfig.json",
     "test": "vitest run",
     "test:package": "node scripts/check-package.mjs",
     "test:browser": "playwright test",
     "dev": "node scripts/generate.mjs && vite --config playground/vite.config.ts",
     "build:playground": "node scripts/generate.mjs && vite build --config playground/vite.config.ts",
-    "prepack": "npm run build"
+    "prepack": "bun run build"
   },
   "dependencies": {
     "@babel/parser": "7.29.21",
-    "@tiktools/overlay-sdk": "https://github.com/RemakeLive/tiktools-plugin-sdk/releases/download/overlay-sdk-v0.1.2/tiktools-overlay-sdk-0.1.2.tgz",
+    "@tiktools/overlay-sdk": "https://github.com/RemakeLive/tiktools-plugin-sdk/releases/download/overlay-sdk-v0.2.0/tiktools-overlay-sdk-0.2.0.tgz",
     "@vizejs/wasm": "0.928.0",
     "@windrust/wasm": "https://github.com/RemakeLive/windrust/releases/download/v0.2.0/windrust-wasm-0.2.0.tgz"
   },
@@ -90,6 +92,7 @@
     "animejs": "5.1.0",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
+    "ts-native": "npm:typescript@7.1.2",
     "vite": "8.4.4",
     "vitest": "5.1.2",
     "vue-tsc": "3.2.5"

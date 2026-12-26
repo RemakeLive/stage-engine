@@ -9,10 +9,15 @@ await mkdir(path.join(root, '.tmp'), { recursive: true })
 const consumer = await mkdtemp(path.join(root, '.tmp', 'package-'))
 const installed = path.join(consumer, 'node_modules', '@remakelive', 'stage-engine')
 await mkdir(installed, { recursive: true })
-const packed = JSON.parse(execFileSync('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', consumer], { cwd: root, encoding: 'utf8' }))
-const { filename, files } = Array.isArray(packed) ? packed[0] : Object.values(packed)[0]
-execFileSync('tar', ['-xzf', path.join(consumer, filename), '-C', installed, '--strip-components=1'])
-const names = files.map(file => file.path)
+const { version } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
+const file = path.join(consumer, `remakelive-stage-engine-${version}.tgz`)
+execFileSync('bun', ['pm', 'pack', '--ignore-scripts', '--destination', consumer], { cwd: root })
+execFileSync('tar', ['-xzf', file, '-C', installed, '--strip-components=1'])
+const names = execFileSync('tar', ['-tzf', file], { encoding: 'utf8' }).trim().split('\n').map(name => name.slice('package/'.length))
+for (const name of names.filter(name => name.endsWith('.d.ts'))) {
+  const map = JSON.parse(await readFile(path.join(installed, name + '.map'), 'utf8'))
+  for (const source of map.sources) assert(names.includes(path.posix.join(path.posix.dirname(name), source)), source)
+}
 const { exports } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
 for (const entry of Object.values(exports)) for (const file of Object.values(entry)) assert(names.includes(file.slice(2)), `${file} is missing`)
 
@@ -34,7 +39,7 @@ if (!html.includes('display: flex') && !html.includes('display:flex')) throw new
 const player: StagePlayer | undefined = undefined
 console.log(html.length > 1000, [createCompiler, createWorkerCompiler, createPlayer, mountStage, useLayer, importTikTools].every(item => typeof item === 'function'), player)
 `)
-const tsc = path.join(root, 'node_modules/typescript/bin/tsc')
-execFileSync(process.execPath, [tsc, '--strict', '--skipLibCheck', '--target', 'ES2022', '--module', 'NodeNext', '--types', 'node', '--typeRoots', path.join(root, 'node_modules/@types'), path.join(consumer, 'index.mts')], { cwd: consumer, stdio: 'inherit' })
+const tsc = path.join(root, 'node_modules/ts-native/bin/tsc')
+execFileSync(process.execPath, [tsc, '--ignoreConfig', '--strict', '--skipLibCheck', '--target', 'ES2022', '--module', 'NodeNext', '--types', 'node', '--typeRoots', path.join(root, 'node_modules/@types'), path.join(consumer, 'index.mts')], { cwd: consumer, stdio: 'inherit' })
 assert.equal(execFileSync(process.execPath, [path.join(consumer, 'index.mjs')], { cwd: consumer, encoding: 'utf8' }).trim(), 'true true undefined')
 console.log(`Package checks passed (${names.length} files)`)
