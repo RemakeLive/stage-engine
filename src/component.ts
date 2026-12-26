@@ -1,0 +1,48 @@
+import { inject, onMounted, watch, type InjectionKey } from 'vue'
+import type { Json } from './core/types.ts'
+
+/** What a component knows about the layer that displays it. Everything is reactive. */
+export interface LayerContext {
+  /** Time in ms since the layer appeared. It follows pauses, jumps and the playback rate. */
+  readonly time: number
+  /** Time the layer stays visible, or `null` when it holds. */
+  readonly duration: number | null
+  /** Data of the signal that opened the scene. */
+  readonly data: Json
+  /** Steps reached in the scene. */
+  readonly step: number
+  readonly playing: boolean
+  readonly reducedMotion: boolean
+  /** Canvas size in document pixels. */
+  readonly width: number
+  readonly height: number
+}
+
+/** Actions a component can request. */
+export interface StageActions {
+  next(): void
+  previous(): void
+  goTo(target: number | string): void
+  signal(name: string, data?: Json): void
+  /** Sends a `message` event to the application that owns the player. */
+  emit(name: string, data?: Json): void
+}
+
+export const layerKey: InjectionKey<LayerContext> = Symbol.for('@remakelive/stage-engine:layer')
+export const stageKey: InjectionKey<StageActions> = Symbol.for('@remakelive/stage-engine:stage')
+
+function required<T>(key: InjectionKey<T>): T {
+  const value = inject(key)
+  if (!value) throw new Error('This component must be displayed by a stage')
+  return value
+}
+
+export const useLayer = () => required(layerKey)
+export const useStage = () => required(stageKey)
+
+/** Runs once mounted and on every change of time. Use it to draw on a canvas or drive another animation library. */
+export function onFrame(draw: (time: number, layer: LayerContext) => void) {
+  const layer = useLayer()
+  onMounted(() => draw(layer.time, layer))
+  watch(() => layer.time, time => draw(time, layer), { flush: 'post' })
+}

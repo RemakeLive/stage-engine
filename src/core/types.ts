@@ -1,0 +1,159 @@
+export type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
+
+/** Reads a value from the data that opened the scene, for example `user.name`. */
+export interface Binding {
+  $from: string
+  default?: Json
+}
+
+export type PropValue = Json | Binding
+
+export type MotionValue = number | string
+
+export interface MotionStop {
+  value: MotionValue
+  /** Position inside the motion, from 0 to 1. Evenly distributed when omitted. */
+  offset?: number
+  /** Easing used to reach this stop from the previous one. */
+  ease?: string
+}
+
+export interface Motion {
+  /** `root` moves the whole layer. Any other name matches `data-motion` in the component. */
+  target?: string
+  /**
+   * `start` counts from the moment the layer appears, `end` is aligned with its last frame,
+   * and a number waits for that step of the scene.
+   */
+  at?: 'start' | 'end' | number
+  delay?: number
+  duration: number
+  ease?: string
+  /** Total time, in ms, distributed between the first and the last matching element. */
+  spread?: number
+  spreadFrom?: 'first' | 'last' | 'center'
+  repeat?: number | 'infinite'
+  alternate?: boolean
+  properties: Record<string, Array<MotionValue | MotionStop>>
+}
+
+export type Alignment = 'start' | 'center' | 'end' | 'stretch'
+
+export interface Layer {
+  id: string
+  name?: string
+  component: string
+  hidden?: boolean
+  /** Window inside the scene, in ms. */
+  start?: number
+  end?: number
+  /** Box in document pixels. It fills the canvas by default. */
+  x?: number
+  y?: number
+  width?: number
+  height?: number
+  justify?: Alignment
+  align?: Alignment
+  scale?: number
+  rotate?: number
+  opacity?: number
+  props?: Record<string, PropValue>
+  motions?: Motion[]
+}
+
+export interface SignalStart {
+  signal: string
+  /** Only accepts signals whose data matches every path. */
+  where?: Record<string, Json>
+}
+
+export interface AudioClip {
+  id: string
+  name?: string
+  /** Embedded audio data URL or HTTPS URL allowed by the host. */
+  src: string
+  /** Scene window, source offset and fades, in milliseconds. */
+  start?: number
+  end?: number
+  offset?: number
+  fadeIn?: number
+  fadeOut?: number
+  volume?: number
+  muted?: boolean
+  loop?: boolean
+}
+
+export interface Scene {
+  audio?: AudioClip[]
+  id: string
+  name?: string
+  /** `manual` scenes open from the sequence or `player.show()`. */
+  start?: 'manual' | 'load' | SignalStart
+  /** Total time in ms, entrances and exits included. `null` holds until the scene is closed. */
+  duration?: number | null
+  /** Starts over until something closes it or the sequence moves on. */
+  loop?: boolean
+  /** What to do when the scene is requested again while it is open. */
+  overlap?: 'replace' | 'queue' | 'stack' | 'ignore'
+  /** Maximum number of waiting (`queue`) or simultaneous (`stack`) requests. */
+  limit?: number
+  layers: Layer[]
+}
+
+export interface ComponentSource {
+  source: string
+}
+
+export interface StageDocument {
+  version: 1
+  name?: string
+  width: number
+  height: number
+  background?: string
+  /** Plain CSS shared by every layer. */
+  styles?: string
+  /** WindRust configuration, for example `@theme { --color-brand: #f05; }`. */
+  theme?: string
+  components: Record<string, ComponentSource>
+  scenes: Scene[]
+  /** Ordered scenes: slides, or the chapters of an animation. */
+  sequence?: { scenes: string[]; loop?: boolean }
+}
+
+export interface Artifact {
+  /** JavaScript function expression that receives a module resolver. */
+  code: string
+  css: string
+  scopeId?: string
+}
+
+/** Compiled document. It is plain JSON and does not contain the sources. */
+export interface StageBundle {
+  version: 1
+  document: Omit<StageDocument, 'components' | 'theme'>
+  components: Record<string, Artifact>
+  modules: Record<string, string>
+}
+
+export interface ActiveScene {
+  key: number
+  scene: string
+  time: number
+}
+
+export interface StageState {
+  playing: boolean
+  /** The sequence reached its last frame. */
+  ended: boolean
+  rate: number
+  /** Time and duration of the whole sequence when it is finite; otherwise, of the current scene. */
+  time: number
+  duration: number | null
+  /** Position in the sequence, or -1. */
+  index: number
+  scene: string | null
+  step: number
+  steps: number
+  active: ActiveScene[]
+  queued: number
+}

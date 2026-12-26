@@ -1,0 +1,57 @@
+import { blockNames, catalog, type BlockName } from '../../examples/blocks/catalog.ts'
+import type { Block } from '../../examples/blocks/index.ts'
+import { commands as base, editDocument as edit, findScene, free, input, insert, type Args, type Command } from '../../src/control/commands.ts'
+import type { Layer, StageDocument } from '../../src/index.ts'
+
+export { checkArgs, emptyDocument, findLayer, findScene, shortenStyles } from '../../src/control/commands.ts'
+
+const signalOf = (id: BlockName) => {
+  const row = catalog[id] as { signal?: { name: string } }
+  return row.signal ? ` (señal "${row.signal.name}")` : ''
+}
+
+/** The studio adds the `design`: this file is also read by Node, which cannot import components. */
+function addBlock(document: StageDocument, { block: name, scene, design }: Args) {
+  const block = design as Block
+  const { width, height } = document
+  document.components[name] ??= { source: block.source }
+  if (document.components[name]!.source !== block.source) throw new Error(`Ya hay otro componente llamado "${name}"`)
+  if (!document.styles?.includes(block.styles)) document.styles = [document.styles, block.styles].filter(Boolean).join('\n')
+  // The blocks are drawn for 1920 × 1080.
+  const box = block.layer
+  const scale = Math.min(1, width / Math.min(1920, box.width + 80), height / Math.min(1080, box.height + 80))
+  const full = box.width === 1920 && box.height === 1080
+  const layer: Layer = { ...JSON.parse(JSON.stringify(box)), id: name, component: name, name: block.title }
+  if (full) Object.assign(layer, { x: 0, y: 0, width, height })
+  else {
+    layer.x = Math.round((box.x + box.width / 2) / 1920 * width - box.width / 2)
+    layer.y = Math.round((box.y + box.height / 2) / 1080 * height - box.height / 2)
+    if (scale !== 1) {
+      layer.scale = Number(scale.toFixed(3))
+    }
+    const half = box.width * scale / 2
+    const margin = Math.max(0, Math.min(width * 0.04, width / 2 - half))
+    layer.x = Math.round(Math.min(Math.max(layer.x + box.width / 2, half + margin), width - half - margin) - box.width / 2)
+  }
+  if (!block.signal || scene !== undefined) {
+    const { layers } = scene === undefined ? document.scenes[0]! : findScene(document, scene)
+    layer.id = free(name, layers.map(row => row.id))
+    insert(layers, layer, full && !block.signal ? 0 : undefined)
+    return
+  }
+  layer.props = { ...layer.props, ...Object.fromEntries(Object.entries(block.signal.data).map(([key, value]) => [key, { $from: key, default: value }])) }
+  document.scenes.push({ id: free(name, document.scenes.map(row => row.id)), name: block.title, start: { signal: block.signal.name }, duration: 5000, overlap: 'queue', layers: [layer] })
+}
+
+/** The commands of the library and the blocks of the editor. */
+export const commands: Record<string, Command> = {
+  ...base,
+  load_example: { description: 'Abre un ejemplo: impact, music, animation, overlay, presentation, webgl o nadir.', input: input({ name: { type: 'string', enum: ['impact', 'music', 'animation', 'overlay', 'presentation', 'webgl', 'nadir'] } }, 'name') },
+  add_block: {
+    description: `Añade un bloque ya diseñado y animado, con su componente y su tipografía. Los que responden a una señal crean su propia escena, salvo que indiques scene. ${blockNames.map(id => `${id}: ${catalog[id].title}${signalOf(id)}`).join('; ')}.`,
+    input: input({ block: { type: 'string', enum: blockNames }, scene: { type: 'string', description: 'Id de la escena' } }, 'block'),
+    edit: addBlock,
+  },
+}
+
+export const editDocument = (document: StageDocument, name: string, args: Args) => edit(document, name, args, commands)

@@ -1,0 +1,312 @@
+import {
+  easings, emphasisNames, emphasize, enter, entranceNames, exit, validateDocument,
+  type Emphasis, type Entrance, type Layer, type Motion, type Scene, type StageDocument,
+} from '../index.ts'
+
+export interface Schema {
+  type?: string | string[]
+  description?: string
+  properties?: Record<string, Schema>
+  required?: string[]
+  additionalProperties?: boolean
+  items?: Schema
+  enum?: readonly unknown[]
+}
+
+export type Args = Record<string, any>
+
+export interface Command {
+  description: string
+  input: Schema
+  /** Changes a private copy of the document. The other commands are run by the studio. */
+  edit?: (document: StageDocument, args: Args) => StageDocument | void
+  readOnly?: boolean
+  /** Requires the editor server (JSON or MCP). */
+  remote?: boolean
+}
+
+const text = (description: string): Schema => ({ type: 'string', description })
+const number = (description: string): Schema => ({ type: 'number', description })
+const integer = (description: string): Schema => ({ type: 'integer', description })
+const flag = (description: string): Schema => ({ type: 'boolean', description })
+const object = (description: string): Schema => ({ type: 'object', description })
+export const input = (properties: Record<string, Schema> = {}, ...required: string[]): Schema =>
+  ({ type: 'object', properties, required, additionalProperties: false })
+
+const scene = text('Id de la escena')
+const layer = text('Id de la capa')
+const motionIndex = integer('Posición del movimiento en la capa, desde 0')
+const data = object('Datos JSON que leen las propiedades enlazadas con $from')
+
+const sceneFields = 'name, start ("manual", "load" o { signal, where }), duration (ms o null para mantenerla abierta), loop, overlap ("replace", "queue", "stack", "ignore"), limit, layers, audio (pistas con id, src, volume, muted, loop, start, end, offset, fadeIn, fadeOut)'
+const layerFields = 'name, component, hidden, start, end (ms), x, y, width, height (px del lienzo), justify, align ("start", "center", "end", "stretch"), scale, rotate, opacity (0-1), props, motions'
+const motionFields = 'target ("root" o un data-motion del componente), at ("start", "end" o número de paso), delay, duration (ms), ease, spread (ms), spreadFrom, repeat (número o "infinite"), alternate, properties ({ propiedad: [valor, valor | { value, offset, ease }] })'
+
+function find<T extends { id: string }>(rows: T[], id: string, kind: string): T {
+  const row = rows.find(row => row.id === id)
+  if (!row) throw new Error(`No existe ${kind} "${id}". Disponibles: ${rows.map(row => row.id).join(', ') || 'ninguna'}`)
+  return row
+}
+export const findScene = (document: StageDocument, id: string): Scene => find(document.scenes, id, 'la escena')
+export const findLayer = (document: StageDocument, args: Args): Layer => find(findScene(document, args.scene).layers, args.layer, 'la capa')
+
+function findMotion(document: StageDocument, args: Args): Motion[] {
+  const motions = findLayer(document, args).motions ?? []
+  if (!motions[args.index]) throw new Error(`La capa "${args.layer}" tiene ${motions.length} movimientos: no existe el ${args.index}`)
+  return motions
+}
+
+function merge(target: object, changes: Args) {
+  for (const [key, value] of Object.entries(changes)) {
+    if (value === null) delete (target as Args)[key]
+    else (target as Args)[key] = value
+  }
+}
+
+export function insert<T>(rows: T[], row: T, index = rows.length) {
+  rows.splice(index, 0, row)
+}
+
+function move<T>(rows: T[], row: T, index: number) {
+  rows.splice(rows.indexOf(row), 1)
+  rows.splice(index, 0, row)
+}
+
+const presets = {
+  enter: (effect: string, options: Args) => enter(effect as Entrance, options),
+  exit: (effect: string, options: Args) => exit(effect as Entrance, options),
+  emphasize: (effect: string, options: Args) => emphasize(effect as Emphasis, options),
+}
+
+const embedded = /url\(["']?data:[^)]{200,}\)/g
+/** Embedded fonts and images are long: they are shown as a number that `restoreStyles` understands. */
+export const shortenStyles = (css = '') => {
+  let count = 0
+  return css.replace(embedded, () => `url("embedded-${++count}")`)
+}
+const restoreStyles = (css: string, previous = '') => {
+  const files = previous.match(embedded) ?? []
+  return css.replace(/url\("embedded-(\d+)"\)/g, (text, index) => files[index - 1] ?? text)
+}
+
+export function free(base: string, used: string[]) {
+  const name = base.replace(/-\d+$/, '')
+  let id = name
+  for (let i = 2; used.includes(id); i++) id = `${name}-${i}`
+  return id
+}
+
+export const emptyDocument = (): StageDocument => ({
+  version: 1, name: 'Sin título', width: 1920, height: 1080, components: {}, scenes: [{ id: 'main', start: 'load', layers: [] }],
+})
+
+export const commands: Record<string, Command> = {
+  get_document: {
+    description: 'Devuelve el documento abierto. Las fuentes de los componentes se omiten salvo que pidas sources.',
+    input: input({ sources: flag('Incluye el código y los recursos incrustados') }), readOnly: true,
+  },
+  get_component: { description: 'Devuelve el código Vue de un componente.', input: input({ id: text('Id del componente') }, 'id'), readOnly: true },
+  get_state: { description: 'Devuelve el estado de reproducción, la selección y los errores de las capas.', input: input(), readOnly: true },
+  new_document: {
+    description: 'Empieza un documento vacío con la escena "main".',
+    input: input({ name: text('Nombre'), width: number('Ancho en px'), height: number('Alto en px'), background: text('Color CSS; transparente si se omite') }),
+    edit: (_, args) => ({ ...emptyDocument(), ...args }),
+  },
+  set_document: {
+    description: 'Reemplaza el documento completo por un StageDocument versión 1.',
+    input: input({ document: object('Documento con version, width, height, components, scenes y, si quieres, name, background, styles, theme y sequence') }, 'document'),
+    edit: (document, args) => ({ ...args.document, ...(typeof args.document.styles === 'string' && { styles: restoreStyles(args.document.styles, document.styles) }) }),
+  },
+  update_document: {
+    description: 'Cambia el lienzo o los estilos comunes. null quita un campo.',
+    input: input({ changes: object('name, width, height, background, styles (CSS), theme (configuración de WindRust)') }, 'changes'),
+    edit(document, { changes }) {
+      if (changes.styles) changes.styles = restoreStyles(changes.styles, document.styles)
+      merge(document, changes)
+    },
+  },
+  set_sequence: {
+    description: 'Define el orden de diapositivas o capítulos. Una lista vacía elimina la secuencia.',
+    input: input({ scenes: { type: 'array', items: { type: 'string' }, description: 'Ids de escenas en orden' }, loop: flag('Vuelve a empezar al terminar') }, 'scenes'),
+    edit(document, { scenes, loop }) {
+      if (scenes.length) document.sequence = { scenes, ...(loop && { loop }) }
+      else delete document.sequence
+    },
+  },
+  set_component: {
+    description: 'Crea o reemplaza un componente Vue (SFC). Admite clases de Tailwind, <style scoped>, defineProps y, desde "@remakelive/stage-engine/component", useLayer, useStage y onFrame. Marca con data-motion="nombre" lo que quieras animar.',
+    input: input({ id: text('Id: letra seguida de letras, números, "-" o "_"'), source: text('Código del archivo .vue') }, 'id', 'source'),
+    edit(document, { id, source }) { document.components[id] = { source } },
+  },
+  remove_component: {
+    description: 'Elimina un componente que ninguna capa usa.', input: input({ id: text('Id del componente') }, 'id'),
+    edit(document, { id }) { delete document.components[id] },
+  },
+  rename_component: {
+    description: 'Cambia el id de un componente y de las capas que lo usan.', input: input({ id: text('Id actual'), to: text('Id nuevo') }, 'id', 'to'),
+    edit(document, { id, to }) {
+      if (!Object.hasOwn(document.components, id)) throw new Error(`No existe el componente "${id}"`)
+      if (Object.hasOwn(document.components, to)) throw new Error(`Ya existe el componente "${to}"`)
+      document.components = Object.fromEntries(Object.entries(document.components).map(([key, value]) => [key === id ? to : key, value]))
+      for (const { layers } of document.scenes) for (const layer of layers) if (layer.component === id) layer.component = to
+    },
+  },
+  add_scene: {
+    description: 'Añade una escena.',
+    input: input({ scene: object(`Escena con id y, si quieres, ${sceneFields}`), index: integer('Posición; al final si se omite') }, 'scene'),
+    edit(document, args) { insert(document.scenes, { layers: [], ...args.scene }, args.index) },
+  },
+  update_scene: {
+    description: 'Cambia campos de una escena. null quita un campo. Un id nuevo también se actualiza en la secuencia.',
+    input: input({ scene, changes: object(`id, ${sceneFields}`), index: integer('Nueva posición') }, 'scene', 'changes'),
+    edit(document, args) {
+      const row = findScene(document, args.scene)
+      merge(row, args.changes)
+      if (document.sequence) document.sequence.scenes = document.sequence.scenes.map(id => (id === args.scene ? row.id : id))
+      if (args.index !== undefined) move(document.scenes, row, args.index)
+    },
+  },
+  remove_scene: {
+    description: 'Elimina una escena y la quita de la secuencia.', input: input({ scene }, 'scene'),
+    edit(document, args) {
+      const row = findScene(document, args.scene)
+      document.scenes = document.scenes.filter(item => item !== row)
+      if (!document.sequence) return
+      document.sequence.scenes = document.sequence.scenes.filter(id => id !== row.id)
+      if (!document.sequence.scenes.length) delete document.sequence
+    },
+  },
+  duplicate_scene: {
+    description: 'Copia una escena con sus capas y la deja a continuación.', input: input({ scene }, 'scene'),
+    edit(document, args) {
+      const row = findScene(document, args.scene)
+      const id = free(row.id, document.scenes.map(item => item.id))
+      insert(document.scenes, { ...structuredClone(row), id }, document.scenes.indexOf(row) + 1)
+      const order = document.sequence?.scenes
+      if (order?.includes(row.id)) insert(order, id, order.lastIndexOf(row.id) + 1)
+    },
+  },
+  duplicate_layer: {
+    description: 'Copia una capa y la deja delante, un poco desplazada.', input: input({ scene, layer }, 'scene', 'layer'),
+    edit(document, args) {
+      const { layers } = findScene(document, args.scene)
+      const row = findLayer(document, args)
+      const moved = row.width !== undefined || row.x !== undefined ? { x: (row.x ?? 0) + 40, y: (row.y ?? 0) + 40 } : {}
+      insert(layers, { ...structuredClone(row), id: free(row.id, layers.map(item => item.id)), ...moved }, layers.indexOf(row) + 1)
+    },
+  },
+  add_layer: {
+    description: 'Añade una capa a una escena. Las últimas capas quedan delante.',
+    input: input({ scene, layer: object(`Capa con id, component y, si quieres, ${layerFields}. Una prop puede ser JSON o { $from: "ruta.del.dato", default }`), index: integer('Posición; delante de todas si se omite') }, 'scene', 'layer'),
+    edit(document, args) { insert(findScene(document, args.scene).layers, args.layer, args.index) },
+  },
+  update_layer: {
+    description: 'Cambia campos de una capa. null quita un campo. Las props se combinan con las existentes.',
+    input: input({ scene, layer, changes: object(`id, ${layerFields}`), index: integer('Nueva posición') }, 'scene', 'layer', 'changes'),
+    edit(document, args) {
+      const row = findLayer(document, args)
+      const { props, ...changes } = args.changes
+      merge(row, changes)
+      if (props === null) delete row.props
+      else if (props) merge(row.props ??= {}, props)
+      if (args.index !== undefined) move(findScene(document, args.scene).layers, row, args.index)
+    },
+  },
+  remove_layer: {
+    description: 'Elimina una capa.', input: input({ scene, layer }, 'scene', 'layer'),
+    edit(document, args) {
+      const row = findLayer(document, args)
+      const parent = findScene(document, args.scene)
+      parent.layers = parent.layers.filter(item => item !== row)
+    },
+  },
+  add_motion: {
+    description: `Añade un movimiento a una capa: uno propio en motion, o un efecto con preset. Efectos de enter y exit: ${entranceNames.join(', ')}. Efectos de emphasize: ${emphasisNames.join(', ')}.`,
+    input: input({
+      scene, layer, index: integer('Posición; al final si se omite'),
+      motion: object(motionFields),
+      preset: {
+        type: 'object', required: ['kind', 'effect'], additionalProperties: false,
+        properties: {
+          kind: { type: 'string', enum: Object.keys(presets) }, effect: { type: 'string', enum: [...entranceNames, ...emphasisNames] },
+          options: object('strength y cualquier campo de motion salvo properties'),
+        },
+      },
+    }, 'scene', 'layer'),
+    edit(document, args) {
+      if (Boolean(args.motion) === Boolean(args.preset)) throw new Error('Indica motion o preset, solo uno')
+      const row = findLayer(document, args)
+      if (args.preset) {
+        const names: string[] = args.preset.kind === 'emphasize' ? emphasisNames : entranceNames
+        if (!names.includes(args.preset.effect)) throw new Error(`"${args.preset.effect}" no es un efecto de ${args.preset.kind}. Disponibles: ${names.join(', ')}`)
+      }
+      insert(row.motions ??= [], args.motion ?? presets[args.preset.kind as keyof typeof presets](args.preset.effect, args.preset.options ?? {}), args.index)
+    },
+  },
+  update_motion: {
+    description: `Cambia campos de un movimiento. null quita un campo. Curvas: ${easings.join(', ')}, cubic-bezier(…), steps(n) y spring(rebote).`,
+    input: input({ scene, layer, index: motionIndex, changes: object(motionFields) }, 'scene', 'layer', 'index', 'changes'),
+    edit: (document, args) => merge(findMotion(document, args)[args.index]!, args.changes),
+  },
+  remove_motion: {
+    description: 'Elimina un movimiento.', input: input({ scene, layer, index: motionIndex }, 'scene', 'layer', 'index'),
+    edit(document, args) { findMotion(document, args).splice(args.index, 1) },
+  },
+  undo: { description: 'Deshace el último cambio del documento.', input: input() },
+  redo: { description: 'Rehace el último cambio deshecho.', input: input() },
+  select: {
+    description: 'Selecciona en el editor una escena, una capa o un movimiento, para que la persona vea en qué trabajas. Sin scene selecciona el documento.',
+    input: input({ scene, layer, motion: motionIndex }),
+  },
+  play: { description: 'Reproduce o reanuda.', input: input() },
+  pause: { description: 'Pausa todo, incluidas las animaciones CSS.', input: input() },
+  seek: { description: 'Salta a un instante de la línea de tiempo o, con scene, de esa escena.', input: input({ time: number('ms'), scene }, 'time') },
+  preview_scene: {
+    description: 'Muestra una escena en pausa con sus entradas terminadas, para editarla o capturarla. Cierra las demás escenas que se abren con señales.',
+    input: input({ scene }, 'scene'),
+  },
+  set_volume: { description: 'Volumen general de 0 a 1; no activa el audio sin un gesto.', input: input({ volume: number('0 a 1') }, 'volume') },
+  set_rate: { description: 'Cambia la velocidad. 1 es la normal.', input: input({ rate: number('Mayor que 0') }, 'rate') },
+  next: { description: 'Avanza un paso o a la siguiente escena de la secuencia.', input: input() },
+  previous: { description: 'Retrocede un paso o a la escena anterior.', input: input() },
+  go_to: { description: 'Va a una escena de la secuencia.', input: input({ scene, step: integer('Pasos ya mostrados') }, 'scene') },
+  show_scene: { description: 'Abre una escena con sus datos, sin esperar su señal.', input: input({ scene, data }, 'scene') },
+  hide_scene: { description: 'Cierra una escena abierta o, sin scene, todas las que no son de la secuencia.', input: input({ scene }) },
+  send_signal: {
+    description: 'Envía una señal con cualquier nombre. Abre las escenas que la esperan.',
+    input: input({ name: text('Nombre de la señal'), data, id: text('Una señal con un id repetido se ignora') }, 'name'),
+  },
+  export_html: { description: 'Descarga en el navegador un HTML que funciona sin conexión.', input: input() },
+  capture: {
+    description: 'Devuelve una imagen del lienzo. Sin argumentos captura el instante actual; con scene, esa escena en time. No cambia lo que se ve en la demo.',
+    input: input({ scene, time: number('ms dentro de la escena'), step: integer('Pasos ya mostrados'), data, width: integer('Ancho de la imagen; 960 si se omite') }),
+    readOnly: true, remote: true,
+  },
+}
+
+function matches(value: unknown, type: string) {
+  if (type === 'integer') return Number.isInteger(value) && (value as number) >= 0
+  if (type === 'number') return Number.isFinite(value)
+  if (type === 'array') return Array.isArray(value)
+  return typeof value === type && value !== null && !Array.isArray(value)
+}
+
+export function checkArgs(args: unknown, schema: Schema, path = 'argumentos') {
+  if (schema.type && !matches(args, schema.type as string)) throw new Error(`${path}: se esperaba ${schema.type}`)
+  if (schema.enum && !schema.enum.includes(args)) throw new Error(`${path}: se esperaba uno de ${schema.enum.join(', ')}`)
+  if (schema.items) (args as unknown[]).forEach((item, i) => checkArgs(item, schema.items!, `${path}[${i}]`))
+  if (!schema.properties) return
+  for (const name of schema.required ?? []) if ((args as Args)[name] === undefined) throw new Error(`${path}: falta "${name}"`)
+  for (const [name, value] of Object.entries(args as Args)) {
+    if (!Object.hasOwn(schema.properties, name)) throw new Error(`${path}: no existe "${name}". Disponibles: ${Object.keys(schema.properties).join(', ') || 'ninguno'}`)
+    if (value !== undefined) checkArgs(value, schema.properties[name]!, `${path}.${name}`)
+  }
+}
+
+/** Returns the edited and validated document. The original never changes. */
+export function editDocument(document: StageDocument, name: string, args: Args = {}, list = commands): StageDocument {
+  const edit = Object.hasOwn(list, name) ? list[name]!.edit : undefined
+  if (!edit) throw new Error(`"${name}" no edita el documento`)
+  const copy = structuredClone(document)
+  return validateDocument(edit(copy, JSON.parse(JSON.stringify(args))) ?? copy)
+}

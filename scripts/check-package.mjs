@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+
+const root = path.dirname(import.meta.dirname)
+await mkdir(path.join(root, '.tmp'), { recursive: true })
+// Inside the repository, so that the dependencies resolve without installing them again.
+const consumer = await mkdtemp(path.join(root, '.tmp', 'package-'))
+const installed = path.join(consumer, 'node_modules', '@remakelive', 'stage-engine')
+await mkdir(installed, { recursive: true })
+const packed = JSON.parse(execFileSync('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', consumer], { cwd: root, encoding: 'utf8' }))
+const { filename, files } = Array.isArray(packed) ? packed[0] : Object.values(packed)[0]
+execFileSync('tar', ['-xzf', path.join(consumer, filename), '-C', installed, '--strip-components=1'])
+const names = files.map(file => file.path)
+const { exports } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
+for (const entry of Object.values(exports)) for (const file of Object.values(entry)) assert(names.includes(file.slice(2)), `${file} is missing`)
+
+await writeFile(path.join(consumer, 'package.json'), '{"type":"module"}\n')
+await writeFile(path.join(consumer, 'index.mts'), `
+import { enter, type StageDocument } from '@remakelive/stage-engine'
+import { createNodeCompiler } from '@remakelive/stage-engine/compiler/node'
+import { createCompiler, createWorkerCompiler } from '@remakelive/stage-engine/compiler'
+import { exportHtml } from '@remakelive/stage-engine/export'
+import { createPlayer, mountStage, type StagePlayer } from '@remakelive/stage-engine/player'
+import { useLayer } from '@remakelive/stage-engine/component'
+import { importTikTools } from '@remakelive/stage-engine/tiktools'
+const document: StageDocument = {
+  version: 1, width: 100, height: 100, components: { a: { source: '<template><b class="flex">Hi</b></template>' } },
+  scenes: [{ id: 'main', start: 'load', layers: [{ id: 'a', component: 'a', motions: [enter('fade')] }] }],
+}
+const html: string = exportHtml(await (await createNodeCompiler()).compile(document))
+if (!html.includes('display: flex') && !html.includes('display:flex')) throw new Error('The styles are missing')
+const player: StagePlayer | undefined = undefined
+console.log(html.length > 1000, [createCompiler, createWorkerCompiler, createPlayer, mountStage, useLayer, importTikTools].every(item => typeof item === 'function'), player)
+`)
+const tsc = path.join(root, 'node_modules/typescript/bin/tsc')
+execFileSync(process.execPath, [tsc, '--strict', '--skipLibCheck', '--target', 'ES2022', '--module', 'NodeNext', '--types', 'node', '--typeRoots', path.join(root, 'node_modules/@types'), path.join(consumer, 'index.mts')], { cwd: consumer, stdio: 'inherit' })
+assert.equal(execFileSync(process.execPath, [path.join(consumer, 'index.mjs')], { cwd: consumer, encoding: 'utf8' }).trim(), 'true true undefined')
+console.log(`Package checks passed (${names.length} files)`)

@@ -1,0 +1,260 @@
+import { reactive, readonly, ref, shallowRef } from 'vue'
+import anime from '../../node_modules/animejs/dist/bundles/anime.esm.min.js?raw'
+import { createWorkerCompiler } from '../../src/compiler/client.ts'
+import { exportHtml } from '../../src/export.ts'
+import { matchesSignal, sceneSteps, type Json, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
+import { createPlayer, type Placement, type StagePlayer } from '../../src/player/index.ts'
+import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, shortenStyles } from './commands.ts'
+import { blocks, type BlockName } from '../../examples/blocks/index.ts'
+import { examples } from './examples.ts'
+import { isTimeline, positionCalls, readPosition, restTime, seekScene } from './position.ts'
+
+export interface LogEntry {
+  id: number
+  source: 'user' | 'program'
+  name: string
+  args: Record<string, unknown>
+  error?: string
+  done: boolean
+}
+
+type Args = Record<string, any>
+
+export function createStudio() {
+  const compiler = createWorkerCompiler(new Worker(new URL('../../src/compiler/worker.ts', import.meta.url), { type: 'module' }))
+  const document = shallowRef<StageDocument>(emptyDocument())
+  const bundle = shallowRef<StageBundle>()
+  const state = shallowRef<StageState>()
+  const past = shallowRef<StageDocument[]>([])
+  const future = shallowRef<StageDocument[]>([])
+  const samples = shallowRef<Array<{ signal: string; data: Json; button?: string }>>([])
+  const busy = ref(false)
+  const failures = ref<string[]>([])
+  const error = ref('')
+  const log = ref<LogEntry[]>([])
+  const selection = reactive<{ scene: string; layer: string | null; motion: number | null }>({ scene: 'main', layer: null, motion: null })
+  const opened = new Map<string, Json>()
+  const locked = reactive(new Set<string>())
+  const audioEnabled = ref(false)
+  const volume = ref(1)
+  let player: StagePlayer | undefined
+  let container: HTMLElement
+  let queue: Promise<unknown> = Promise.resolve()
+  let count = 0
+
+  const report = ({ layer, message }: { layer: string; message: string }) => {
+    const line = `${layer}: ${message}`
+    if (!failures.value.includes(line)) failures.value = [...failures.value, line].slice(-20)
+  }
+  /** Two frames: enough for the player to answer with its new state. */
+  const settle = () => new Promise(resolve => setTimeout(resolve, 60))
+
+  async function show(next: StageDocument, keepPosition: boolean) {
+    busy.value = true
+    const result = await compiler.compile(next, { modules: { animejs: anime } }).finally(() => { busy.value = false })
+    const position = keepPosition && bundle.value && state.value && readPosition(bundle.value.document, state.value, opened)
+    failures.value = []
+    if (!player) {
+      player = await createPlayer(container, result)
+      state.value = player.state
+      player.on('state', value => { state.value = value })
+      player.on('error', report)
+    } else await player.load(result, position ? positionCalls(result.document, position) : undefined)
+    if (!position) {
+      opened.clear()
+      player.play()
+    }
+    document.value = next
+    bundle.value = result
+    const scene = next.scenes.find(row => row.id === selection.scene) ?? (keepPosition && !selection.scene ? undefined : next.scenes[0])
+    const layer = scene?.layers.find(row => row.id === selection.layer)
+    Object.assign(selection, {
+      scene: scene?.id ?? '', layer: layer?.id ?? null,
+      motion: selection.motion !== null && layer?.motions?.[selection.motion] ? selection.motion : null,
+    })
+    await settle()
+  }
+
+  async function travel(from: typeof past, to: typeof past, empty: string) {
+    const next = from.value.at(-1)
+    if (!next) throw new Error(empty)
+    const current = document.value
+    await show(next, true)
+    from.value = from.value.slice(0, -1)
+    to.value = [...to.value, current]
+  }
+
+  const sampleFor = (id: string): Json => {
+    const { start } = findScene(document.value, id)
+    return opened.get(id) ?? (typeof start === 'object' && samples.value.findLast(sample => matchesSignal(start, sample.signal, sample.data))?.data) ?? {}
+  }
+
+  const outline = (sources = false) => ({
+    ...document.value,
+    ...(!sources && document.value.styles && { styles: shortenStyles(document.value.styles) }),
+    components: sources ? document.value.components : Object.keys(document.value.components),
+  })
+
+  const summary = () => ({ audioEnabled: audioEnabled.value, volume: volume.value, state: state.value, selection: { ...selection }, failures: failures.value, canUndo: past.value.length > 0, canRedo: future.value.length > 0 })
+
+  const actions: Record<string, (args: Args) => unknown> = {
+    get_document: ({ sources }) => structuredClone(outline(sources)),
+    get_component: ({ id }) => {
+      if (!Object.hasOwn(document.value.components, id)) throw new Error(`No existe el componente "${id}"`)
+      return { id, source: document.value.components[id]!.source }
+    },
+    get_state: summary,
+    async load_example({ name }) {
+      const example = examples[name]!
+      const before = document.value
+      await show(example.document, false)
+      if (bundle.value && before.scenes.some(scene => scene.layers.length)) past.value = [...past.value, before].slice(-100)
+      future.value = []
+      samples.value = example.samples.map(({ signal, data = {}, button }) => ({ signal, data, button }))
+    },
+    undo: () => travel(past, future, 'No hay cambios que deshacer'),
+    redo: () => travel(future, past, 'No hay cambios que rehacer'),
+    select({ scene = '', layer = null, motion = null }) {
+      if (scene) findScene(document.value, scene)
+      if (layer !== null) findLayer(document.value, { scene, layer })
+      Object.assign(selection, { scene, layer, motion: layer === null ? null : motion })
+    },
+    play: () => player!.play(),
+    pause: () => player!.pause(),
+    seek({ time, scene }) {
+      if (scene === undefined) return player!.seek(time)
+      findScene(document.value, scene)
+      const data = sampleFor(scene)
+      opened.set(scene, data)
+      seekScene(player!, bundle.value!.document, state.value!, { scene, time, data })
+    },
+    preview_scene({ scene }) {
+      const row = findScene(document.value, scene)
+      const sequence = document.value.sequence?.scenes ?? []
+      player!.pause()
+      for (const item of state.value!.active) {
+        const other = findScene(document.value, item.scene)
+        if (item.scene !== scene && !sequence.includes(item.scene) && typeof other.start === 'object') player!.hide(item.scene)
+      }
+      const data = sampleFor(scene)
+      opened.set(scene, data)
+      const slide = sequence.includes(scene) && !isTimeline(bundle.value!.document)
+      seekScene(player!, bundle.value!.document, state.value!, { scene, time: restTime(row), data }, slide ? sceneSteps(row) : 0)
+    },
+    set_volume(args) {
+      player!.setVolume(args.volume)
+      volume.value = args.volume
+    },
+    set_rate({ rate }) {
+      if (!(rate > 0)) throw new Error('La velocidad debe ser mayor que 0')
+      player!.setRate(rate)
+    },
+    next: () => player!.next(),
+    previous: () => player!.previous(),
+    go_to({ scene, step }) {
+      if (!document.value.sequence?.scenes.includes(scene)) throw new Error(`La escena "${scene}" no está en la secuencia`)
+      player!.goTo(scene, step)
+    },
+    show_scene({ scene, data = sampleFor(scene) }) {
+      findScene(document.value, scene)
+      opened.set(scene, data)
+      player!.show(scene, data)
+    },
+    hide_scene({ scene }) {
+      if (scene !== undefined) findScene(document.value, scene)
+      player!.hide(scene)
+    },
+    send_signal({ name, data = {}, id }) {
+      const matched = document.value.scenes.filter(({ start }) => typeof start === 'object' && matchesSignal(start, name, data)).map(scene => scene.id)
+      for (const scene of matched) opened.set(scene, data)
+      if (!samples.value.some(sample => sample.signal === name && JSON.stringify(sample.data) === JSON.stringify(data))) {
+        samples.value = [...samples.value, { signal: name, data }].slice(-12)
+      }
+      player!.signal(name, data, id)
+      return { matched }
+    },
+    export_html() {
+      const html = exportHtml(bundle.value!, { keyboard: true, samples: samples.value })
+      const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
+      const file = `${(document.value.name ?? 'stage').toLowerCase().replace(/[^\p{L}\d]+/gu, '-')}.html`
+      Object.assign(globalThis.document.createElement('a'), { href: url, download: file }).click()
+      URL.revokeObjectURL(url)
+      return { file, bytes: new Blob([html]).size }
+    },
+  }
+
+  async function perform(name: string, args: Args) {
+    const command = Object.hasOwn(commands, name) ? commands[name]! : undefined
+    if (!command) throw new Error(`No existe el comando "${name}"`)
+    if (command.remote) throw new Error(`"${name}" requiere el servidor de control JSON o MCP`)
+    checkArgs(args, command.input)
+    if (!command.edit) {
+      const result = await actions[name]!(args)
+      if (command.readOnly) return result
+      if (name !== 'select') await settle()
+      return { ok: true, ...(result as object | undefined), state: state.value, failures: failures.value }
+    }
+    const before = document.value
+    const next = editDocument(before, name, name === 'add_block' ? { ...args, design: blocks[args.block as BlockName] } : args)
+    if (args.scene === selection.scene && args.changes?.id && !args.layer) selection.scene = args.changes.id
+    if (args.layer && args.layer === selection.layer && args.changes?.id) selection.layer = args.changes.id
+    await show(next, name !== 'new_document' && name !== 'set_document')
+    past.value = [...past.value, before].slice(-100)
+    future.value = []
+    if (name === 'new_document' || name === 'set_document') samples.value = []
+    const signal = name === 'add_block' && args.scene === undefined ? blocks[args.block as BlockName].signal : undefined
+    if (signal && !samples.value.some(sample => sample.signal === signal.name)) samples.value = [...samples.value, { signal: signal.name, data: signal.data }]
+    return { ok: true, state: state.value, failures: failures.value }
+  }
+
+  /** Runs one command at a time, in order, whether it comes from the interface or from outside. */
+  function execute(name: string, args: Args = {}, source: LogEntry['source'] = 'program'): Promise<unknown> {
+    const last = log.value.at(-1)
+    const entry = reactive<LogEntry>({ id: ++count, source, name, args, done: false })
+    const repeated = last && last.name === name && last.source === source && ['seek', 'get_state'].includes(name)
+    log.value = [...(repeated ? log.value.slice(0, -1) : log.value), entry].slice(-200)
+    const task = queue.then(() => perform(name, args))
+    queue = task.catch(() => {})
+    return task.then(result => {
+      if (source === 'user') error.value = ''
+      return result
+    }, failure => {
+      entry.error = failure instanceof Error ? failure.message : String(failure)
+      throw failure
+    }).finally(() => { entry.done = true })
+  }
+
+  return {
+    audioEnabled, volume,
+    async enableAudio() {
+      if (!player) return
+      try {
+        await player.enableAudio()
+        audioEnabled.value = true
+      } catch (failure) { error.value = String(failure) }
+    },
+    document, bundle, state, past, future, samples, busy, failures, error, log, selection: readonly(selection), execute,
+    /** For the interface: shows the error instead of throwing it. */
+    run: (name: string, args: Args = {}) => execute(name, args, 'user').then(() => true, failure => {
+      error.value = failure instanceof Error ? failure.message : String(failure)
+      return false
+    }),
+    follow: (scene: string) => { Object.assign(selection, { scene, layer: null, motion: null }) },
+    /** Layers protected from the pointer. It only affects the editor. */
+    locked,
+    /** Shows a layer in another place while it is dragged, without changing the document. */
+    place: (scene: string, layer: string, placement: Placement) => player?.place(scene, layer, placement),
+    mount(element: HTMLElement) { container = element },
+    /** Everything another player needs to show the same instant. */
+    snapshot: async () => {
+      await queue
+      return { bundle: bundle.value!, position: readPosition(bundle.value!.document, state.value!, opened), samples: Object.fromEntries(document.value.scenes.map(scene => [scene.id, sampleFor(scene.id)])) }
+    },
+    dispose() {
+      player?.dispose()
+      compiler.dispose()
+    },
+  }
+}
+
+export type Studio = ReturnType<typeof createStudio>

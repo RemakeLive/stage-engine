@@ -1,0 +1,11 @@
+import { defineConfig } from '@playwright/test'
+
+export default defineConfig({
+  testDir: 'tests/browser',
+  forbidOnly: !!process.env.CI,
+  use: { locale: 'es-ES', baseURL: 'http://localhost:4180', viewport: { width: 1440, height: 900 } },
+  webServer: {
+    command: 'npm run build:playground && npx vite preview --config playground/vite.config.ts',
+    url: 'http://localhost:4180', reuseExistingServer: !process.env.CI, timeout: 120_000,
+  },
+})

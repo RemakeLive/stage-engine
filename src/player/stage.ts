@@ -1,0 +1,196 @@
+import { Director, layerClock } from '../core/director.ts'
+import { audioMixer } from './audio.ts'
+import type { Json, StageBundle, StageState } from '../core/types.ts'
+import { Events } from './events.ts'
+import { fitElement } from './fit.ts'
+import { LayerView, type Playback } from './layer.ts'
+import { createModules } from './modules.ts'
+import { createStyles } from './styles.ts'
+import type { PlayerOptions, StagePlayer } from './types.ts'
+
+export interface StageOptions extends PlayerOptions {
+  /** CSP nonce for the compiled scripts and styles. */
+  nonce?: string
+}
+
+interface RunView {
+  element: HTMLElement
+  layers: Map<string, LayerView | null>
+}
+
+/**
+ * Displays a bundle inside the current page. Components run with the permissions of the page:
+ * use `createPlayer` when the source is not yours.
+ */
+export function mountStage(container: HTMLElement, bundle: StageBundle, options: StageOptions = {}): StagePlayer {
+  const { autoplay = true, fit = 'contain', reducedMotion = 'auto', interactive = false, nonce } = options
+  const events = new Events()
+  const mixer = audioMixer(events, options.audioOrigins)
+  const media = matchMedia('(prefers-reduced-motion: reduce)')
+  const element = document.createElement('div')
+  element.style.cssText = `position:absolute;left:0;top:0;overflow:hidden;transform-origin:0 0;container-type:size;pointer-events:${interactive ? 'auto' : 'none'}`
+  if (getComputedStyle(container).position === 'static') container.style.position = 'relative'
+  container.append(element)
+  const frame = fitElement(container, element, fit)
+
+  let views = new Map<number, RunView>()
+  let director: Director
+  let component: ReturnType<typeof createModules>
+  let styles: ReturnType<typeof createStyles> | undefined
+  let playing = autoplay
+  let rate = options.rate ?? 1
+  let last: number | undefined
+  let request = 0
+  let state: StageState
+
+  function clear() {
+    for (const { element, layers } of views.values()) {
+      for (const view of layers.values()) view?.dispose()
+      element.remove()
+    }
+    views = new Map()
+  }
+
+  function render(jumped = false) {
+    const playback: Playback = {
+      playing: playing && !director.idle, rate, jumped,
+      reduced: reducedMotion === 'reduce' || (reducedMotion === 'auto' && media.matches),
+    }
+    for (const [key, { element, layers }] of views) {
+      if (director.runs.some(run => run.key === key)) continue
+      for (const view of layers.values()) view?.dispose()
+      element.remove()
+      views.delete(key)
+    }
+    for (const run of director.runs) {
+      let view = views.get(run.key)
+      if (!view) {
+        view = { element: document.createElement('div'), layers: new Map() }
+        view.element.dataset.scene = run.scene.id
+        view.element.style.cssText = 'position:absolute;inset:0;isolation:isolate;pointer-events:inherit'
+        element.append(view.element)
+        views.set(run.key, view)
+      }
+      run.scene.layers.forEach((layer, order) => {
+        const clock = layerClock(run, layer)
+        const current = view.layers.get(layer.id)
+        if (!clock) {
+          current?.dispose()
+          view.layers.delete(layer.id)
+          return
+        }
+        // `null` marks a layer that failed, so that it is not tried again on every frame.
+        if (current === null) return
+        const fail = (error: unknown) => events.emit('error', {
+          scene: run.scene.id, layer: layer.id, message: error instanceof Error ? error.message : String(error),
+        })
+        let mounted = current
+        try {
+          if (!mounted) {
+            mounted = new LayerView(run, layer, {
+              document: bundle.document, component: component(layer.component), styles: styles!.of(layer.component), fail,
+              actions: {
+                next: player.next, previous: player.previous, goTo: player.goTo, signal: player.signal,
+                emit: (name, data = null) => events.emit('message', { scene: run.scene.id, layer: layer.id, name, data }),
+              },
+            }, clock, playback)
+            mounted.element.style.zIndex = String(order)
+            view.element.append(mounted.element)
+            view.layers.set(layer.id, mounted)
+            mounted.mount()
+            mounted.update(clock, { ...playback, jumped: jumped || clock.time > 50 })
+          } else mounted.update(clock, playback)
+        } catch (error) {
+          mounted?.element.remove()
+          view.layers.set(layer.id, null)
+          fail(error)
+        }
+      })
+    }
+    state = { ...director.state(), playing, rate }
+    if (jumped) mixer.reset()
+    mixer.sync(state)
+    events.emit('state', state)
+  }
+
+  function tick(now: number) {
+    request = 0
+    // A hidden page stops producing frames. The stage waits with it instead of catching up.
+    if (last !== undefined) director.advance(Math.min(now - last, 1000) * rate)
+    last = now
+    render()
+    schedule()
+  }
+
+  function schedule() {
+    if (playing && !director.idle) request ||= requestAnimationFrame(tick)
+    else last = undefined
+  }
+
+  function change(action: () => void, jumped = false) {
+    action()
+    if (!playing) director.settle()
+    render(jumped)
+    schedule()
+  }
+
+  function start(next: StageBundle) {
+    clear()
+    styles?.dispose()
+    mixer.load(next)
+    bundle = next
+    styles = createStyles(bundle, nonce)
+    component = createModules(bundle, nonce)
+    director = new Director(bundle.document, event => events.emit(event.type, event))
+    frame.resize(bundle.document.width, bundle.document.height)
+    element.style.background = bundle.document.background ?? 'transparent'
+    last = undefined
+    director.start()
+    render()
+    schedule()
+  }
+
+  const onPreference = () => render()
+  const player: StagePlayer = {
+    element,
+    get state() { return state },
+    enableAudio: mixer.enableAudio,
+    setVolume: mixer.setVolume,
+    play: () => change(() => {
+      playing = true
+      if (director.ended) director.goTo(0)
+    }),
+    pause: () => change(() => { playing = false }),
+    seek: (time, scene) => change(() => director.seek(time, scene), true),
+    place(scene, id, placement) {
+      for (const run of director.runs) if (run.scene.id === scene) views.get(run.key)?.layers.get(id)?.place(placement)
+    },
+    setRate: value => change(() => {
+      if (!(value > 0)) throw new RangeError('The rate must be greater than 0')
+      rate = value
+    }),
+    next: () => change(() => director.next()),
+    previous: () => change(() => director.previous()),
+    goTo: (target, step) => change(() => director.goTo(target, step)),
+    show: (scene, data) => change(() => director.show(scene, data)),
+    hide: scene => change(() => director.hide(scene)),
+    signal: (name, data?: Json, id?: string) => change(() => director.signal(name, data, id)),
+    async load(next, then = []) {
+      start(next)
+      for (const { method, args } of then) (player[method] as (...args: unknown[]) => void)(...args)
+    },
+    on: (type, listener) => events.on(type, listener),
+    dispose() {
+      cancelAnimationFrame(request)
+      media.removeEventListener('change', onPreference)
+      clear()
+      styles?.dispose()
+      mixer.dispose()
+      frame.dispose()
+      element.remove()
+    },
+  }
+  start(bundle)
+  media.addEventListener('change', onPreference)
+  return player
+}

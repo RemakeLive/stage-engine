@@ -1,0 +1,150 @@
+import type { Browser } from '@playwright/test'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Connect, Plugin } from 'vite'
+import type { CaptureRequest } from '../src/capture.ts'
+import { checkArgs, commands } from '../src/commands.ts'
+import { mcp, type Call } from './mcp.ts'
+
+interface Pending {
+  resolve(result: any): void
+  reject(error: Error): void
+}
+
+async function readJson(request: IncomingMessage) {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of request) {
+    size += chunk.length
+    if (size > 32 * 1024 * 1024) throw new Error('Too large')
+    chunks.push(chunk)
+  }
+  return JSON.parse(Buffer.concat(chunks).toString())
+}
+
+/**
+ * Serves the commands of the open page as plain JSON: `GET /control` lists them and `POST /control` runs one,
+ * `{ name, args }`, or an array of them in order. `/mcp` offers the same through the Model Context Protocol.
+ */
+export function controlServer(): Plugin {
+  const pages: ServerResponse[] = []
+  const pending = new Map<number, Pending>()
+  let count = 0
+  let browser: Promise<Browser> | undefined
+
+  function ask(name: string, args: unknown = {}): Promise<any> {
+    const page = pages.at(-1)
+    if (!page) return Promise.reject(new Error('Abre la demo en un navegador y vuelve a intentarlo'))
+    const id = ++count
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => finish(() => reject(new Error('La demo no respondió en 30 segundos'))), 30_000)
+      const finish = (action: () => void) => {
+        clearTimeout(timer)
+        pending.delete(id)
+        action()
+      }
+      pending.set(id, { resolve: result => finish(() => resolve(result)), reject: error => finish(() => reject(error)) })
+      page.write(`data: ${JSON.stringify({ id, name, args })}\n\n`)
+    })
+  }
+
+  async function capture(args: any = {}, origin: string) {
+    checkArgs(args, commands.capture!.input)
+    const { bundle, position, samples } = await ask('snapshot') as CaptureRequest & { samples: Record<string, any> }
+    if (args.scene !== undefined) {
+      const { document } = bundle
+      if (!document.scenes.some(scene => scene.id === args.scene)) throw new Error(`No existe la escena "${args.scene}"`)
+      const target = { scene: args.scene, time: args.time ?? 0, data: args.data ?? samples[args.scene] }
+      Object.assign(position, document.sequence?.scenes.includes(args.scene)
+        ? { current: { ...target, step: args.step ?? 0 }, open: [] } : { open: [target] })
+    } else if (args.time !== undefined || args.step !== undefined || args.data !== undefined) throw new Error('time, step y data necesitan scene')
+    browser ??= import('@playwright/test').then(({ chromium }) => chromium.launch())
+    const { width, height } = bundle.document
+    const target = Math.min(args.width ?? 960, 1920)
+    const page = await (await browser.catch(error => {
+      browser = undefined
+      throw new Error(`Para capturar hace falta Chromium: npx playwright install chromium (${error.message.split('\n')[0]})`)
+    })).newPage({ viewport: { width: target, height: Math.max(1, Math.round((target * height) / width)) } })
+    try {
+      await page.goto(`${origin}/capture.html`)
+      await page.waitForFunction('globalThis.renderStage')
+      const failures = await page.evaluate(request => (globalThis as any).renderStage(request), { bundle, position } as any)
+      // Components that prepare something first say so with aria-busy.
+      await page.frameLocator('iframe').locator('[aria-busy=true]').first().waitFor({ state: 'detached', timeout: 20_000 })
+      await page.frameLocator('iframe').locator('body').evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+      const image = await page.screenshot()
+      return { image: image.toString('base64'), mimeType: 'image/png', position, failures }
+    } finally {
+      await page.close()
+    }
+  }
+
+  /** The only entrance to the page: every transport ends here. */
+  const call: Call = (name, args, origin) => (name === 'capture' ? capture(args, origin) : ask(name, args))
+
+  async function direct(request: IncomingMessage, response: ServerResponse, refuse: (status: number) => unknown) {
+    const reply = (status: number, value: unknown) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value))
+    if (request.method === 'GET') return reply(200, Object.entries(commands).map(([name, { description, input, readOnly }]) => ({ name, description, input, readOnly: readOnly ?? false })))
+    // This type of content also keeps out the forms of other websites.
+    if (request.method !== 'POST' || !request.headers['content-type']?.startsWith('application/json')) return refuse(405)
+    let body
+    try { body = await readJson(request) } catch { return reply(400, { error: 'Se esperaba JSON válido de hasta 32 MB' }) }
+    const origin = `http://localhost:${request.socket.localPort}`
+    const results: Array<{ result: unknown } | { error: string }> = []
+    for (const item of Array.isArray(body) ? body : [body]) {
+      try {
+        if (typeof item?.name !== 'string' || !Object.hasOwn(commands, item.name)) throw new Error(`No existe el comando "${item?.name}"`)
+        const args = item.args === undefined ? {} : item.args
+        checkArgs(args, commands[item.name]!.input)
+        results.push({ result: (await call(item.name, args, origin)) ?? null })
+      } catch (error) {
+        results.push({ error: (error as Error).message })
+        break
+      }
+    }
+    reply(results.some(row => 'error' in row) ? 400 : 200, Array.isArray(body) ? results : results[0])
+  }
+
+  function install(middlewares: Connect.Server) {
+    middlewares.use(async (request, response, next) => {
+      const { pathname } = new URL(request.url ?? '/', 'http://localhost')
+      if (pathname !== '/mcp' && pathname !== '/control' && !pathname.startsWith('/control/')) return next()
+      const refuse = (status: number) => response.writeHead(status).end()
+      const { origin, 'sec-fetch-site': site } = request.headers
+      // Another website must not control the demo through the browser of the user. A proxy can change the host, but not this header.
+      if (site ? site !== 'same-origin' && site !== 'none' : origin) return refuse(403)
+      try {
+        if (pathname === '/mcp') {
+          if (request.method !== 'POST') return refuse(405)
+          return await mcp(request, response, (name, args) => call(name, args, `http://localhost:${request.socket.localPort}`))
+        }
+        if (pathname === '/control') return await direct(request, response, refuse)
+        if (pathname === '/control/events' && request.method === 'GET') {
+          response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' })
+          response.write('event: ready\ndata: {}\n\n')
+          pages.push(response)
+          const beat = setInterval(() => response.write(':\n\n'), 20_000)
+          response.on('close', () => {
+            clearInterval(beat)
+            pages.splice(pages.indexOf(response), 1)
+          })
+          return
+        }
+        if (pathname === '/control/results' && request.method === 'POST' && request.headers['content-type'] === 'application/json') {
+          const { id, result, error } = await readJson(request)
+          if (error === undefined) pending.get(id)?.resolve(result)
+          else pending.get(id)?.reject(new Error(error))
+          return refuse(204)
+        }
+        refuse(404)
+      } catch (error) {
+        if (!response.headersSent) response.writeHead(500).end((error as Error).message)
+      }
+    })
+  }
+
+  return {
+    name: 'stage-control',
+    configureServer: server => { install(server.middlewares) },
+    configurePreviewServer: server => { install(server.middlewares) },
+  }
+}

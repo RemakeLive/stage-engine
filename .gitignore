@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.tmp/
+*.tgz
+test-results/
+playwright-report/
+*.generated.ts
+dist-playground/

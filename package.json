@@ -1,0 +1,99 @@
+{
+  "name": "@remakelive/stage-engine",
+  "version": "0.1.0",
+  "description": "Engine for animations, overlays and presentations built from Vue components",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RemakeLive/stage-engine.git"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md",
+    "ROADMAP.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./player": {
+      "types": "./dist/player/index.d.ts",
+      "import": "./dist/player.js"
+    },
+    "./component": {
+      "types": "./dist/component.d.ts",
+      "import": "./dist/component.js"
+    },
+    "./compiler": {
+      "types": "./dist/compiler/index.d.ts",
+      "import": "./dist/compiler.js"
+    },
+    "./compiler/node": {
+      "types": "./dist/compiler/node.d.ts",
+      "import": "./dist/compiler-node.js"
+    },
+    "./compiler/worker": {
+      "types": "./dist/compiler/worker.d.ts",
+      "import": "./dist/compiler-worker.js"
+    },
+    "./export": {
+      "types": "./dist/export.d.ts",
+      "import": "./dist/export.js"
+    },
+    "./tiktools": {
+      "types": "./dist/adapters/tiktools.d.ts",
+      "import": "./dist/tiktools.js"
+    },
+    "./control": {
+      "types": "./dist/control/index.d.ts",
+      "import": "./dist/control.js"
+    }
+  },
+  "sideEffects": [
+    "./dist/compiler-worker.js"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "node scripts/generate.mjs && tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p playground/tsconfig.json",
+    "test": "vitest run",
+    "test:package": "node scripts/check-package.mjs",
+    "test:browser": "playwright test",
+    "dev": "node scripts/generate.mjs && vite --config playground/vite.config.ts",
+    "build:playground": "node scripts/generate.mjs && vite build --config playground/vite.config.ts",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@babel/parser": "7.29.21",
+    "@vizejs/wasm": "0.928.0",
+    "@windrust/wasm": "https://github.com/RemakeLive/windrust/releases/download/v0.2.0/windrust-wasm-0.2.0.tgz"
+  },
+  "peerDependencies": {
+    "vue": "3.5.48"
+  },
+  "devDependencies": {
+    "@babel/types": "7.29.20",
+    "@fontsource-variable/archivo": "^6.0.0",
+    "@fontsource-variable/hanken-grotesk": "^6.0.0",
+    "@fontsource-variable/jetbrains-mono": "^6.0.0",
+    "@lucide/vue": "^1.96.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@playwright/test": "1.66.1",
+    "@types/node": "22.20.8",
+    "@vizejs/vite-plugin": "0.928.0",
+    "animejs": "5.1.0",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3",
+    "vite": "8.4.4",
+    "vitest": "5.1.2",
+    "vue-tsc": "3.2.5"
+  },
+  "bin": {
+    "stage-engine": "./dist/cli.js"
+  }
+}

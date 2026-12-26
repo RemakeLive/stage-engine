@@ -1,0 +1,121 @@
+import { audioMixer } from './audio.ts'
+import type { StageBundle, StageState } from '../core/types.ts'
+import { Events } from './events.ts'
+import { fitElement } from './fit.ts'
+import runtime from './frame.generated.ts'
+import type { FrameReply, FrameRequest } from './frame.ts'
+import type { PlayerCall, PlayerEvents, PlayerOptions, StagePlayer } from './types.ts'
+
+export interface IsolatedOptions extends PlayerOptions {
+  /** Origins from which components may load images, fonts, media and data. None by default. */
+  origins?: string[]
+  title?: string
+}
+
+export function framePolicy(origins: string[] = []) {
+  for (const origin of origins) {
+    if (new URL(origin).origin !== origin) throw new Error(`"${origin}" is not an origin such as https://example.com`)
+  }
+  const list = origins.join(' ')
+  const media = `data: blob: ${list}`.trim()
+  return `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src ${media}; font-src ${media}; media-src ${media}; connect-src ${list || "'none'"}; base-uri 'none'; form-action 'none'`
+}
+
+const source = (origins?: string[]) => `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${framePolicy(origins)}"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;color-scheme:normal}</style><body><script>${runtime}</script>`
+
+/**
+ * Displays a bundle in a sandboxed iframe with an opaque origin. Its viewport has the size of the document,
+ * so `vw` and `vh` always refer to the canvas.
+ */
+export async function createPlayer(container: HTMLElement, bundle: StageBundle, options: IsolatedOptions = {}): Promise<StagePlayer> {
+  const { origins, title = bundle.document.name ?? 'Stage', fit = 'contain', ...rest } = options
+  const events = new Events()
+  const mixer = audioMixer(events, options.audioOrigins)
+  const iframe = document.createElement('iframe')
+  iframe.sandbox.add('allow-scripts')
+  iframe.referrerPolicy = 'no-referrer'
+  iframe.title = title
+  iframe.style.cssText = `position:absolute;left:0;top:0;border:0;transform-origin:0 0;color-scheme:normal;pointer-events:${options.interactive ? 'auto' : 'none'}`
+  iframe.srcdoc = source(origins)
+  if (getComputedStyle(container).position === 'static') container.style.position = 'relative'
+
+  let state: StageState = {
+    playing: rest.autoplay ?? true, ended: false, rate: rest.rate ?? 1, time: 0, duration: null,
+    index: -1, scene: null, step: 0, steps: 0, active: [], queued: 0,
+  }
+  let settle: ((error?: string) => void) | undefined
+  let ready = () => {}
+  const opened = new Promise<void>(resolve => { ready = resolve })
+  const post = (request: FrameRequest) => iframe.contentWindow?.postMessage(request, '*')
+
+  function receive({ source, data }: MessageEvent<FrameReply>) {
+    if (source !== iframe.contentWindow) return
+    if (data.kind === 'ready') ready()
+    else if (data.kind === 'loaded') settle?.(data.error)
+    else if (data.kind === 'key') iframe.dispatchEvent(new KeyboardEvent('keydown', { key: data.key, bubbles: true, cancelable: true }))
+    else if (data.kind === 'event') {
+      if (data.type === 'state') {
+        state = data.detail as StageState
+        mixer.sync(state)
+      }
+      events.emit(data.type as keyof PlayerEvents, data.detail as never)
+    }
+  }
+
+  function load(next: StageBundle, then?: PlayerCall[]) {
+    settle?.('Replaced by another document')
+    return new Promise<void>((resolve, reject) => {
+      settle = error => {
+        settle = undefined
+        if (error === undefined) resolve()
+        else reject(new Error(error))
+      }
+      frame.resize(next.document.width, next.document.height)
+      // A JSON copy also accepts reactive proxies, which cannot be cloned.
+      mixer.load(next)
+      const scenes = next.document.scenes.map(({ audio, ...scene }) => scene)
+      const visual = { ...next, document: { ...next.document, scenes } }
+      post({ kind: 'load', bundle: JSON.parse(JSON.stringify(visual)), options: { ...rest, autoplay: state.playing, rate: state.rate }, then })
+    })
+  }
+
+  function dispose() {
+    window.removeEventListener('message', receive)
+    settle?.('The player was closed')
+    mixer.dispose()
+    frame.dispose()
+    iframe.remove()
+  }
+
+  const call = (method: Extract<FrameRequest, { kind: 'call' }>['method']) => (...args: unknown[]) => post({ kind: 'call', method, args })
+  window.addEventListener('message', receive)
+  container.append(iframe)
+  const frame = fitElement(container, iframe, fit)
+  try {
+    await opened
+    await load(bundle)
+  } catch (error) {
+    dispose()
+    throw error
+  }
+  return {
+    element: iframe,
+    get state() { return state },
+    enableAudio: mixer.enableAudio,
+    setVolume: mixer.setVolume,
+    play: call('play'),
+    pause: call('pause'),
+    seek(time, scene) { mixer.reset(); call('seek')(time, scene) },
+    place: call('place'),
+    setRate: call('setRate'),
+    next: call('next'),
+    previous: call('previous'),
+    goTo: call('goTo'),
+    show: call('show'),
+    hide: call('hide'),
+    signal: call('signal'),
+    load,
+    on: (type, listener) => events.on(type, listener),
+    dispose,
+  }
+}
