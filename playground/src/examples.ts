@@ -12,12 +12,24 @@ export interface Example {
   samples: Array<{ signal: string; data?: Json; button?: string }>
 }
 
-export const examples: Record<string, Example> = {
+// A gallery label is enough to list large examples without loading their sources and fonts.
+type GalleryItem = Example | { title: string; load: () => Promise<Example> }
+
+export const examples: Record<string, GalleryItem> = {
   impact: { document: impact, samples: [] },
   music: { document: music, samples: [] },
   animation: { document: animation, samples: [] },
   overlay: { document: overlay, samples: overlaySamples },
   presentation: { document: presentation, samples: [] },
   webgl: { document: webgl, samples: webglSamples },
+  yoru: {
+    title: 'Yoru · A Night in Bloom',
+    load: async () => ({ document: (await import('../../examples/yoru/document.ts')).default, samples: [] }),
+  },
   nadir: { document: nadir, samples: nadirSamples },
+}
+
+export function loadExample(name: string) {
+  const item = examples[name]!
+  return 'load' in item ? item.load() : item
 }

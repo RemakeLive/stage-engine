@@ -6,7 +6,7 @@ import { matchesSignal, sceneSteps, type Json, type StageBundle, type StageDocum
 import { createPlayer, type Placement, type StagePlayer } from '../../src/player/index.ts'
 import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, shortenStyles } from './commands.ts'
 import { blocks, type BlockName } from '../../examples/blocks/index.ts'
-import { examples } from './examples.ts'
+import { loadExample } from './examples.ts'
 import { isTimeline, positionCalls, readPosition, restTime, seekScene } from './position.ts'
 
 export interface LogEntry {
@@ -111,7 +111,7 @@ export function createStudio(inFrame = false) {
     },
     get_state: summary,
     async load_example({ name }) {
-      const example = examples[name]!
+      const example = await loadExample(name)
       const before = document.value
       await show(example.document, false)
       if (bundle.value && before.scenes.some(scene => scene.layers.length)) past.value = [...past.value, before].slice(-100)

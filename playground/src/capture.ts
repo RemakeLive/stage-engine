@@ -22,7 +22,7 @@ async function renderStage({ bundle, position }: CaptureRequest) {
 
 /** Pictures of the playground: every block on its own and the most telling instant of every example. */
 async function thumbnails() {
-  const [{ blocks }, { examples }, { default: anime }] = await Promise.all([
+  const [{ blocks }, { examples, loadExample }, { default: anime }] = await Promise.all([
     import('../../examples/blocks/index.ts'), import('./examples.ts'), import('../../node_modules/animejs/dist/bundles/anime.esm.min.js?raw'),
   ])
   const pictures: Record<string, { document: StageDocument; scene: string; time?: number; step?: number; also?: string }> = {}
@@ -38,8 +38,9 @@ async function thumbnails() {
       },
     }
   }
-  const moments: Record<string, [scene: string, time?: number, step?: number, also?: string]> = { impact: ['arena', 2800], music: ['session', 3000], animation: ['name', 2300], overlay: ['alert', undefined, 0, 'live'], presentation: ['cover', 3000], webgl: ['volcano', 19200], nadir: ['expedition', 6000] }
-  for (const [name, { document }] of Object.entries(examples)) {
+  const moments: Record<string, [scene: string, time?: number, step?: number, also?: string]> = { impact: ['arena', 2800], music: ['session', 3000], animation: ['name', 2300], overlay: ['alert', undefined, 0, 'live'], presentation: ['cover', 3000], webgl: ['volcano', 19200], yoru: ['main', 13500], nadir: ['expedition', 6000] }
+  for (const name of Object.keys(examples)) {
+    const { document } = await loadExample(name)
     const [scene, time, step, also] = moments[name]!
     pictures[`example-${name}`] = { document: name === 'overlay' ? { ...document, background: '#3d4b63' } : document, scene, time, step, also }
   }
