@@ -107,7 +107,7 @@ onMounted(async () => {
   const url = URL.createObjectURL(new Blob(['postMessage(6 * 7)'], { type: 'text/javascript' }))
   const answer = await new Promise(resolve => { new Worker(url).onmessage = event => resolve(event.data) })
   let network = 'open'
-  try { await fetch('http://localhost:4180/') } catch { network = 'closed' }
+  try { await fetch(${JSON.stringify(new URL(page.url()).origin)}) } catch { network = 'closed' }
   text.value = [wasm, answer, !!new OffscreenCanvas(1, 1).getContext('2d'), network].join(' ')
 })
 </script>

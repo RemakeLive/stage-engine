@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import type { StageDocument } from '../../src/index.ts'
 
-async function openStudio(page: Page, downloads = true, query = '') {
+async function openStudio(page: Page, downloads = true, query = '', selection?: { scene: string; layer: string }) {
   const sandbox = downloads ? 'allow-scripts allow-downloads' : 'allow-scripts'
   await page.route('**/embed-test.html', route => route.fulfill({
     contentType: 'text/html',
@@ -12,13 +12,13 @@ async function openStudio(page: Page, downloads = true, query = '') {
   await page.goto('/embed-test.html')
   const frame = page.frameLocator('iframe')
   await expect(frame.locator('.app')).toBeVisible()
-  const port = await page.evaluateHandle(() => {
+  const port = await page.evaluateHandle(selection => {
     const { port1, port2 } = new MessageChannel()
     document.querySelector('iframe')?.contentWindow?.postMessage({
-      type: 'stage:project:v1', example: 'overlay', locale: 'es',
+      type: 'stage:project:v1', example: 'overlay', locale: 'es', selection,
     }, '*', [port2])
     return port1
-  })
+  }, selection)
   const title = frame.locator('.project-title input')
   await expect(title).toHaveValue('Tribuna Sur', { timeout: 15000 })
   const project = await port.evaluate(channel => new Promise<StageDocument>(resolve => {
@@ -92,4 +92,19 @@ test('hosts with their own project picker can omit the example gallery while kee
   await frame.getByRole('button', { name: 'Proyecto', exact: true }).click()
   await expect(frame.getByRole('button', { name: 'Guardar como JSON' })).toBeVisible()
   await expect(frame.locator('#project-menu h2, #project-menu .examples')).toHaveCount(0)
+})
+
+test('mirrors the selected scene with its sample, including when a layer no longer exists', async ({ page }) => {
+  const { frame, port } = await openStudio(page, true, '', { scene: 'gift', layer: 'removed' })
+  await expect(frame.locator('.scene.chosen .pick')).toHaveAttribute('aria-label', 'gift')
+  function mirror() {
+    return port.evaluate(channel => new Promise(resolve => {
+      channel.onmessage = ({ data }) => { if (data.type === 'preview') resolve(data) }
+      channel.postMessage({ type: 'test', mirror: true })
+    }))
+  }
+  expect(await mirror()).toEqual({ type: 'preview', scene: 'gift', data: { name: 'Mateo Ríos', gift: 'Rosas', count: 12 } })
+  await frame.locator('.scene .pick[aria-label="alert"]').click()
+  await port.evaluate(channel => channel.postMessage({ type: 'signal', name: 'follow', data: { name: 'Olivia' } }))
+  expect(await mirror()).toEqual({ type: 'preview', scene: 'alert', data: { name: 'Olivia' } })
 })

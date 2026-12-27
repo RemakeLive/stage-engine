@@ -193,8 +193,19 @@ frame.contentWindow.postMessage({
 ```
 
 Pass a Stage `document` instead of an example to restore a draft. The private port
-reports each compiled document and selected component. Send `{ type: 'test' }`
+reports each compiled document, selected component and `selection` (scene
+and layer IDs). Pass the selection alongside the document on reattachment.
+Missing IDs fall back to the available scene or layer. Keep it outside the
+exported document.
+
+Send `{ type: 'test' }`
 to preview the selected scene or `{ type: 'signal', name: 'follow', data: { name: 'Luna' } }`
-to drive a signal. The host owns persistence and listener lifetime. Close the port
+to drive a signal. To mirror a test on another player, send
+`{ type: 'test', mirror: true }`. A successful preview replies on the same
+private port with `{ type: 'preview', scene, data }` for the selected scene.
+The data is the current sample, which can contain prior signal values. Treat
+it as private project data. A superseded preview may have no reply.
+
+The host owns persistence and listener lifetime. Close the port
 and remove the frame on disposal. Embedded projects skip browser storage and
 the development control server. Scripts run in the player's separate sandbox.
