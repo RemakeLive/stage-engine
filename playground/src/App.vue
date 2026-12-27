@@ -63,7 +63,7 @@ function storedValue(key: string) {
 }
 const light = ref(storedValue('stage-engine:theme') === 'light')
 const upload = ref<HTMLInputElement>()
-const exampleCategories = { impact: 'Física 3D', music: 'Audiovisual', animation: 'Animación', overlay: 'Overlay', presentation: 'Presentación', webgl: 'Escena 3D', nadir: 'Overlay' } as const satisfies Record<keyof typeof examples, Message>
+const exampleCategories = { impact: 'Física 3D', music: 'Audiovisual', animation: 'Animación', overlay: 'Overlay', presentation: 'Presentación', webgl: 'Escena 3D', yoru: 'Escena 3D', nadir: 'Overlay' } as const satisfies Record<keyof typeof examples, Message>
 const tabs = [['design', 'Diseño'], ['motion', 'Movimiento'], ['code', 'Código'], ['control', 'Control']] as const
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
 const inSequence = computed(() => !!document.value.sequence?.scenes.includes(selection.scene))
@@ -289,7 +289,7 @@ onBeforeUnmount(() => {
             <nav :aria-label="t('Ejemplos')" class="examples">
               <button v-for="(item, id) in examples" :key="id" :aria-current="id === currentExample" @click="example(String(id))">
                 <img :src="`./thumbnails/example-${id}.jpg`" alt="" width="480" height="270">
-                <span>{{ item.document.name }}<small>{{ t(exampleCategories[id as keyof typeof exampleCategories]) }}</small></span>
+                <span>{{ 'title' in item ? item.title : item.document.name }}<small>{{ t(exampleCategories[id as keyof typeof exampleCategories]) }}</small></span>
                 <Check v-if="id === currentExample" />
               </button>
             </nav>

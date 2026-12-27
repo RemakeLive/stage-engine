@@ -8,6 +8,8 @@ The core has no knowledge of any event source. TikTools support is an optional a
 
 [Browser playground](https://remakelive.github.io/stage-engine/) · [Integration roadmap](ROADMAP.md)
 
+**Yoru · A Night in Bloom** — [Watch the 32-second demo on X](https://x.com/1426879923910742017/status/2137315066445763045) or [reproduce the three Vue edits](examples/yoru/README.md) that turn a flat sun into a WebGL lantern festival.
+
 ## Quick start
 
 Install the GitHub release archive with Vue. TypeScript 7 declarations and maps link all exported modules to the included source.

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Yoru · A Night in Bloom — Stage Engine</title>
+    <link rel="icon" href="./stage.svg">
+    <style>
+      :root { color-scheme: dark; background: #0d101b; color: #fff1df; font: 1rem/1.5 system-ui, sans-serif }
+      main { max-width: 60rem; margin: 4vh auto; padding: 0 1rem }
+      h1 { font-size: clamp(1.5rem, 4vw, 2.4rem); line-height: 1.2; letter-spacing: -.04em }
+      img { display: block; width: 100%; height: auto; background: #0a1329 }
+      p { color: #c7c8d4 }
+      nav { display: flex; gap: 1rem 1.5rem; align-items: center; flex-wrap: wrap }
+      a { color: #ffab83; text-underline-offset: .2em }
+      nav a:first-child { background: #ff976e; color: #101322; padding: .55rem 1rem; border-radius: .4rem; text-decoration: none; font-weight: 650 }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Yoru · A Night in Bloom</h1>
+      <img width="960" height="540" src="./yoru/yoru.jpg" alt="A lantern festival on a mountain lake, with a pagoda, cherry blossoms and the Yoru title">
+      <p><a href="https://x.com/1426879923910742017/status/2137315066445763045">Watch the 32-second demo on X</a> or try the three Vue edits yourself. The scene draws its own mountains, shrine and lanterns in the browser.</p>
+      <nav aria-label="Yoru project">
+        <a href="./#yoru">Open in Stage Engine</a>
+        <a download="Yoru-Start.stage.json">Starting JSON</a>
+        <a download="Yoru-Final.stage.json">Final JSON</a>
+      </nav>
+      <p>Download the starting JSON. In Stage Engine, choose <strong>Project → Open a JSON file</strong>, pause and seek to 0 s.
+        In <strong>Code → Yoru.vue</strong>, set <code>ridges</code> to 7 and click <strong>Apply</strong>.
+        At 2.3 s, set <code>shrine</code> to true and <code>lanterns</code> to 108, then apply and play.
+        Pause at 13.5 s to see the title. Use <strong>Export HTML</strong> to save the silent 17-second loop for offline playback. WebGL 2 is required.</p>
+    </main>
+    <script type="module" src="./src/yoru.ts"></script>
+  </body>
+</html>
