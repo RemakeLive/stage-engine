@@ -21,7 +21,26 @@ export function resolveProps(props: Record<string, PropValue> = {}, data: Json) 
   ]))
 }
 
+/** Structural equality that ignores object key order. */
+export function sameJson(left: Json | undefined, right: Json | undefined): boolean {
+  if (left === right) return true
+  if (typeof left !== typeof right || left === null || right === null) return left === right
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return Array.isArray(left) && Array.isArray(right)
+      && left.length === right.length
+      && left.every((item, index) => sameJson(item, right[index]))
+  }
+  if (typeof left === 'object' && typeof right === 'object') {
+    const keys = new Set([...Object.keys(left), ...Object.keys(right)])
+    for (const key of keys) {
+      if (!sameJson((left as Record<string, Json>)[key], (right as Record<string, Json>)[key])) return false
+    }
+    return true
+  }
+  return false
+}
+
 export function matchesSignal(start: SignalStart, name: string, data: Json) {
   return start.signal === name && Object.entries(start.where ?? {})
-    .every(([path, expected]) => JSON.stringify(readPath(data, path)) === JSON.stringify(expected))
+    .every(([path, expected]) => sameJson(readPath(data, path), expected as Json))
 }

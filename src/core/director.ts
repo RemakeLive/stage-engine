@@ -116,8 +116,15 @@ export class Director {
       this.queues.set(id, [...queue, data])
       return true
     }
-    if (overlap === 'replace') open.forEach(run => this.remove(run))
-    if (overlap === 'stack' && open.length >= limit) this.remove(open[0]!)
+    if (overlap === 'replace') open.forEach(run => {
+      this.notify('leave', run)
+      this.remove(run)
+    })
+    if (overlap === 'stack' && open.length >= limit) {
+      const oldest = open[0]!
+      this.notify('leave', oldest)
+      this.remove(oldest)
+    }
     this.open(scene, data)
     return true
   }
@@ -230,10 +237,19 @@ export class Director {
       return
     }
     if (this.length !== null) {
-      let rest = Math.min(Math.max(0, time), this.length)
+      const span = this.length
+      let absolute = Number.isFinite(time) ? time : 0
+      // Wrap times outside the loop. Keep `length` itself at the final frame so End/max still work.
+      if (this.loops && span > 0 && (absolute < 0 || absolute > span)) {
+        absolute = ((absolute % span) + span) % span
+      } else {
+        absolute = Math.min(Math.max(0, absolute), span)
+      }
+      let rest = absolute
       let index = 0
       while (index < this.order.length - 1 && rest >= this.order[index]!.duration!) rest -= this.order[index++]!.duration!
       if (this.index !== index || !this.current) {
+        for (const run of this.runs) if (run.sequenced) this.notify('leave', run)
         this.runs = this.runs.filter(run => !run.sequenced)
         this.index = index
         this.open(this.order[index]!, {}, 0, true)

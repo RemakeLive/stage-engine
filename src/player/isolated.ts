@@ -21,7 +21,7 @@ export function framePolicy(origins: string[] = []) {
   return `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src ${media}; font-src ${media}; media-src ${media}; connect-src ${list || "'none'"}; base-uri 'none'; form-action 'none'`
 }
 
-const source = (origins?: string[]) => `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${framePolicy(origins)}"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;color-scheme:normal}</style><body><script>${runtime}</script>`
+const source = (origins?: string[]) => `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${framePolicy(origins)}"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;color-scheme:normal}</style><body><script>${runtime}\n//# sourceURL=stage-engine/frame.js</script>`
 
 /**
  * Displays a bundle in a sandboxed iframe with an opaque origin. Its viewport has the size of the document,
@@ -79,7 +79,10 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
     })
   }
 
+  let closed = false
   function dispose() {
+    if (closed) return
+    closed = true
     window.removeEventListener('message', receive)
     settle?.('The player was closed')
     mixer.dispose()
@@ -87,7 +90,10 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
     iframe.remove()
   }
 
-  const call = (method: Extract<FrameRequest, { kind: 'call' }>['method']) => (...args: unknown[]) => post({ kind: 'call', method, args })
+  const call = (method: Extract<FrameRequest, { kind: 'call' }>['method']) => (...args: unknown[]) => {
+    if (closed) throw new Error('The player was closed')
+    post({ kind: 'call', method, args })
+  }
   window.addEventListener('message', receive)
   container.append(iframe)
   const frame = fitElement(container, iframe, fit)
@@ -101,8 +107,14 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
   return {
     element: iframe,
     get state() { return state },
-    enableAudio: mixer.enableAudio,
-    setVolume: mixer.setVolume,
+    enableAudio: () => {
+      if (closed) throw new Error('The player was closed')
+      return mixer.enableAudio()
+    },
+    setVolume: value => {
+      if (closed) throw new Error('The player was closed')
+      mixer.setVolume(value)
+    },
     play: call('play'),
     pause: call('pause'),
     seek(time, scene) { mixer.reset(); call('seek')(time, scene) },
@@ -114,7 +126,10 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
     show: call('show'),
     hide: call('hide'),
     signal: call('signal'),
-    load,
+    load: (next, then) => {
+      if (closed) throw new Error('The player was closed')
+      return load(next, then)
+    },
     on: (type, listener) => events.on(type, listener),
     dispose,
   }

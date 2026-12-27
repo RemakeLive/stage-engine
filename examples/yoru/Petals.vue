@@ -4,9 +4,12 @@ import { onFrame } from '@remakelive/stage-engine/component'
 
 const surface = useTemplateRef('petals')
 onFrame((ms) => {
-  const p = surface.value.getContext('2d')
+  const canvas = surface.value
+  if (!canvas) return
+  const p = canvas.getContext('2d')
+  if (!p) return
   p.clearRect(0, 0, 1920, 1080)
-  if (!surface.value.getRootNode().host.parentElement.querySelector('[data-yoru-festival]')) return
+  if (!canvas.getRootNode().host.parentElement?.querySelector('[data-yoru-festival]')) return
   const t = ms / 1000,
     ta = 2 * Math.PI
   const gust = Math.exp(-((t - 5.45) ** 2) * 0.47)

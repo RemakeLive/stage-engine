@@ -55,18 +55,35 @@ export function createStudio(inFrame = false) {
   /** Two frames: enough for the player to answer with its new state. */
   const settle = () => new Promise(resolve => setTimeout(resolve, 60))
 
+  function sameBundle(previous: StageBundle, next: StageBundle) {
+    if (JSON.stringify(previous.document) !== JSON.stringify(next.document)) return false
+    const modules = Object.keys(next.modules)
+    if (modules.length !== Object.keys(previous.modules).length) return false
+    if (modules.some(name => previous.modules[name] !== next.modules[name])) return false
+    const ids = Object.keys(next.components)
+    if (ids.length !== Object.keys(previous.components).length) return false
+    return ids.every(id => {
+      const left = previous.components[id]
+      const right = next.components[id]!
+      return left?.code === right.code && left.css === right.css && left.scopeId === right.scopeId
+    })
+  }
+
   async function show(next: StageDocument, keepPosition: boolean) {
     busy.value = true
     const result = await compiler.compile(next, { modules: { animejs: anime } }).finally(() => { busy.value = false })
     const position = keepPosition && bundle.value && state.value && readPosition(bundle.value.document, state.value, opened)
     failures.value = []
+    const unchanged = !!bundle.value && sameBundle(bundle.value, result)
     if (!player) {
       player = await createPlayer(container, result)
       state.value = player.state
       player.on('state', value => { state.value = value })
       player.on('error', report)
-    } else await player.load(result, position ? positionCalls(result.document, position) : undefined)
-    if (!position) {
+    } else if (!unchanged) {
+      await player.load(result, position ? positionCalls(result.document, position) : undefined)
+    }
+    if (!position && !unchanged) {
       opened.clear()
       player.play()
     }

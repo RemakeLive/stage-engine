@@ -52,7 +52,8 @@ createPlayer(document.body, bundle, options).then(player => {
       player.signal(signal, data)
     }
     play()
-    setInterval(play, sampleInterval)
+    const timer = setInterval(play, sampleInterval)
+    addEventListener('pagehide', () => clearInterval(timer), { once: true })
   }
   dispatchEvent(new Event('stage:ready'))
 })

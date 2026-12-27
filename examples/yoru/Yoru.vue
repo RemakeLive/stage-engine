@@ -26,7 +26,14 @@ onFrame((ms) => {
 })
 
 onBeforeUnmount(() => {
-  lake.value?.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext()
+  // Drop the drawing buffer without WEBGL_lose_context — Firefox logs a console
+  // warning for that extension, and removing the canvas already frees the context.
+  draw = undefined
+  const canvas = lake.value
+  if (canvas) {
+    canvas.width = 0
+    canvas.height = 0
+  }
 })
 
 // Camera coordinates are in world units. All animation clocks below use seconds.
@@ -1424,7 +1431,7 @@ function buildPine(g, seed = 1) {
 
 // Shaders. Mirror pass and lake ripples, then lacquer, blossom and emissive paper.
 function lanternTheatre(surface) {
-  const gl = surface.getContext('webgl2', { alpha: false, antialias: true, preserveDrawingBuffer: true })
+  const gl = surface.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' })
   if (!gl) throw Error('WebGL 2 is required')
   const common = `#version 300 es
 precision highp float;

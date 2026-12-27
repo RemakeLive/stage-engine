@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
-  createTracks, Director, DocumentError, easings, emphasize, enter, exit, interpolator, layerClock, parseEasing, readPath,
+  createTracks, Director, DocumentError, easings, emphasize, enter, exit, interpolator, layerClock, matchesSignal, parseEasing, readPath,
   resolveProps, sampleTracks, validateDocument, type Motion, type Scene, type StageDocument, type StageEvent,
 } from '../../src/index.ts'
 
@@ -52,6 +52,10 @@ describe('data', () => {
     expect(resolveProps({ a: { $from: 'user.name' }, b: { $from: 'none', default: 7 }, c: 'x' }, data)).toEqual({ a: 'Ana', b: 7, c: 'x' })
     expect(readPath(data, 'list.0')).toBe(3)
     expect(readPath(data, 'constructor.name')).toBeUndefined()
+  })
+
+  test('signal where clauses ignore object key order', () => {
+    expect(matchesSignal({ signal: 'gift', where: { user: { vip: true, tier: 2 } } }, 'gift', { user: { tier: 2, vip: true } })).toBe(true)
   })
 })
 
@@ -134,6 +138,35 @@ describe('director', () => {
     director.seek(20)
     expect(director.state()).toMatchObject({ scene: 'a', time: 20, ended: false })
     expect(events.map(event => event.type)).toContain('end')
+  })
+
+  test('a looping timeline seek wraps past the end but keeps the final frame', () => {
+    const { director } = direct(
+      [scene('a', { duration: 100 }), scene('b', { duration: 100 })],
+      { scenes: ['a', 'b'], loop: true },
+    )
+    director.seek(250)
+    expect(director.state()).toMatchObject({ scene: 'a', time: 50, ended: false, duration: 200 })
+    director.seek(200)
+    expect(director.state()).toMatchObject({ scene: 'b', time: 200, ended: false })
+    expect(director.runs.map(run => [run.scene.id, run.time])).toEqual([['b', 100]])
+  })
+
+  test('seeking across scenes emits leave before the next enter', () => {
+    const { director, events } = direct([scene('a', { duration: 100 }), scene('b', { duration: 100 })], { scenes: ['a', 'b'] })
+    director.advance(50)
+    director.seek(150)
+    expect(events.map(event => event.type)).toEqual(['enter', 'leave', 'enter'])
+    expect(director.state()).toMatchObject({ scene: 'b', time: 150 })
+    expect(director.runs.map(run => [run.scene.id, run.time])).toEqual([['b', 50]])
+  })
+
+  test('replace overlap emits leave for the run it removes', () => {
+    const { director, events } = direct([scene('a')])
+    director.show('a', 1)
+    director.show('a', 2)
+    expect(events.map(event => event.type)).toEqual(['enter', 'leave', 'enter'])
+    expect(director.runs.map(run => run.data)).toEqual([2])
   })
 
   test('steps come before the next slide and going back restores them', () => {

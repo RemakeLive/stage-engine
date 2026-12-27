@@ -22,7 +22,8 @@ function boundNames(node: Pattern | Identifier | Expression | null): string[] {
  * import maps, bundlers or URLs, so it travels inside a JSON document.
  */
 export function linkModule(source: string): LinkedModule {
-  const { program } = parse(source, { sourceType: 'module', createImportExpressions: true })
+  const cleaned = source.replace(/\/\/[#@]\s*sourceMappingURL\s*=\s*[^\n]*/g, '')
+  const { program } = parse(cleaned, { sourceType: 'module', createImportExpressions: true })
   const imports = new Set<string>()
   const header: string[] = []
   const footer: string[] = []
@@ -32,6 +33,18 @@ export function linkModule(source: string): LinkedModule {
     imports.add(name)
     return `__import(${JSON.stringify(name)})`
   }
+
+  const walk = (node: { type?: string; start?: number | null; end?: number | null; [key: string]: unknown } | null) => {
+    if (!node || typeof node !== 'object') return
+    if (node.type === 'ImportExpression') {
+      throw new Error('dynamic import() is not supported inside stage components; use a static import')
+    }
+    for (const value of Object.values(node)) {
+      if (Array.isArray(value)) value.forEach(item => walk(item as typeof node))
+      else if (value && typeof value === 'object' && 'type' in (value as object)) walk(value as typeof node)
+    }
+  }
+  walk(program as never)
 
   for (const node of program.body) {
     const start = node.start!
@@ -71,7 +84,7 @@ export function linkModule(source: string): LinkedModule {
     }
   }
 
-  let body = source
+  let body = cleaned
   for (const { start, end, text } of edits.reverse()) body = body.slice(0, start) + text + body.slice(end)
   return {
     code: `(__import, __exports) => {\n"use strict";\n${header.join('\n')}\n${body}\n${footer.join('\n')}\n}`,
