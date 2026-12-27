@@ -87,7 +87,7 @@ export async function createCompiler({ wasm = {} }: CompilerOptions = {}): Promi
       const result = compileSfc(source, { mode: 'module', filename: `${id}.vue`, scriptExt: 'downcompile' })
       if (result.errors.length) throw new Error(result.errors.join('\n'))
       const { template, script, scriptSetup, styles } = result.descriptor
-      const { code, imports } = linkModule(result.script.code.replace(/\/\/[#@]\s*sourceMappingURL\s*=\s*[^\n]*/g, ''))
+      const { code, imports } = linkModule(result.script.code)
       const css = result.css ?? ''
       const wind = await createBundledWasmCompiler({ config: theme })
       try {

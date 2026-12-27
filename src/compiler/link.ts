@@ -22,8 +22,7 @@ function boundNames(node: Pattern | Identifier | Expression | null): string[] {
  * import maps, bundlers or URLs, so it travels inside a JSON document.
  */
 export function linkModule(source: string): LinkedModule {
-  const cleaned = source.replace(/\/\/[#@]\s*sourceMappingURL\s*=\s*[^\n]*/g, '')
-  const { program } = parse(cleaned, { sourceType: 'module', createImportExpressions: true })
+  const { program, comments } = parse(source, { sourceType: 'module', createImportExpressions: true })
   const imports = new Set<string>()
   const header: string[] = []
   const footer: string[] = []
@@ -84,8 +83,14 @@ export function linkModule(source: string): LinkedModule {
     }
   }
 
-  let body = cleaned
-  for (const { start, end, text } of edits.reverse()) body = body.slice(0, start) + text + body.slice(end)
+  for (const comment of comments ?? []) {
+    if (!/^[#@]\s*sourceMappingURL\s*=/.test(comment.value)) continue
+    const start = comment.start!, end = comment.end!
+    if (edits.some(edit => edit.start <= start && edit.end >= end)) continue
+    edits.push({ start, end, text: comment.type === 'CommentBlock' ? ' ' : '' })
+  }
+  let body = source
+  for (const { start, end, text } of edits.sort((a, b) => b.start - a.start)) body = body.slice(0, start) + text + body.slice(end)
   return {
     code: `(__import, __exports) => {\n"use strict";\n${header.join('\n')}\n${body}\n${footer.join('\n')}\n}`,
     imports: [...imports],

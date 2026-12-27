@@ -44,6 +44,7 @@ export function createStudio(inFrame = false) {
   const audioEnabled = ref(false)
   const volume = ref(1)
   let player: StagePlayer | undefined
+  let loadFailed = false
   let container: HTMLElement
   let queue: Promise<unknown> = Promise.resolve()
   let count = 0
@@ -73,15 +74,18 @@ export function createStudio(inFrame = false) {
     busy.value = true
     const result = await compiler.compile(next, { modules: { animejs: anime } }).finally(() => { busy.value = false })
     const position = keepPosition && bundle.value && state.value && readPosition(bundle.value.document, state.value, opened)
+    // Retry failed previews, and restart when the user explicitly opens a document.
+    const unchanged = keepPosition && !!player && !loadFailed && !failures.value.length && !!bundle.value && sameBundle(bundle.value, result)
     failures.value = []
-    const unchanged = !!bundle.value && sameBundle(bundle.value, result)
     if (!player) {
       player = await createPlayer(container, result)
       state.value = player.state
       player.on('state', value => { state.value = value })
       player.on('error', report)
     } else if (!unchanged) {
+      loadFailed = true
       await player.load(result, position ? positionCalls(result.document, position) : undefined)
+      loadFailed = false
     }
     if (!position && !unchanged) {
       opened.clear()

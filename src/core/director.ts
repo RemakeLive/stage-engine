@@ -117,12 +117,12 @@ export class Director {
       return true
     }
     if (overlap === 'replace') open.forEach(run => {
-      this.notify('leave', run)
+      if (run.closesAt === null) this.notify('leave', run)
       this.remove(run)
     })
     if (overlap === 'stack' && open.length >= limit) {
       const oldest = open[0]!
-      this.notify('leave', oldest)
+      if (oldest.closesAt === null) this.notify('leave', oldest)
       this.remove(oldest)
     }
     this.open(scene, data)
@@ -249,7 +249,7 @@ export class Director {
       let index = 0
       while (index < this.order.length - 1 && rest >= this.order[index]!.duration!) rest -= this.order[index++]!.duration!
       if (this.index !== index || !this.current) {
-        for (const run of this.runs) if (run.sequenced) this.notify('leave', run)
+        for (const run of this.runs) if (run.sequenced && run.closesAt === null) this.notify('leave', run)
         this.runs = this.runs.filter(run => !run.sequenced)
         this.index = index
         this.open(this.order[index]!, {}, 0, true)

@@ -169,6 +169,28 @@ describe('director', () => {
     expect(director.runs.map(run => run.data)).toEqual([2])
   })
 
+  test('does not repeat leave for a scene that is already closing', () => {
+    for (const overlap of ['replace', 'stack'] as const) {
+      const { director, events } = direct([scene('a', {
+        overlap, limit: 1,
+        layers: [{ id: 'a', component: 'a', motions: [exit('fade', { duration: 200 })] }],
+      })])
+      director.show('a')
+      director.hide('a')
+      director.show('a')
+      expect(events.map(event => event.type)).toEqual(['enter', 'leave', 'enter'])
+    }
+    const { director, events } = direct([
+      scene('a', { duration: 1000, layers: [{ id: 'a', component: 'a', motions: [exit('fade', { duration: 200 })] }] }),
+      scene('b', { duration: 1000 }),
+      scene('c', { duration: 1000 }),
+    ], { scenes: ['a', 'b', 'c'] })
+    director.goTo(1)
+    events.length = 0
+    director.seek(2500)
+    expect(events.map(event => [event.type, event.scene])).toEqual([['leave', 'b'], ['enter', 'c']])
+  })
+
   test('steps come before the next slide and going back restores them', () => {
     const steps = scene('a', { layers: [{ id: 'a', component: 'a', motions: [linear({ at: 1 }), linear({ at: 2 })] }] })
     const { director } = direct([steps, scene('b')], { scenes: ['a', 'b'] })
