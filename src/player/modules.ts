@@ -14,7 +14,7 @@ export function sanitizeModuleCode(code: string) {
   let output = ''
   let copied = 0
   let previous = ''
-  // Brace depth of each open template expression; -1 means the scanner is reading template text.
+  // Brace depth of each open template expression.
   const templates: number[] = []
   let inTemplate = false
   for (let i = 0; i < code.length;) {
