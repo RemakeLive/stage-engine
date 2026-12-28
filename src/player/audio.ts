@@ -29,7 +29,7 @@ export function audioMixer(events: Events, origins: string[] = []) {
   const abort = new AbortController()
 
   function stop(key: string, voice: Voice) {
-    voice.source.stop()
+    try { voice.source.stop() } catch { /* Already stopped after a natural end or a previous seek. */ }
     voice.source.disconnect()
     voice.gain.disconnect()
     voices.delete(key)

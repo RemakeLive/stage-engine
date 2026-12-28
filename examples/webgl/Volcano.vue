@@ -453,7 +453,14 @@ onFrame(ask)
 onBeforeUnmount(() => {
   closed = true
   removeEventListener('volcano-quake', listen)
-  gl?.getExtension('WEBGL_lose_context')?.loseContext()
+  // Avoid WEBGL_lose_context: Firefox treats it as a console warning on every remount.
+  gl = null
+  for (const canvas of [surface.value, overlay.value]) {
+    if (canvas) {
+      canvas.width = 0
+      canvas.height = 0
+    }
+  }
 })
 </script>
 <template>

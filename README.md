@@ -114,7 +114,7 @@ A component is ordinary browser code: it can use WebGL2, Canvas 2D, Web Workers 
 
 - Draw from the `time` of `onFrame()`, not from a clock of your own. Pause, seek and rate then work without more code.
 - Put `aria-busy="true"` on an element while something is loading. `capture` and the thumbnails wait for it.
-- Release what the browser limits, such as WebGL contexts, in `onBeforeUnmount()`.
+- Release GPU resources in `onBeforeUnmount()` (for example by clearing canvas dimensions). Prefer that over `WEBGL_lose_context`, which Firefox logs as a console warning on every remount.
 
 The isolated player has an opaque origin: there is no `localStorage`, cookies, camera or microphone, and it has network access only to the `origins` that you pass. `mountStage` has the permissions of your page.
 

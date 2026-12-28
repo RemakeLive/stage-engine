@@ -35,13 +35,14 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
 
   let views = new Map<number, RunView>()
   let director: Director
-  let component: ReturnType<typeof createModules>
+  let component: ReturnType<typeof createModules> | undefined
   let styles: ReturnType<typeof createStyles> | undefined
   let playing = autoplay
   let rate = options.rate ?? 1
   let last: number | undefined
   let request = 0
   let state: StageState
+  let closed = false
 
   function clear() {
     for (const { element, layers } of views.values()) {
@@ -88,7 +89,7 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
         try {
           if (!mounted) {
             mounted = new LayerView(run, layer, {
-              document: bundle.document, component: component(layer.component), styles: styles!.of(layer.component), fail,
+              document: bundle.document, component: component!(layer.component), styles: styles!.of(layer.component), fail,
               actions: {
                 next: player.next, previous: player.previous, goTo: player.goTo, signal: player.signal,
                 emit: (name, data = null) => events.emit('message', { scene: run.scene.id, layer: layer.id, name, data }),
@@ -128,19 +129,49 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
   }
 
   function change(action: () => void, jumped = false) {
+    if (closed) throw new Error('The player was closed')
     action()
     if (!playing) director.settle()
     render(jumped)
     schedule()
   }
 
+  function sameArtifacts(next: StageBundle) {
+    const modules = Object.keys(next.modules)
+    if (modules.length !== Object.keys(bundle.modules).length) return false
+    if (modules.some(name => bundle.modules[name] !== next.modules[name])) return false
+    const ids = Object.keys(next.components)
+    if (ids.length !== Object.keys(bundle.components).length) return false
+    return ids.every(id => {
+      const previous = bundle.components[id]
+      const current = next.components[id]!
+      return previous?.code === current.code && previous.css === current.css && previous.scopeId === current.scopeId
+    })
+  }
+
   function start(next: StageBundle) {
+    const reuse = !!component && sameArtifacts(next)
+    // The caller can edit and reload the same bundle. Keep the values used by the
+    // stylesheets and lazy module resolver, sharing the scene and audio data.
+    next = {
+      ...next,
+      document: { ...next.document },
+      modules: reuse ? bundle.modules : { ...next.modules },
+      components: reuse ? bundle.components : Object.fromEntries(
+        Object.entries(next.components).map(([id, artifact]) => [id, { ...artifact }]),
+      ),
+    }
     clear()
-    styles?.dispose()
     mixer.load(next)
+    if (!reuse) {
+      styles?.dispose()
+      styles = createStyles(next, nonce)
+      component = createModules(next, nonce)
+    } else if (bundle.document.styles !== next.document.styles) {
+      styles?.dispose()
+      styles = createStyles(next, nonce)
+    }
     bundle = next
-    styles = createStyles(bundle, nonce)
-    component = createModules(bundle, nonce)
     director = new Director(bundle.document, event => events.emit(event.type, event))
     frame.resize(bundle.document.width, bundle.document.height)
     element.style.background = bundle.document.background ?? 'transparent'
@@ -150,12 +181,18 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
     schedule()
   }
 
-  const onPreference = () => render()
+  const onPreference = () => { if (!closed) render() }
   const player: StagePlayer = {
     element,
     get state() { return state },
-    enableAudio: mixer.enableAudio,
-    setVolume: mixer.setVolume,
+    enableAudio: () => {
+      if (closed) throw new Error('The player was closed')
+      return mixer.enableAudio()
+    },
+    setVolume: value => {
+      if (closed) throw new Error('The player was closed')
+      mixer.setVolume(value)
+    },
     play: () => change(() => {
       playing = true
       if (director.ended) director.goTo(0)
@@ -163,6 +200,7 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
     pause: () => change(() => { playing = false }),
     seek: (time, scene) => change(() => director.seek(time, scene), true),
     place(scene, id, placement) {
+      if (closed) throw new Error('The player was closed')
       for (const run of director.runs) if (run.scene.id === scene) views.get(run.key)?.layers.get(id)?.place(placement)
     },
     setRate: value => change(() => {
@@ -176,11 +214,14 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
     hide: scene => change(() => director.hide(scene)),
     signal: (name, data?: Json, id?: string) => change(() => director.signal(name, data, id)),
     async load(next, then = []) {
+      if (closed) throw new Error('The player was closed')
       start(next)
       for (const { method, args } of then) (player[method] as (...args: unknown[]) => void)(...args)
     },
     on: (type, listener) => events.on(type, listener),
     dispose() {
+      if (closed) return
+      closed = true
       cancelAnimationFrame(request)
       media.removeEventListener('change', onPreference)
       clear()

@@ -35,6 +35,9 @@ export class LayerView {
   private settled = ''
   private run: Run
   private layer: Layer
+  private props: Record<string, unknown>
+  private targets: Map<string, Array<HTMLElement | SVGElement>> | undefined
+  private observer: MutationObserver | undefined
 
   constructor(run: Run, layer: Layer, host: LayerHost, clock: LayerClock, playback: Playback) {
     this.run = run
@@ -53,8 +56,8 @@ export class LayerView {
     this.root.style.justifyItems = layer.justify ?? 'stretch'
     this.root.style.alignItems = layer.align ?? 'stretch'
     shadow.append(this.root)
-    const props = resolveProps(layer.props, run.data)
-    this.app = createApp({ render: () => h(host.component, props) })
+    this.props = shallowReactive(resolveProps(layer.props, run.data)) as Record<string, unknown>
+    this.app = createApp({ render: () => h(host.component, this.props) })
     this.app.config.errorHandler = error => host.fail(error)
     this.app.provide(layerKey, this.context)
     this.app.provide(stageKey, host.actions)
@@ -72,6 +75,10 @@ export class LayerView {
   /** Requires the element to be in the document, so that components can measure themselves. */
   mount() {
     this.app.mount(this.root)
+    if (this.tracks.size > 1 || (this.tracks.size === 1 && !this.tracks.has('root'))) {
+      this.observer = new MutationObserver(() => { this.targets = undefined })
+      this.observer.observe(this.root, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-motion'] })
+    }
   }
 
   private duration() {
@@ -81,15 +88,16 @@ export class LayerView {
 
   update(clock: LayerClock, playback: Playback) {
     Object.assign(this.context, {
-      time: clock.time, duration: this.duration(), step: this.run.steps.length,
+      time: clock.time, duration: this.duration(), data: this.run.data, step: this.run.steps.length,
       playing: playback.playing, reducedMotion: playback.reduced,
     })
+    Object.assign(this.props, resolveProps(this.layer.props, this.run.data))
     this.move(clock, playback.reduced)
     this.syncAnimations(clock.time, playback)
   }
 
-  private move(clock: LayerClock, reduced: boolean) {
-    if (!this.tracks.size) return
+  private motionGroups() {
+    if (this.targets) return this.targets
     const groups = new Map<string, Array<HTMLElement | SVGElement>>([['root', [this.root]]])
     if (this.tracks.size > 1 || !this.tracks.has('root')) {
       for (const element of this.root.querySelectorAll<HTMLElement | SVGElement>('[data-motion]')) {
@@ -97,6 +105,13 @@ export class LayerView {
         groups.set(name, [...(groups.get(name) ?? []), element])
       }
     }
+    this.targets = groups
+    return groups
+  }
+
+  private move(clock: LayerClock, reduced: boolean) {
+    if (!this.tracks.size) return
+    const groups = this.motionGroups()
     for (const [target, properties] of this.tracks) {
       const elements = groups.get(target) ?? []
       elements.forEach((element, index) => {
@@ -122,6 +137,7 @@ export class LayerView {
   }
 
   dispose() {
+    this.observer?.disconnect()
     this.app.unmount()
     this.element.remove()
   }

@@ -14,7 +14,7 @@ From the repository root, run `bun ci` and `bun run dev` with Node 22+ and Bun 1
 2. Set `ridges = 7`, click **Apply** and seek to **2.3 s**. Inspect **Vize · JS** and **WindRust · CSS**, then return to **Vue**.
 3. Set `shrine = true` and `lanterns = 108`. Click **Apply**, then **Play**. Use **Project → Save as JSON** to keep the editable project.
 
-The [Vue renderer](Yoru.vue) generates the landscape, geometry, reflections and lights from the Stage clock. [Petals](Petals.vue) and [lettering](Lettering.vue) run on separate [timeline layers](document.ts). The 17-second scene loops silently and keeps its WebGL context. Turn off the scene’s `loop` flag to let a following scene play.
+The [Vue renderer](Yoru.vue) generates the landscape, geometry, reflections and lights from the Stage clock. [Petals](Petals.vue) and [lettering](Lettering.vue) run on separate [timeline layers](document.ts). The 17-second scene loops silently and reuses its canvas across loops without calling `WEBGL_lose_context` (which Firefox logs as a warning). Turn off the scene’s `loop` flag to let a following scene play.
 
 The 32-second video uses frames captured by seeking the editor timeline. Camera moves over the editor, the pointer, labels and sound effects were added in post. The video’s 30 fps is the output rate. Live performance depends on the device.
 
