@@ -48,6 +48,8 @@ export function createStudio(inFrame = false) {
   let container: HTMLElement
   let queue: Promise<unknown> = Promise.resolve()
   let count = 0
+  /** Owned copy of the last previewed artifacts so in-place edits to `bundle` cannot fake a match. */
+  let loaded: StageBundle | undefined
 
   const report = ({ layer, message }: { layer: string; message: string }) => {
     const line = `${layer}: ${message}`
@@ -56,15 +58,26 @@ export function createStudio(inFrame = false) {
   /** Two frames: enough for the player to answer with its new state. */
   const settle = () => new Promise(resolve => setTimeout(resolve, 60))
 
-  function sameBundle(previous: StageBundle, next: StageBundle) {
-    if (JSON.stringify(previous.document) !== JSON.stringify(next.document)) return false
+  function snapshotBundle(next: StageBundle): StageBundle {
+    return {
+      ...next,
+      document: { ...next.document },
+      modules: { ...next.modules },
+      components: Object.fromEntries(Object.entries(next.components).map(([id, artifact]) => [id, { ...artifact }])),
+    }
+  }
+
+  function sameBundle(next: StageBundle) {
+    const current = loaded
+    if (!current) return false
+    if (JSON.stringify(current.document) !== JSON.stringify(next.document)) return false
     const modules = Object.keys(next.modules)
-    if (modules.length !== Object.keys(previous.modules).length) return false
-    if (modules.some(name => previous.modules[name] !== next.modules[name])) return false
+    if (modules.length !== Object.keys(current.modules).length) return false
+    if (modules.some(name => current.modules[name] !== next.modules[name])) return false
     const ids = Object.keys(next.components)
-    if (ids.length !== Object.keys(previous.components).length) return false
+    if (ids.length !== Object.keys(current.components).length) return false
     return ids.every(id => {
-      const left = previous.components[id]
+      const left = current.components[id]
       const right = next.components[id]!
       return left?.code === right.code && left.css === right.css && left.scopeId === right.scopeId
     })
@@ -75,7 +88,7 @@ export function createStudio(inFrame = false) {
     const result = await compiler.compile(next, { modules: { animejs: anime } }).finally(() => { busy.value = false })
     const position = keepPosition && bundle.value && state.value && readPosition(bundle.value.document, state.value, opened)
     // Retry failed previews, and restart when the user explicitly opens a document.
-    const unchanged = keepPosition && !!player && !loadFailed && !failures.value.length && !!bundle.value && sameBundle(bundle.value, result)
+    const unchanged = keepPosition && !!player && !loadFailed && !failures.value.length && sameBundle(result)
     failures.value = []
     if (!player) {
       player = await createPlayer(container, result)
@@ -93,6 +106,7 @@ export function createStudio(inFrame = false) {
     }
     document.value = next
     bundle.value = result
+    loaded = snapshotBundle(result)
     const scene = next.scenes.find(row => row.id === selection.scene) ?? (keepPosition && !selection.scene ? undefined : next.scenes[0])
     const layer = scene?.layers.find(row => row.id === selection.layer)
     Object.assign(selection, {
