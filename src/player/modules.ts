@@ -138,7 +138,13 @@ export function createModules(bundle: StageBundle, nonce?: string) {
     const exports: Exports = {}
     // Registered before running, so that circular imports resolve.
     loaded.set(name, exports)
-    evaluate(code, `module/${name}`, nonce)(load, exports)
+    try {
+      evaluate(code, `module/${name}`, nonce)(load, exports)
+    } catch (error) {
+      // Drop the placeholder so a later load() with reused artifacts can retry.
+      loaded.delete(name)
+      throw error
+    }
     return exports
   }
 

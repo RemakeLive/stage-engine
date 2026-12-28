@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { build } from 'esbuild'
 import { writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { createNodeCompiler } from '../../src/compiler/node.ts'
@@ -67,6 +68,7 @@ test('an exported demo stops its timer on pagehide and resumes after a cache res
 test('the studio retries failed previews and keeps healthy unchanged previews', async ({ page }) => {
   await page.goto('/#animation')
   await expect(page.frameLocator('.stage iframe').locator('[data-layer]').first()).toBeAttached({ timeout: 30_000 })
+  await page.waitForFunction(() => !!(window as any).stageControl?.execute)
   const broken = `<script setup>
 import { onFrame } from '@remakelive/stage-engine/component'
 let reported = false
@@ -107,4 +109,35 @@ onFrame(() => {
   const unchanged = await page.evaluate(source => (window as any).stageControl.execute('set_component', { id: 'card', source }), healthy)
   expect(unchanged.failures).toEqual([])
   expect(await page.evaluate(() => (window as any).loads)).toBe(2)
+})
+
+test('re-evaluates a failed module when unchanged artifacts are reused', async ({ page }) => {
+  const source = `<script setup>import { value } from 'broken'</script><template><b>{{ value }}</b></template>`
+  const bundle = await (await createNodeCompiler()).compile({
+    version: 1, width: 300, height: 200,
+    components: { card: { source } },
+    scenes: [{ id: 'main', duration: 5000, layers: [{ id: 'card', component: 'card' }] }],
+    sequence: { scenes: ['main'] },
+  }, { modules: { broken: 'throw new Error("broken module")' } })
+  const { outputFiles } = await build({
+    entryPoints: ['src/player/stage.ts'], bundle: true, write: false, format: 'iife', globalName: 'engine',
+    define: { 'process.env.NODE_ENV': '"production"' },
+  })
+  await page.setContent('<div id="stage" style="width:300px;height:200px"></div>')
+  await page.addScriptTag({ content: outputFiles[0]!.text })
+  const messages = await page.evaluate(async (value: unknown) => {
+    const scope = globalThis as any
+    const errors: string[] = []
+    const player = scope.engine.mountStage(document.querySelector('#stage'), value)
+    player.on('error', (event: { message: string }) => { errors.push(event.message) })
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const first = [...errors]
+    errors.length = 0
+    await player.load(value)
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    player.dispose()
+    return { first, second: [...errors] }
+  }, bundle as any)
+  expect(messages.first).toEqual(['broken module'])
+  expect(messages.second).toEqual(['broken module'])
 })
