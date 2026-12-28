@@ -44,3 +44,18 @@ test('preserves source-map text inside strings, templates and regular expression
   expect(sanitizeModuleCode(raw)).not.toContain('block.map')
   expect(sanitizeModuleCode(raw)).not.toContain('end.map')
 })
+
+test.each(['', '\n', '\r', '\r\n', '\u2028', '\u2029', '\n\r\n\u2028\u2029'])(
+  'removing a source-map block preserves return semantics across %j', breaks => {
+    const body = `return/*# sourceMappingURL=${breaks}demo.map*/42`
+    const linked = linkModule(`export function read() { ${body} }`).code
+    const legacy = sanitizeModuleCode(`(_, exports) => { exports.read = () => { ${body} } }`)
+    for (const code of [linked, legacy]) {
+      expect(code).not.toContain('sourceMappingURL')
+      expect(code).toContain(`return${breaks || ' '}42`)
+      const exports = {} as { read: () => number | undefined }
+      new Function(`return ${code}`)()(null, exports)
+      expect(exports.read()).toBe(breaks ? undefined : 42)
+    }
+  },
+)

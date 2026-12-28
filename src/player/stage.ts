@@ -151,6 +151,16 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
 
   function start(next: StageBundle) {
     const reuse = !!component && sameArtifacts(next)
+    // The caller can edit and reload the same bundle. Keep the values used by the
+    // stylesheets and lazy module resolver, sharing the scene and audio data.
+    next = {
+      ...next,
+      document: { ...next.document },
+      modules: reuse ? bundle.modules : { ...next.modules },
+      components: reuse ? bundle.components : Object.fromEntries(
+        Object.entries(next.components).map(([id, artifact]) => [id, { ...artifact }]),
+      ),
+    }
     clear()
     mixer.load(next)
     if (!reuse) {

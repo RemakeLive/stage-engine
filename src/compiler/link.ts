@@ -1,5 +1,6 @@
 import { parse } from '@babel/parser'
 import type { Expression, Identifier, ObjectProperty, Pattern, StringLiteral } from '@babel/types'
+import { sourceMapReplacement } from '../core/source-map.ts'
 
 export interface LinkedModule {
   code: string
@@ -84,10 +85,11 @@ export function linkModule(source: string): LinkedModule {
   }
 
   for (const comment of comments ?? []) {
-    if (!/^[#@]\s*sourceMappingURL\s*=/.test(comment.value)) continue
+    const text = sourceMapReplacement(comment.value, comment.type === 'CommentBlock')
+    if (text === undefined) continue
     const start = comment.start!, end = comment.end!
     if (edits.some(edit => edit.start <= start && edit.end >= end)) continue
-    edits.push({ start, end, text: comment.type === 'CommentBlock' ? ' ' : '' })
+    edits.push({ start, end, text })
   }
   let body = source
   for (const { start, end, text } of edits.sort((a, b) => b.start - a.start)) body = body.slice(0, start) + text + body.slice(end)

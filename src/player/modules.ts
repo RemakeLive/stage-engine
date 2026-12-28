@@ -1,6 +1,7 @@
 import * as vue from 'vue'
 import type { Component } from 'vue'
 import * as component from '../component.ts'
+import { sourceMapReplacement } from '../core/source-map.ts'
 import type { StageBundle } from '../core/types.ts'
 
 type Exports = Record<string, unknown>
@@ -37,8 +38,9 @@ export function sanitizeModuleCode(code: string) {
         end = close < 0 ? code.length : close + 2
       }
       const content = code.slice(i + 2, line ? end : Math.max(i + 2, end - 2))
-      if (/^[#@]\s*sourceMappingURL\s*=/.test(content)) {
-        output += code.slice(copied, i) + (line ? '' : ' ')
+      const replacement = sourceMapReplacement(content, !line)
+      if (replacement !== undefined) {
+        output += code.slice(copied, i) + replacement
         copied = end
       }
       i = end

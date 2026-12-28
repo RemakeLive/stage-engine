@@ -1,8 +1,9 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { build } from 'esbuild'
 import { writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { createNodeCompiler } from '../../src/compiler/node.ts'
+import type { StageBundle } from '../../src/core/types.ts'
 import { exportHtml } from '../../src/export.ts'
 
 test('an exported demo stops its timer on pagehide and resumes after a cache restore', async ({ page }, info) => {
@@ -111,6 +112,15 @@ onFrame(() => {
   expect(await page.evaluate(() => (window as any).loads)).toBe(2)
 })
 
+async function installDirectPlayer(page: Page) {
+  const { outputFiles } = await build({
+    entryPoints: ['src/player/stage.ts'], bundle: true, write: false, format: 'iife', globalName: 'engine',
+    define: { 'process.env.NODE_ENV': '"production"' },
+  })
+  await page.setContent('<div id="stage" style="width:300px;height:200px"></div>')
+  await page.addScriptTag({ content: outputFiles[0]!.text })
+}
+
 test('re-evaluates a failed module when unchanged artifacts are reused', async ({ page }) => {
   const source = `<script setup>import { value } from 'broken'</script><template><b>{{ value }}</b></template>`
   const bundle = await (await createNodeCompiler()).compile({
@@ -119,12 +129,7 @@ test('re-evaluates a failed module when unchanged artifacts are reused', async (
     scenes: [{ id: 'main', duration: 5000, layers: [{ id: 'card', component: 'card' }] }],
     sequence: { scenes: ['main'] },
   }, { modules: { broken: 'throw new Error("broken module")' } })
-  const { outputFiles } = await build({
-    entryPoints: ['src/player/stage.ts'], bundle: true, write: false, format: 'iife', globalName: 'engine',
-    define: { 'process.env.NODE_ENV': '"production"' },
-  })
-  await page.setContent('<div id="stage" style="width:300px;height:200px"></div>')
-  await page.addScriptTag({ content: outputFiles[0]!.text })
+  await installDirectPlayer(page)
   const messages = await page.evaluate(async (value: unknown) => {
     const scope = globalThis as any
     const errors: string[] = []
@@ -140,4 +145,64 @@ test('re-evaluates a failed module when unchanged artifacts are reused', async (
   }, bundle as any)
   expect(messages.first).toEqual(['broken module'])
   expect(messages.second).toEqual(['broken module'])
+})
+
+test('direct loads notice in-place artifact edits and reuse unchanged modules', async ({ page }) => {
+  const bundle = await (await createNodeCompiler()).compile({
+    version: 1, width: 300, height: 200, styles: 'b { font-size: 18px }',
+    components: {
+      card: { source: `<script setup>import { label } from 'labels'</script><template><b>Card: {{ label }}</b></template>` },
+      late: { source: '<template><i>Original</i></template>' },
+    },
+    scenes: [{ id: 'main', duration: 5000, layers: [
+      { id: 'card', component: 'card' },
+      { id: 'late', component: 'late', start: 2000 },
+    ] }],
+    sequence: { scenes: ['main'] },
+  }, { modules: { labels: 'globalThis.runs++; export const label = "first"' } })
+  await installDirectPlayer(page)
+  const states = await page.evaluate(async (input: unknown) => {
+    const value = input as StageBundle
+    const scope = globalThis as any
+    scope.runs = 0
+    const player = scope.engine.mountStage(document.querySelector('#stage'), value, { autoplay: false })
+    const element = (id: string, tag: string) => document.querySelector(`[data-layer="${id}"]`)!.shadowRoot!.querySelector(tag)!
+    const results: [string | null, string, string, boolean][] = []
+    const reload = async () => {
+      await player.load(value)
+      const card = element('card', 'b')
+      const style = getComputedStyle(card)
+      results.push([card.textContent, style.fontSize, style.color, card.hasAttribute('data-v-new')])
+    }
+    // Each load changes one field so an unrelated cache miss cannot mask a stale value.
+    value.document.styles = 'b { font-size: 24px }'
+    await reload()
+    const runsAfterStyles = scope.runs
+    value.components.card!.css = 'b { color: red }'
+    await reload()
+    value.components.card!.code = value.components.card!.code.replace('Card:', 'Edited:')
+    await reload()
+    value.modules.labels = value.modules.labels!.replace('first', 'second')
+    await reload()
+    value.components.card!.scopeId = 'data-v-new'
+    await reload()
+    const runsBeforeClone = scope.runs
+    await player.load(structuredClone(value))
+    // A reused resolver must not read later edits from the old caller-owned object.
+    value.components.late!.code = value.components.late!.code.replace('Original', 'Changed')
+    player.seek(2200)
+    const late = element('late', 'i').textContent
+    player.dispose()
+    return { results, runsAfterStyles, runsBeforeClone, runsAfterClone: scope.runs, late }
+  }, bundle as unknown)
+  expect(states.results).toEqual([
+    ['Card: first', '24px', 'rgb(255, 255, 255)', false],
+    ['Card: first', '24px', 'rgb(255, 0, 0)', false],
+    ['Edited: first', '24px', 'rgb(255, 0, 0)', false],
+    ['Edited: second', '24px', 'rgb(255, 0, 0)', false],
+    ['Edited: second', '24px', 'rgb(255, 0, 0)', true],
+  ])
+  expect(states.runsAfterStyles).toBe(1)
+  expect(states.runsAfterClone).toBe(states.runsBeforeClone)
+  expect(states.late).toBe('Original')
 })
