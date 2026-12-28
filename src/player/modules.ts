@@ -8,6 +8,7 @@ type Exports = Record<string, unknown>
 type Factory = (load: (name: string) => Exports, exports: Exports) => void
 
 const regexKeywords = new Set(['return', 'throw', 'case', 'delete', 'void', 'typeof', 'new', 'in', 'of', 'instanceof', 'yield', 'await', 'else', 'do'])
+const statementHeads = new Set(['if', 'while', 'for', 'with'])
 
 /** Drops source-map comments, preserving literals, for bundles compiled before the compiler removed them. */
 export function sanitizeModuleCode(code: string) {
@@ -15,6 +16,8 @@ export function sanitizeModuleCode(code: string) {
   let output = ''
   let copied = 0
   let previous = ''
+  // A statement can begin with a regex after a control header, even with nested calls.
+  const controlParens: boolean[] = []
   // Brace depth of each open template expression.
   const templates: number[] = []
   let inTemplate = false
@@ -78,7 +81,10 @@ export function sanitizeModuleCode(code: string) {
       let end = i + 1
       while (end < code.length && (/[\w$]/.test(code[end]!) || code[end]!.charCodeAt(0) > 127)) end++
       const word = code.slice(i, end)
-      previous = regexKeywords.has(word) ? word : 'value'
+      // Keep the header across "for await", but treat obj.if() as an ordinary call.
+      if (previous !== 'for' || word !== 'await') {
+        previous = previous !== '.' && (regexKeywords.has(word) || statementHeads.has(word)) ? word : 'value'
+      }
       i = end
       continue
     }
@@ -97,7 +103,8 @@ export function sanitizeModuleCode(code: string) {
       i += 2
       continue
     }
-    previous = char
+    if (char === '(') controlParens.push(statementHeads.has(previous))
+    previous = char === ')' && controlParens.pop() ? 'statement' : char
     i++
   }
   return output + code.slice(copied)

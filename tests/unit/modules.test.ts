@@ -59,3 +59,21 @@ test.each(['', '\n', '\r', '\r\n', '\u2028', '\u2029', '\n\r\n\u2028\u2029'])(
     }
   },
 )
+
+test('legacy modules preserve regex statements after control flow and division after calls', async () => {
+  const directive = '//# sourceMappingURL=real.map'
+  const source = `async () => {
+    const count = { if: n => n }
+    let total = 0
+    let remaining = 1
+    if /* test */ (Boolean((true))) /[//# sourceMappingURL=x]/.test('x') && total++
+    while (remaining--) /[//# sourceMappingURL=y]/.test('y') && total++
+    for (const item of ['z']) /[//# sourceMappingURL=z]/.test(item) && total++
+    for await (const item of ['w']) /[//# sourceMappingURL=w]/.test(item) && total++
+    const half = count.if(total) / 2; ${directive}
+    return half + (total) / 2
+  }`
+  const cleaned = sanitizeModuleCode(source)
+  expect(cleaned).toBe(source.replace(directive, ''))
+  expect(await new Function(`return (${cleaned})()`)()).toBe(4)
+})
