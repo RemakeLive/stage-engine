@@ -6,7 +6,7 @@
       "name": "@remakelive/stage-engine",
       "dependencies": {
         "@babel/parser": "7.29.21",
-        "@tiktools/overlay-sdk": "https://github.com/RemakeLive/tiktools-plugin-sdk/releases/download/overlay-sdk-v0.2.0/tiktools-overlay-sdk-0.2.0.tgz",
+        "@tiktools/overlay-sdk": "https://github.com/RemakeLive/remakelive-studio-plugin-sdk/releases/download/overlay-sdk-v0.2.0/tiktools-overlay-sdk-0.2.0.tgz",
         "@vizejs/wasm": "0.928.0",
         "@windrust/wasm": "https://github.com/RemakeLive/windrust/releases/download/v0.2.0/windrust-wasm-0.2.0.tgz",
       },
@@ -198,7 +198,7 @@
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.0.1", "", {}, "sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw=="],
 
-    "@tiktools/overlay-sdk": ["@tiktools/overlay-sdk@https://github.com/RemakeLive/tiktools-plugin-sdk/releases/download/overlay-sdk-v0.2.0/tiktools-overlay-sdk-0.2.0.tgz", { "bin": { "tiktools-overlay": "local.mjs" } }, "sha512-ddGZqMLvH3wDigpMlgZnQEIz1iG+LX8+F+VnYMKuKMnvme2Rz5BRxfJok30tk2DjUUAynnCfEQcWXliWiECyVA=="],
+    "@tiktools/overlay-sdk": ["@tiktools/overlay-sdk@https://github.com/RemakeLive/remakelive-studio-plugin-sdk/releases/download/overlay-sdk-v0.2.0/tiktools-overlay-sdk-0.2.0.tgz", { "bin": { "tiktools-overlay": "local.mjs" } }, "sha512-ddGZqMLvH3wDigpMlgZnQEIz1iG+LX8+F+VnYMKuKMnvme2Rz5BRxfJok30tk2DjUUAynnCfEQcWXliWiECyVA=="],
 
     "@types/chai": ["@types/chai@5.2.3", "", { "dependencies": { "@types/deep-eql": "*", "assertion-error": "^2.0.1" } }, "sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA=="],
 
