@@ -173,8 +173,14 @@ test('blocks build a new document, which survives a reload', async ({ page }) =>
   await outline.getByRole('button', { name: 'headline', exact: true }).click()
   await page.getByRole('tab', { name: 'Diseño' }).click()
   const lines = page.getByLabel('Líneas')
-  await expect(lines).toBeVisible()
-  expect((await lines.boundingBox())!.x).toBeGreaterThan((await page.locator('.side').boundingBox())!.x)
+  // Preview reloads after adding blocks can remount the inspector between checks.
+  await expect(async () => {
+    const field = await lines.boundingBox()
+    const side = await page.locator('.side').boundingBox()
+    expect(field).not.toBeNull()
+    expect(side).not.toBeNull()
+    expect(field!.x).toBeGreaterThan(side!.x)
+  }).toPass()
   // The rendered heading can appear one frame before the edit is committed.
   await expect(page.getByText('Guardado en este navegador')).toBeVisible({ timeout: 30_000 })
   await lines.fill('["Hola"]')
