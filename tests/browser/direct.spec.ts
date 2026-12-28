@@ -3,7 +3,7 @@ import { build } from 'esbuild'
 import { importTikTools } from '../../src/adapters/tiktools.ts'
 import { createNodeCompiler } from '../../src/compiler/node.ts'
 
-test('renders a WebView gift in an imported TikTools scene and isolates styles', async ({ page }) => {
+test('renders a WebView gift in an imported RemakeLive Studio scene and isolates styles', async ({ page }) => {
   const source = `<script setup>const props = defineProps(['name', 'gift', 'color'])</script>
 <template><div class="flex" :style="{ background: props.color }"><b data-motion="lines">{{ props.name }}</b><b data-motion="lines">{{ props.gift }}</b></div></template>
 <style>b { color: rgb(1, 2, 3) }</style>`

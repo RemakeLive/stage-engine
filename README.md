@@ -2,7 +2,7 @@
 
 A library for animations, overlays and presentations made with Vue components. You describe scenes in JSON, [Vize](https://www.npmjs.com/package/@vizejs/wasm) and [WindRust](https://github.com/RemakeLive/windrust) compile the components with WebAssembly, and a player displays the result.
 
-The core has no knowledge of any event source. TikTools support is an optional adapter. The playground is available in English and Spanish; authored documents and signal IDs are independent of the UI language.
+The core has no knowledge of any event source. RemakeLive Studio support is an optional adapter. The playground is available in English and Spanish; authored documents and signal IDs are independent of the UI language.
 
 **Status:** early-stage alpha. The editor composes timed Vue scenes and audio and exports standalone HTML. It is not yet a conventional video editor with video import, media trimming, and MP4/WebM export.
 
@@ -130,7 +130,7 @@ To import other libraries, pass their source as an ES module: `compiler.compile(
 | `./compiler/node` | `createNodeCompiler`. |
 | `./player` | `createPlayer`, `mountStage` and `bindKeyboard`. |
 | `./export` | `exportHtml`, for a single file that works offline. |
-| `./tiktools` | `importTikTools` and `connectTikTools`. Pass an `OverlaySource` from [the SDK](https://github.com/RemakeLive/tiktools-plugin-sdk/tree/overlay-sdk-v0.1.2/overlay-sdk) or use the default WebView listener. Call the returned disposer when unmounting. |
+| `./tiktools` | `importTikTools` and `connectTikTools`. Pass an `OverlaySource` from [the SDK](https://github.com/RemakeLive/remakelive-studio-plugin-sdk/tree/overlay-sdk-v0.1.2/overlay-sdk) or use the default WebView listener. Call the returned disposer when unmounting. |
 
 `createPlayer` runs the components in a sandboxed iframe without network access; `origins` allows specific ones. `mountStage` runs them **in your page with its permissions**, so use it only with code you trust.
 

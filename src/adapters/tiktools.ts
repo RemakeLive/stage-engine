@@ -4,7 +4,7 @@ import type { Layer, Motion, Scene, StageDocument } from '../core/types.ts'
 import { validateDocument } from '../core/validate.ts'
 import type { StagePlayer } from '../player/types.ts'
 
-/** Project format of TikTools Overlay Studio, version 1. */
+/** Project format of RemakeLive Studio overlay documents, version 1. */
 export interface TikToolsClip {
   part: string
   phase: 'enter' | 'hold' | 'exit'
@@ -90,7 +90,7 @@ function motions(clips: TikToolsClip[], duration: number, height: number): Motio
 
 /** Converts a version 1 project. Each trigger becomes a scene that opens with the signal of the same name. */
 export function importTikTools(project: TikToolsProject): StageDocument {
-  if (project?.version !== 1 || !Array.isArray(project.layers)) throw new Error('This is not a TikTools version 1 project')
+  if (project?.version !== 1 || !Array.isArray(project.layers)) throw new Error('This is not a RemakeLive Studio version 1 project')
   const { width, height, name } = project
   const ids = new Map(project.layers.map((row, i) => [row, /^[a-z]/i.test(row.id) ? row.id : `layer-${i + 1}`]))
   const triggers = [...new Set(project.layers.map(row => row.trigger))]
@@ -122,7 +122,7 @@ export function importTikTools(project: TikToolsProject): StageDocument {
     }
   })
   return validateDocument({
-    version: 1, name: name ?? 'TikTools', width, height,
+    version: 1, name: name ?? 'RemakeLive Studio', width, height,
     components: Object.fromEntries(project.layers.map(row => [ids.get(row)!, { source: row.source }])),
     scenes,
   })
