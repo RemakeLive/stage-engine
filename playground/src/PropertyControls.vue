@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Link, RotateCcw, Unlink } from '@lucide/vue'
+import { FileCode2, Link, RotateCcw, Unlink } from '@lucide/vue'
 import { controlOverride, isBinding, resolveProps } from '../../src/core/data.ts'
 import type { Layer, PropertyControl } from '../../src/index.ts'
 import type { Studio } from './studio.ts'
@@ -13,6 +13,8 @@ const { studio, scene, layer, controls } = defineProps<{
   layer: Layer
   controls: Record<string, PropertyControl>
 }>()
+
+const emit = defineEmits<{ declaration: [name: string] }>()
 
 const groups = computed(() => {
   const byGroup = new Map<string, string[]>()
@@ -74,6 +76,9 @@ async function set(name: string, value: string | number | boolean | null) {
       <header>
         <b>{{ label }}<template v-if="control.type === 'number' && control.unit"> · {{ control.unit }}</template></b>
         <small>{{ t(modified ? 'Modificado' : 'Heredado') }}</small>
+        <button class="icon" :title="t('Ver declaración de {name}', { name })" :aria-label="t('Ver declaración de {name}', { name })" @click="emit('declaration', name)">
+          <FileCode2 />
+        </button>
         <button class="icon" :aria-pressed="!!link" :aria-label="t(link ? 'Usar un valor fijo en {name}' : 'Enlazar {name}', { name: label })"
           @click="updateLink(name, link ? (link.default ?? null) : { $from: name, ...(modified && { default: value }) })">
           <Unlink v-if="link" /><Link v-else />

@@ -39,6 +39,8 @@ const sideAction = computed(() => t(hideSide.value ? 'Mostrar inspector' : 'Ocul
 const wide = ref(false)
 const mobile = ref<'left' | 'main' | 'side'>('main')
 const file = ref('')
+const declaration = ref<{ name: string }>()
+watch([file, tab, studio.projectRevision], () => { declaration.value = undefined }, { flush: 'sync' })
 const drafts = shallowReactive(new Map<string, Draft>())
 const hasDrafts = computed(() => drafts.size > 0)
 watch(studio.projectRevision, () => drafts.clear(), { flush: 'sync' })
@@ -116,6 +118,10 @@ function openCode(name: string) {
   pickFile(name)
   tab.value = 'code'
   mobile.value = 'side'
+}
+function openDeclaration(component: string, name: string) {
+  openCode(component)
+  declaration.value = { name }
 }
 function openLibrary() {
   hideLeft.value = false
@@ -440,10 +446,10 @@ onBeforeUnmount(() => {
 
     <aside id="inspector-panel" class="side">
       <nav role="tablist" :aria-label="t('Panel')"><button v-for="[id, label] in tabs" :key="id" role="tab" :aria-selected="tab === id" :tabindex="tab === id ? 0 : -1" @click="tab = id">{{ t(label) }}</button></nav>
-      <Inspector :inert="loadingProject" v-if="tab === 'design' || tab === 'motion'" :studio="studio" :view="tab" />
+      <Inspector :inert="loadingProject" v-if="tab === 'design' || tab === 'motion'" :studio="studio" :view="tab" @declaration="openDeclaration" />
       <Control :inert="loadingProject" v-else-if="tab === 'control'" :studio="studio" :connected="connected" />
       <KeepAlive>
-        <Code :inert="loadingProject" v-if="tab === 'code'" v-model="file" :studio="studio" :drafts="drafts" @pick="pickFile" />
+        <Code :inert="loadingProject" v-if="tab === 'code'" v-model="file" :declaration="declaration" :studio="studio" :drafts="drafts" @pick="pickFile" />
       </KeepAlive>
     </aside>
 
