@@ -168,6 +168,28 @@ describe('director', () => {
     expect(director.runs.map(run => [run.scene.id, run.time])).toEqual([['b', 50]])
   })
 
+  test('scenes that reach their duration emit leave once', () => {
+    const { director, events } = direct([scene('a', { duration: 100 }), scene('b', { duration: 100 })], { scenes: ['a', 'b'] })
+    director.advance(150)
+    expect(events.map(event => [event.type, event.scene, event.index])).toEqual([['enter', 'a', 0], ['leave', 'a', 0], ['enter', 'b', 1]])
+    // The last scene stays on its final frame, so it ends without leaving.
+    director.advance(100)
+    expect(events.at(-1)).toMatchObject({ type: 'end', scene: 'b' })
+
+    const queued = direct([scene('a', { duration: 100, overlap: 'queue' })])
+    queued.director.show('a', 1)
+    queued.director.show('a', 2)
+    queued.director.advance(250)
+    expect(queued.events.map(event => event.type)).toEqual(['enter', 'leave', 'enter', 'leave'])
+
+    const closing = direct([scene('a', { duration: 1000, layers: [{ id: 'a', component: 'a', motions: [exit('fade', { duration: 200 })] }] })])
+    closing.director.show('a')
+    closing.director.hide('a')
+    closing.director.advance(300)
+    expect(closing.director.runs).toEqual([])
+    expect(closing.events.map(event => event.type)).toEqual(['enter', 'leave'])
+  })
+
   test('replace overlap emits leave for the run it removes', () => {
     const { director, events } = direct([scene('a')])
     director.show('a', 1)
