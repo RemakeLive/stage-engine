@@ -1,4 +1,5 @@
-import { compileSfc, init as initVize } from '@vizejs/wasm'
+import { parse } from '@babel/parser'
+import { compileSfc, parseSfc, init as initVize } from '@vizejs/wasm'
 import { createBundledWasmCompiler } from '@windrust/wasm'
 import { validateDocument } from '../core/validate.ts'
 import type { Artifact, StageBundle } from '../core/types.ts'
@@ -28,11 +29,39 @@ export interface StageCompiler {
 
 export class CompileError extends Error {
   readonly component: string
-  constructor(component: string, message: string) {
-    super(`${component}: ${message}`)
+  constructor(component: string, message: string, position?: string) {
+    super(component + (position ? ':' + position : '') + ': ' + message)
     this.name = 'CompileError'
     this.component = component
   }
+}
+
+/** Locate parser failures in the authored SFC rather than the generated render module. */
+function sourceError(id: string, source: string, message: string) {
+  const span = /CompilerError \{ code: \w+, message: "([^"]+)", loc: Some\(SourceLocation \{ span: Span \{ start: (\d+),/.exec(message)
+  const script = /^<script( setup)?> does not parse/.exec(message)
+  if (span || script) {
+    try {
+      const descriptor = parseSfc(source, { filename: id + '.vue' })
+      const block = script ? (script[1] ? descriptor.scriptSetup : descriptor.script) : descriptor.template
+      if (block) {
+        // Vize locations are UTF-8 bytes. Babel's script offsets use JS string indices.
+        const prefix = new TextDecoder().decode(new TextEncoder().encode(source).subarray(0, block.loc.start + Number(span?.[2] ?? 0)))
+        let text = prefix
+        if (script) {
+          try {
+            parse(block.content, { sourceType: 'module', plugins: ['typescript', 'jsx'] })
+          } catch (failure) {
+            const position = (failure as { pos?: number }).pos
+            if (position !== undefined) text += block.content.slice(0, position)
+          }
+        }
+        const lines = text.split('\n')
+        return new CompileError(id, span?.[1] ?? message, lines.length + ':' + (lines.at(-1)!.length + 1))
+      }
+    } catch { /* Keep the original diagnostic if even the SFC boundaries are invalid. */ }
+  }
+  return new CompileError(id, message)
 }
 
 /** Modules the player always provides. */
@@ -103,7 +132,7 @@ export async function createCompiler({ wasm = {} }: CompilerOptions = {}): Promi
         wind.free()
       }
     } catch (error) {
-      throw new CompileError(id, error instanceof Error ? error.message : String(error))
+      throw sourceError(id, source, error instanceof Error ? error.message : String(error))
     }
   }
 

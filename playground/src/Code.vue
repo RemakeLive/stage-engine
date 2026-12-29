@@ -1,22 +1,22 @@
 <script setup lang="ts">
 import { t } from './i18n.ts'
 import { Check, Pencil, Undo2 } from '@lucide/vue'
-import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { StageDocument } from '../../src/index.ts'
 import { labelOf } from './colors.ts'
 import { shortenStyles } from './commands.ts'
 import { highlight } from './highlight.ts'
+import { mergeDraft, type Draft } from './drafts.ts'
 import type { Studio } from './studio.ts'
 
-const { studio } = defineProps<{ studio: Studio }>()
-const emit = defineEmits<{ pick: [name: string]; drafts: [pending: boolean] }>()
+const { studio, drafts } = defineProps<{ studio: Studio; drafts: Map<string, Draft> }>()
+const emit = defineEmits<{ pick: [name: string] }>()
 const file = defineModel<string>({ required: true })
 const { document, bundle, selection, run } = studio
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
 const layer = computed(() => scene.value?.layers.find(row => row.id === selection.layer && row.component === file.value))
 const uses = computed(() => document.value.scenes.reduce((count, row) =>
   count + row.layers.filter(item => item.component === file.value).length, 0))
-const drafts = shallowReactive(new Map<string, { base: string; text: string }>())
 const pending = ref('')
 let active = true
 const view = ref<'source' | 'code' | 'css'>('source')
@@ -46,12 +46,10 @@ const compiled = computed(() => (view.value === 'source' ? '' : (bundle.value?.c
 const shown = computed(() => (view.value === 'source' ? text.value : compiled.value))
 const colored = computed(() => `${highlight(shown.value)}\n`)
 // Selection changes never overwrite pending edits, even when two files are identical.
-watch(() => drafts.size > 0, value => emit('drafts', value))
 onBeforeUnmount(() => {
   active = false
   studio.clearDraftValidation()
 })
-watch(studio.projectRevision, () => drafts.clear())
 watch(document, (next, previous) => {
   // rename_component keeps the same source and position, including on undo/redo.
   function renamed(id: string) {
@@ -92,11 +90,21 @@ async function apply() {
     // Clicking Apply can also commit another focused field. Check its result first.
     await studio.currentDocument()
     if (file.value !== id || !draft.value) return
-    if (conflict.value && !window.confirm(t('El archivo cambió. ¿Sobrescribir los cambios con este borrador?'))) return
-    const done = isDocument.value
-      ? await run('set_document', { document: { ...JSON.parse(text.value), components: document.value.components } })
-      : await run('set_component', { id, source: text.value })
-    if (done) drafts.delete(id)
+    const origin = document.value
+    const item = draft.value
+    const valid = () => document.value === origin && drafts.get(id) === item
+    const overwrite = t('El archivo cambió. ¿Sobrescribir los cambios con este borrador?')
+    let done: boolean
+    if (isDocument.value) {
+      const { document: merged, conflicts } = mergeDraft(JSON.parse(item.base), JSON.parse(item.text), JSON.parse(saved.value))
+      if (conflicts.length && !window.confirm(t('Campos en conflicto: {paths}', { paths: conflicts.join(', ') }) + '\n' + overwrite)) return
+      done = await run('set_document', { document: { ...(merged as object), components: origin.components } }, valid)
+    } else {
+      if (conflict.value && !window.confirm(overwrite)) return
+      done = await run('set_component', { id, source: item.text }, valid)
+    }
+    // An edit made during compilation belongs to a newer draft.
+    if (done && drafts.get(id) === item) drafts.delete(id)
   } catch (failure) {
     studio.error.value = `document.json: ${(failure as Error).message}`
   } finally {
@@ -154,7 +162,8 @@ async function rename(event: Event) {
       </div>
     </div>
     <footer>
-      <small>{{ t('{count} líneas', { count: shown.split('\n').length }) }}</small>
+      <small v-if="!isDocument && uses > 1" :title="t('{count} líneas', { count: shown.split('\n').length })">{{ t('Vue · {count} capas', { count: uses }) }}</small>
+      <small v-else>{{ t('{count} líneas', { count: shown.split('\n').length }) }}</small>
       <small v-if="draft" class="draft">
         • {{ t(conflict ? 'El archivo cambió' : 'Sin aplicar') }}
         <button v-if="conflict" class="icon" :disabled="!!pending" :aria-label="t('Descartar borrador')" :title="t('Descartar borrador')" @click="discardDraft"><Undo2 /></button>
