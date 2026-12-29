@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { mergeDraft } from '../../playground/src/drafts.ts'
+import { mergeComponentDraft, mergeDraft } from '../../playground/src/drafts.ts'
 
 test('independent fields on the same layer merge even when both edits create props', () => {
   const scene = (changes = {}) => ({ scenes: [{ id: 'one', layers: [{ id: 'left', ...changes }, { id: 'right' }] }] })
@@ -19,4 +19,19 @@ test('a conflicting choice affects only its field; structural edits require a de
   expect(mergeDraft({ rows: [1, 2] }, { rows: [2, 1] }, { rows: [1, 3] }).conflicts).toEqual(['rows'])
   const initial = [{ id: 'a' }, { id: 'b' }]
   expect(mergeDraft(initial, initial.toReversed(), [{ id: 'a', name: 'New' }, { id: 'b' }]).conflicts).toEqual(['document.json'])
+})
+
+test('SFC conflict decisions are scoped to the edited blocks and preserve formatting', () => {
+  const base = '<script setup lang="ts">original</script>\r\n<template>A</template><style scoped>red</style>\n'
+  const text = base.replace('A', 'B')
+  const current = base.replace('red', 'blue')
+  const source = text.replace('red', 'blue')
+  expect(mergeComponentDraft({ base, text }, current)).toEqual({ source, conflicts: [] })
+  expect(mergeComponentDraft({ base, text }, source)).toEqual({ source, conflicts: [] })
+  expect(mergeComponentDraft({ base, text }, current.replace('A', 'C'))).toEqual({ source, conflicts: ['template'] })
+  expect(mergeComponentDraft({ base, text }, base.replace('scoped', ''))).toBeUndefined()
+  for (const file of ['<template><template v-if="ok">A</template></template>', '<style>A</style><style>B</style>',
+    '<custom>A</custom>', '<!-- comment --><template>A</template>', '<template>A']) {
+    expect(mergeComponentDraft({ base: file, text: file }, file)).toBeUndefined()
+  }
 })
