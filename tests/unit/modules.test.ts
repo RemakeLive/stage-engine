@@ -95,6 +95,7 @@ test('module bindings stay live through aliases, namespaces, defaults and re-exp
   const bridge = evaluate(`
     export * from 'counter'
     export * as ns from 'counter'
+    export * as 'my-key' from 'counter'
     export { count as direct } from 'counter'
     import { count as local } from 'counter'
     export { local as indirect }
@@ -103,16 +104,16 @@ test('module bindings stay live through aliases, namespaces, defaults and re-exp
   const consumer = evaluate(`
     import current, { count, count as alias, read } from 'counter'
     import * as ns from 'counter'
-    import snapshot, { inc, direct, indirect, ns as relayed, count as star } from 'bridge'
+    import snapshot, { inc, direct, indirect, ns as relayed, 'my-key' as quoted, count as star } from 'bridge'
     export const before = count
     inc()
-    export const values = () => [current, count, alias, ns.count, direct, indirect, relayed.count, star, read()]
+    export const values = () => [current, count, alias, ns.count, direct, indirect, relayed.count, quoted.count, star, read()]
     export { snapshot }
   `, { counter, bridge })
   expect(consumer.before).toBe(0)
-  expect(consumer.values()).toEqual(Array(9).fill(1))
+  expect(consumer.values()).toEqual(Array(10).fill(1))
   counter.inc()
-  expect(consumer.values()).toEqual(Array(9).fill(2))
+  expect(consumer.values()).toEqual(Array(10).fill(2))
   expect(consumer.snapshot).toBe(0)
 })
 

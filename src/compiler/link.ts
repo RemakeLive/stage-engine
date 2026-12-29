@@ -67,7 +67,7 @@ export function linkModule(source: string): LinkedModule {
           if (item.type === 'ExportSpecifier') {
             const local = nameOf(item.local)
             publish(nameOf(item.exported), module ? `${module}[${JSON.stringify(local)}]` : bindings.get(local) ?? local)
-          } else if (item.type === 'ExportNamespaceSpecifier') publish(item.exported.name, module!)
+          } else if (item.type === 'ExportNamespaceSpecifier') publish(nameOf(item.exported), module!)
         }
         edits.push({ start, end, text: ';' })
       }
