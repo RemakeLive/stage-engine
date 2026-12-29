@@ -78,6 +78,8 @@ export interface StagePlayer {
 }
 
 export interface PlacementPlayer extends StagePlayer {
+  /** Update the live Vue instances. A temporary preview leaves future instances untouched. */
+  setProps(scene: string, layer: string, props: NonNullable<Layer['props']>, preview?: boolean): Promise<void>
   /** Replaces the geometry for current and future instances until the next `load()`. Omitted fields use their defaults. */
   setPlacement(scene: string, layer: string, placement: Placement): Promise<void>
   /** Repeat a half-open part of a finite sequence for this preview. A load clears it. */

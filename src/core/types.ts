@@ -100,8 +100,22 @@ export interface Scene {
   layers: Layer[]
 }
 
+interface ControlLabel {
+  label?: string
+  group?: string
+}
+
+export type PropertyControl = ControlLabel & (
+  | { type: 'number'; default: number; min?: number; max?: number; step?: number; unit?: string }
+  | { type: 'color'; default: string }
+  | { type: 'option'; default: string; options: string[] }
+  | { type: 'boolean'; default: boolean }
+)
+
 export interface ComponentSource {
   source: string
+  /** Keys are Vue prop names. Only instance overrides are saved on a layer. */
+  controls?: Record<string, PropertyControl>
 }
 
 export interface SignalSample {
@@ -133,6 +147,7 @@ export interface Artifact {
   code: string
   css: string
   scopeId?: string
+  controls?: ComponentSource['controls']
 }
 
 /** Compiled document. It is plain JSON and does not contain the sources. */

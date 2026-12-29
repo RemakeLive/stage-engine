@@ -3,7 +3,7 @@ import { layerKey, stageKey, type LayerContext, type StageActions } from '../com
 import { resolveProps } from '../core/data.ts'
 import { sceneEnd, type Run } from '../core/director.ts'
 import { createTracks, sampleTracks, type LayerClock, type TrackMap } from '../core/motion.ts'
-import type { Layer, StageBundle } from '../core/types.ts'
+import type { ComponentSource, Layer, StageBundle } from '../core/types.ts'
 import { applyPose, type Pose } from './apply.ts'
 import type { Placement } from './types.ts'
 
@@ -18,6 +18,7 @@ export interface Playback {
 export interface LayerHost {
   document: StageBundle['document']
   component: Component
+  controls?: ComponentSource['controls']
   styles: CSSStyleSheet[]
   actions: StageActions
   fail(error: unknown): void
@@ -48,6 +49,7 @@ export class LayerView {
   private run: Run
   private layer: Layer
   private props: Record<string, unknown>
+  private controls: ComponentSource['controls']
   private targets: Map<string, Array<HTMLElement | SVGElement>> | undefined
   private observer: MutationObserver | undefined
 
@@ -69,7 +71,8 @@ export class LayerView {
     this.root.style.justifyItems = layer.justify ?? 'stretch'
     this.root.style.alignItems = layer.align ?? 'stretch'
     shadow.append(this.root)
-    this.props = shallowReactive(resolveProps(layer.props, run.data)) as Record<string, unknown>
+    this.controls = host.controls
+    this.props = shallowReactive(resolveProps(layer.props, run.data, host.controls)) as Record<string, unknown>
     this.app = createApp({ render: () => h(host.component, this.props) })
     this.app.config.errorHandler = error => host.fail(error)
     this.app.provide(layerKey, this.context)
@@ -82,6 +85,13 @@ export class LayerView {
         try { this.move() } catch (error) { host.fail(error) }
       })
     }
+  }
+
+  setProps(props: NonNullable<Layer['props']>) {
+    this.layer = { ...this.layer, props }
+    const next = resolveProps(props, this.run.data, this.controls)
+    for (const name of Object.keys(this.props)) if (!Object.hasOwn(next, name)) delete this.props[name]
+    Object.assign(this.props, next)
   }
 
   place(layer: Placement) {
@@ -110,7 +120,7 @@ export class LayerView {
       time: clock.time, duration: this.duration(), data: this.run.data, step: this.run.steps.length,
       playing: playback.playing, reducedMotion: playback.reduced,
     })
-    Object.assign(this.props, resolveProps(this.layer.props, this.run.data))
+    Object.assign(this.props, resolveProps(this.layer.props, this.run.data, this.controls))
     this.move()
     this.syncAnimations(clock.time, playback)
   }

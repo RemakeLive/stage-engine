@@ -114,6 +114,25 @@ A motion animates any property of the layer (`target: 'root'`, the default) or o
 
 Components can use `useLayer()` (time, duration, data, step), `onFrame()` and `useStage()` from `@remakelive/stage-engine/component`. CSS animations follow pause, seek and rate. Timers and other animation libraries keep their own clock unless you drive them from `onFrame()`.
 
+### Typed layer controls
+
+Declare optional `controls` next to a component's `source`. Keys match its Vue props. The editor reads the JSON declarations without running the SFC. Each layer inherits the defaults and saves its own overrides in `props`.
+
+```ts
+import type { PropertyControl } from '@remakelive/stage-engine'
+
+const controls: Record<string, PropertyControl> = {
+  camera: { type: 'number', label: 'Camera', group: 'View', default: 0, min: -180, max: 180, step: 1, unit: '°' },
+  shellTint: { type: 'color', default: '#ffffff' },
+  finish: { type: 'option', options: ['matte', 'gloss'], default: 'matte' },
+  lit: { type: 'boolean', default: true },
+}
+```
+
+Labels and groups are optional. Numbers accept optional limits and a positive step measured from `min` (or zero). Two limits enable the slider. Colors use `#RRGGBB` and options are distinct nonempty strings. Invalid declarations or overrides reject the edit. A signal value outside the declared type, range or options uses the linked fallback, then the component default.
+
+In **Engine build**, select **Motor** and adjust the camera, part spacing and shell tint while paused. `get_controls {"scene":"engine","layer":"motor"}` returns the declarations, effective values and saved overrides. `set_control {"scene":"engine","layer":"motor","name":"camera","value":30}` edits one instance. On a linked prop it edits the fallback. Pass `null` to reset it while keeping `$from`. Use `update_layer` to explicitly replace a link. `set_component` accepts `controls` and preserves an existing declaration on source-only edits.
+
 ### Native APIs
 
 A component is ordinary browser code: it can use WebGL2, Canvas 2D, Web Workers from a `blob:` URL, WebAssembly, `OfflineAudioContext`, `FontFace` or DOM events. `examples/webgl` uses most of them in a 3D scene. Three rules keep such a component exact:

@@ -2,6 +2,7 @@
 import { onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { onFrame, useLayer } from '@remakelive/stage-engine/component'
 
+const settings = defineProps({ camera: Number, spacing: Number, shellTint: String })
 const layer = useLayer()
 const surface = useTemplateRef('motor')
 const problem = ref('')
@@ -41,7 +42,7 @@ function view(ms, basis, center) {
   const pan = bezierTime(0.45, 0.55, fraction)
   const spin = (-83 + 180 * pan * pan * (3 - 2 * pan)) * degrees
   const pitch = 31.395519 * degrees,
-    yaw = -41.230592 * degrees
+    yaw = (-41.230592 + (settings.camera ?? 0)) * degrees
   const cx = Math.cos(pitch),
     sx = Math.sin(pitch),
     cy = Math.cos(yaw),
@@ -74,7 +75,7 @@ function assembly(shapes) {
       const i = 8 * id
       poses[i] = x
       poses[i + 1] = y
-      poses[i + 2] = z
+      poses[i + 2] = z * (settings.spacing ?? 1)
       poses[i + 3] = radius
       poses[i + 4] = Math.cos(angle)
       poses[i + 5] = Math.sin(angle)
@@ -182,6 +183,7 @@ function assembly(shapes) {
   cartridge(2.6, 0.8)('lens')
   cartridge(2.7, 0.98)('bezel', () => [0, 0, 0.025, 0])
 
+  const shellStart = pieces.length
   // The three shell sections close from back to front. The middle section leaves last.
   for (let band = 0; band < 3; band++) {
     const inner = band === 1
@@ -222,6 +224,7 @@ function assembly(shapes) {
   const poses = new Float32Array(pieces.length * 8)
   return {
     pieces,
+    shellStart,
     poses,
     update(ms) {
       for (const sample of tracks) sample(ms)
@@ -828,8 +831,10 @@ function renderer(canvas, gl) {
     uniform vec2 lens;
     uniform vec3 lobes;
     out vec3 id, direction, toEye;
+    flat out float shell;
 
     void main() {
+      shell = step(${machine.shellStart}., part);
       int index = 2 * int(part);
       vec4 base = pose[index];
       vec4 axis = pose[index+1];
@@ -860,13 +865,15 @@ function renderer(canvas, gl) {
   const paint = `#version 300 es
     precision highp float;
     in vec3 id, direction, toEye;
+    flat in float shell;
     out vec4 result;
     void main(){
       vec3 n = normalize(direction);
       float sun = dot(n, normalize(vec3(0., 4., 5.)));
       float rim = sun * (1. - dot(n, toEye));
       float band = sun < .4 + .362 * fwidth(sun) ? 0. : (rim > .701 ? 1. : .5);
-      result = vec4(id, band);
+      // Keep the surface ID for the outline. Pack the shell flag with the three shading bands.
+      result = vec4(id, .4 * band + .6 * shell);
     }`
   const screen = `#version 300 es
     void main(){
@@ -878,6 +885,7 @@ function renderer(canvas, gl) {
   const ink = `#version 300 es
     precision highp float;
     uniform highp sampler2D faces;
+    uniform vec3 shellTint;
     uniform vec2 pixel;
     out vec4 result;
     vec4 sampleAt(vec2 pos){
@@ -889,8 +897,10 @@ function renderer(canvas, gl) {
       bool line = dot(a,a) + dot(b,b) > .000225;
       vec4 face = texture(faces, uv);
       if (all(greaterThan(face.rgb, vec3(.999)))) return vec4(0.,0.,0.,line ? 1. : 0.);
-      vec3 shade = face.a < .25 ? vec3(.591, .584, .429) :
-        (face.a > .75 ? vec3(.533, .456, .301) : vec3(1., .992, .831));
+      float band = face.a > .5 ? face.a - .6 : face.a;
+      vec3 shade = band < .1 ? vec3(.591, .584, .429) :
+        (band > .3 ? vec3(.533, .456, .301) : vec3(1., .992, .831));
+      if (face.a > .5) shade *= shellTint;
       return vec4(line ? .2 * shade : shade, 1.);
     }
     void main(){
@@ -994,6 +1004,7 @@ function renderer(canvas, gl) {
   if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
     throw new Error('WebGL framebuffer unavailable')
 
+  const tint = gl.getUniformLocation(outline, 'shellTint')
   const pose = gl.getUniformLocation(solid, 'pose')
   const center = gl.getUniformLocation(solid, 'center')
   const basis = gl.getUniformLocation(solid, 'basis')
@@ -1033,6 +1044,8 @@ function renderer(canvas, gl) {
       gl.viewport(0, 0, w, h)
       gl.disable(gl.DEPTH_TEST)
       gl.useProgram(outline)
+      const rgb = parseInt((settings.shellTint ?? '#ffffff').slice(1), 16)
+      gl.uniform3f(tint, (rgb >> 16) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     },
     dispose() {
@@ -1080,6 +1093,7 @@ function draw(ms) {
   else if (!contextLost && !problem.value) redraw()
 }
 onFrame(draw)
+watch(() => [settings.camera, settings.spacing, settings.shellTint], () => motor?.draw(latest))
 // A preference change can occur while the playhead is paused.
 watch(
   () => layer.reducedMotion,

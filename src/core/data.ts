@@ -1,4 +1,4 @@
-import type { Binding, Json, PropValue, SignalStart } from './types.ts'
+import type { Binding, ComponentSource, Json, PropertyControl, PropValue, SignalStart } from './types.ts'
 
 export function isBinding(value: unknown): value is Binding {
   return typeof value === 'object' && value !== null && !Array.isArray(value) && typeof (value as Binding).$from === 'string'
@@ -14,11 +14,41 @@ export function readPath(data: Json | undefined, path: string): Json | undefined
   return value
 }
 
-export function resolveProps(props: Record<string, PropValue> = {}, data: Json) {
-  return Object.fromEntries(Object.entries(props).map(([name, value]) => [
+export function acceptsControl(control: PropertyControl, value: unknown) {
+  switch (control.type) {
+    case 'boolean': return typeof value === 'boolean'
+    case 'color': return typeof value === 'string' && /^#[a-f0-9]{6}$/i.test(value)
+    case 'option': return typeof value === 'string' && control.options.includes(value)
+    case 'number': {
+      if (typeof value !== 'number' || !Number.isFinite(value) ||
+        value < (control.min ?? -Infinity) || value > (control.max ?? Infinity)) return false
+      if (!control.step) return true
+      const ticks = (value - (control.min ?? 0)) / control.step
+      return Math.abs(ticks - Math.round(ticks)) < 1e-7
+    }
+  }
+}
+
+/** Editing a linked control changes only its fallback. A reset must keep the signal path. */
+export function controlOverride(previous: PropValue | undefined, value: Json) {
+  if (!isBinding(previous)) return value
+  return value === null ? { $from: previous.$from } : { ...previous, default: value }
+}
+
+export function resolveProps(props: Record<string, PropValue> = {}, data: Json, controls?: ComponentSource['controls']) {
+  const result = Object.fromEntries(Object.entries(props).map(([name, value]) => [
     name,
     isBinding(value) ? (readPath(data, value.$from) ?? value.default) : value,
   ]))
+  if (!controls) return result
+  for (const [name, control] of Object.entries(controls)) {
+    const override = Object.hasOwn(props, name) ? props[name] : undefined
+    const resolved = result[name]
+    if (!acceptsControl(control, resolved)) {
+      result[name] = isBinding(override) && acceptsControl(control, override.default) ? override.default : control.default
+    }
+  }
+  return result
 }
 
 /** Structural equality that ignores object key order. */
