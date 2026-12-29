@@ -1,14 +1,33 @@
 import type { MotionValue } from './types.ts'
 
-const numberPattern = /[-+]?(?:\d*\.)?\d+(?:e[-+]?\d+)?/gi
+// URLs and custom property names can contain digits, but they are not values.
+const namePattern = /url\([^)]*\)|--[\w-]+/
+const colorPattern = new RegExp(`${namePattern.source}|#([\\da-f]{8}|[\\da-f]{6}|[\\da-f]{3,4})\\b`, 'gi')
+const numberPattern = new RegExp(`${namePattern.source}|([-+]?(?:\\d*\\.)?\\d+(?:e[-+]?\\d+)?)`, 'gi')
 
 function expandColors(value: string) {
-  return value.replace(/#([\da-f]{8}|[\da-f]{6}|[\da-f]{3,4})\b/gi, (_, hex: string) => {
+  return value.replace(colorPattern, (match, hex?: string) => {
+    if (!hex) return match
     const full = hex.length < 5 ? [...hex].map(digit => digit + digit).join('') : hex
     const channel = (index: number) => parseInt(full.slice(index, index + 2), 16)
     const alpha = full.length === 8 ? +(channel(6) / 255).toFixed(4) : 1
     return `rgba(${channel(0)}, ${channel(2)}, ${channel(4)}, ${alpha})`
   })
+}
+
+/** Splits a value into its numbers and the text around them. */
+function parse(value: string) {
+  const numbers: number[] = []
+  const shape: string[] = []
+  let last = 0
+  for (const { 0: match, 1: number, index } of value.matchAll(numberPattern)) {
+    if (number === undefined) continue
+    shape.push(value.slice(last, index))
+    numbers.push(Number(number))
+    last = index + match.length
+  }
+  shape.push(value.slice(last))
+  return { numbers, shape }
 }
 
 /**
@@ -17,12 +36,8 @@ function expandColors(value: string) {
  */
 export function interpolator(from: MotionValue, to: MotionValue): (progress: number) => MotionValue {
   if (typeof from === 'number' && typeof to === 'number') return t => from + (to - from) * t
-  const start = expandColors(String(from))
-  const end = expandColors(String(to))
-  const shape = end.split(numberPattern)
-  const a = start.match(numberPattern)?.map(Number) ?? []
-  const b = end.match(numberPattern)?.map(Number) ?? []
-  const startShape = start.split(numberPattern)
+  const { numbers: a, shape: startShape } = parse(expandColors(String(from)))
+  const { numbers: b, shape } = parse(expandColors(String(to)))
   if (!b.length || startShape.length !== shape.length || startShape.some((part, i) => part.trim() !== shape[i]!.trim())) {
     return t => (t < 1 ? from : to)
   }
