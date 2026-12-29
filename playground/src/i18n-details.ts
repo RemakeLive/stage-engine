@@ -15,6 +15,7 @@ export const details = {
   "Zona segura": "Safe area",
   "Ajustar a las guías": "Snap to guides",
   "Ajustar a las guías (Alt para omitir)": "Snap to guides (hold Alt to bypass)",
+  "Desplazar el lienzo": "Pan canvas",
   "Alejar": "Zoom out",
   "Ajustar al espacio": "Fit to view",
   "Acercar": "Zoom in",
