@@ -14,3 +14,9 @@ In Motion, expand Markers to create one at the playhead, link its time to anothe
 ## Object rows
 
 Targeted channels appear under collapsible object rows in the timeline. Opening a motion reveals its property lanes. The visual order does not change the motion indices used by commands. For a channel shared by several pickable objects, supply `members` with one picker ID per element in sampling order. IDs can repeat. For example, `target: 'core', elements: 3, members: ['core', 'lens', 'rim']` keeps the lens selected when you open the shared motion. The target is the fallback when there is no matching selection. These labels do not change how the player samples a channel.
+
+For staggered channels, **Stagger element** chooses a one-based member in the
+motion inspector. The highlighted tick, diamonds, time field and curve sample
+all use that member’s actual start, including markers, delay and stagger order.
+This cursor is local to the editor. Editing a keyframe still changes the shared
+channel for every member. A step-triggered motion has no fixed scene time.

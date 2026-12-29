@@ -67,3 +67,17 @@ test('group membership, invertibility and inactive formats are validated', () =>
     expect(() => edit(grouped, 'update_group', { scene, group, changes, local: true })).toThrow()
   }
 })
+
+test('intrinsic boxes affect local placement, ungroup and inverse edits without writing measured sizes', () => {
+  const row = edit(grouped, 'update_group', { scene, group, changes: { flow: 'row', gap: 10, rotate: 90 } })
+  const fitted = edit(row, 'set_layer_layout', { scene, layer, changes: { fitContent: true } })
+  const sizes = new Map([[layer, { width: 92.5, height: 21.75 }]])
+  const pose = (document: StageDocument) => layoutScene(document.scenes[0]!, document, sizes).layers[1]!
+  expect(pose(row).y).toBeCloseTo(430)
+  expect(pose(fitted).y).toBeCloseTo(122.5)
+  const moved = edit(fitted, 'nudge_layer', { scene, layer: 'cta', axis: 'y', delta: 10 }, sizes)
+  expect(pose(moved).y).toBeCloseTo(132.5)
+  expect(moved.scenes[0]!.layers[0]!.width).toBe(400)
+  expect(pose(edit(moved, 'ungroup_layers', { scene, group }, sizes)).y).toBeCloseTo(132.5)
+  expect(() => edit(grouped, 'set_layer_layout', { scene, layer, changes: { fitContent: 'yes' } })).toThrow(/fitContent/)
+})

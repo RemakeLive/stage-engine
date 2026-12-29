@@ -20,7 +20,7 @@ function cancel() {
   drag.value = undefined
   if (active?.id.hasPointerCapture(active.pointer)) active.id.releasePointerCapture(active.pointer)
 }
-watch([motion, fixed], cancel, { flush: 'sync' })
+watch([motion, fixed, studio.memberIndex], cancel, { flush: 'sync' })
 onBeforeUnmount(cancel)
 
 function begin(event: PointerEvent, lane: Lane, index: number) {

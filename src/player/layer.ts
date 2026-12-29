@@ -56,6 +56,7 @@ export class LayerView {
   private controls: ComponentSource['controls']
   private targets: Map<string, Array<HTMLElement | SVGElement>> | undefined
   private observer: MutationObserver | undefined
+  private resize?: ResizeObserver
 
   constructor(run: Run, layer: Layer, host: LayerHost, clock: LayerClock, playback: Playback) {
     this.run = run
@@ -124,7 +125,19 @@ export class LayerView {
     this.syncAnimations(this.clock.time, { ...this.playback, jumped: true })
   }
 
+  /** Observe the untransformed grid. Its wrap limit is authored, never the last measured width. */
+  fitContent(width: number, observer: ResizeObserver) {
+    this.root.style.width = 'max-content'
+    this.root.style.maxWidth = width + 'px'
+    this.root.style.height = 'max-content'
+    this.root.style.overflowWrap = 'anywhere'
+    this.resize = observer
+    observer.observe(this.root, { box: 'border-box' })
+    return this.root
+  }
+
   place(layer: Placement) {
+    if (this.resize && layer.basis) this.root.style.maxWidth = (layer.basis.width ?? this.context.width) + 'px'
     Object.assign(this.element.style, {
       left: `${layer.x ?? 0}px`, top: `${layer.y ?? 0}px`,
       width: `${layer.width ?? this.context.width}px`, height: `${layer.height ?? this.context.height}px`,
@@ -206,6 +219,7 @@ export class LayerView {
   }
 
   dispose() {
+    this.resize?.unobserve(this.root)
     this.observer?.disconnect()
     this.app.unmount()
     this.element.remove()

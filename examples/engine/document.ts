@@ -27,6 +27,12 @@ export default {
     id: 'engine', name: 'Engine build', duration: 5400, loop: true,
     layers: [{
       id: 'motor', name: 'Motor', component: 'Motor',
+      // Keep the 978 × 556 canvas centred and its original proportions in tall formats.
+      layouts: {
+        '1080x1920': { y: 653, height: 614 },
+        '1080x1350': { y: 368, height: 614 },
+        '1080x1080': { y: 233, height: 614 },
+      },
       markers: { assembly: 1000, teardown: { after: 'assembly', offset: 1700 } },
       motions: [
         { channel: 'cameraPan', name: 'Camera pan', duration: 5400, ease: 'linear', properties: { progress: [0, 1] } },

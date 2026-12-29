@@ -38,7 +38,7 @@ watch(canPan, canScroll => { if (!canScroll) panMode.value = false })
 watch(projectRevision, () => { panMode.value = false })
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
 // A stack can expose both a new instance and part of an older one at once.
-const pickedRun = ref<number>()
+const pickedRun = studio.pickedRun
 watch([() => selection.scene, () => selection.layer, projectRevision], () => { pickedRun.value = undefined }, { flush: 'sync' })
 const active = computed(() => {
   const runs = state.value?.active
@@ -115,7 +115,7 @@ onMounted(() => {
   studio.mount(stage.value!)
 })
 onBeforeUnmount(() => { cancelGesture?.(); clearHover(); observer.disconnect() })
-watch([document, loading, projectRevision], () => { cancelGesture?.(); clearHover() }, { flush: 'sync' })
+watch([studio.document, loading, projectRevision], () => { cancelGesture?.(); clearHover() }, { flush: 'sync' })
 
 /** One pass for both axes, including the visual edges of rotated or scaled layers. */
 function edgesOf(box: Box, scale: number) {
@@ -349,7 +349,8 @@ function drag(event: PointerEvent, direct?: Layer, edges?: [x: number, y: number
       }
     }
     if (locked.has(`${at.scene}/${at.layer}`)) return
-    return layerDrag(event, layer, address, project, edges)
+    const resolved = scene.value?.layers.find(item => item.id === layer.id)
+    return layerDrag(event, resolved ?? layer, address, project, edges)
   })
 }
 
@@ -486,7 +487,7 @@ const handles: Array<[string, number, number]> = [['nw', -1, -1], ['n', 0, -1], 
           <div v-for="item in boxes" :key="item.layer.id" class="box" :class="{ chosen: item.chosen, locked: item.locked }" :aria-label="item.chosen ? t('Mover la capa') : undefined" :style="styleOf(item)">
             <span @pointerdown="drag($event, item.layer)">{{ item.layer.name ?? item.layer.id }}</span>
             <template v-if="item.chosen && !item.locked && !panMode">
-              <i v-for="[name, x, y] in handles" :key="name" :class="name" :aria-label="t('Cambiar el tamaño {name}', { name })" @pointerdown.stop="drag($event, item.layer, [x, y])" />
+              <i v-for="[name, x, y] in item.layer.fitContent ? [] : handles" :key="name" :class="name" :aria-label="t('Cambiar el tamaño {name}', { name })" @pointerdown.stop="drag($event, item.layer, [x, y])" />
               <b :aria-label="t('Girar la capa')" :title="t('Girar (Mayús: de 15 en 15)')" @pointerdown.stop="turn($event, item.layer)" />
             </template>
           </div>
