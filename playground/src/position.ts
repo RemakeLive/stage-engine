@@ -15,6 +15,7 @@ interface ChapterPosition {
   index?: number
   time: number
   step: number
+  stepTimes?: readonly number[]
 }
 
 /** What is on the canvas, so that it can be reproduced in another player or after an edit. */
@@ -24,17 +25,19 @@ export interface Position {
 }
 
 const durations = (document: Outline) => (document.sequence?.scenes ?? []).map(id => document.scenes.find(scene => scene.id === id)!)
-export const isTimeline = (document: Outline) => {
+export function timelineDuration(document: Outline) {
   const scenes = durations(document)
-  return scenes.length > 0 && scenes.every(scene => scene.duration != null && !scene.loop)
+  return scenes.length && scenes.every(scene => scene.duration != null && !scene.loop)
+    ? scenes.reduce((time, scene) => time + scene.duration!, 0) : null
 }
+export const isTimeline = (document: Outline) => timelineDuration(document) !== null
 const offset = (document: Outline, index: number) => durations(document).slice(0, index).reduce((total, scene) => total + scene.duration!, 0)
 
 export function readPosition(document: Outline, state: StageState, inputs: SceneInput[]): Position {
   const current = document.sequence?.scenes[state.index]
   const time = current && isTimeline(document) ? state.time - offset(document, state.index) : state.time
   return {
-    current: current ? { scene: current, index: state.index, time, step: state.step } : null,
+    current: current ? { scene: current, index: state.index, time, step: state.step, stepTimes: state.stepTimes } : null,
     // Only independent runs have inputs. A sequence's outgoing chapter can still be visible.
     open: state.active.flatMap(({ key, scene, time }) => {
       const input = inputs.find(item => item.key === key && item.scene === scene)
@@ -43,12 +46,12 @@ export function readPosition(document: Outline, state: StageState, inputs: Scene
   }
 }
 
-function seekSequence(player: StagePlayer, document: Outline, currentIndex: number, { scene, time, step, index: preferred = -1 }: ChapterPosition) {
+function seekSequence(player: StagePlayer, document: Outline, currentIndex: number, { scene, time, step, stepTimes, index: preferred = -1 }: ChapterPosition) {
   const order = document.sequence?.scenes
   if (!order) return false
   const index = order[preferred] === scene ? preferred : order.indexOf(scene)
   if (index < 0) return false
-  if (step) player.goTo(index, step)
+  if (step) player.goTo(index, stepTimes ?? step)
   if (isTimeline(document)) {
     // The end of a chapter belongs to the next one.
     const last = index === order.length - 1

@@ -1,14 +1,61 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { t } from './i18n.ts'
-import { Pause, Play, SkipBack, SkipForward, StepBack, Zap } from '@lucide/vue'
+import { Brackets, Pause, Play, SkipBack, SkipForward, StepBack, Zap } from '@lucide/vue'
 import type { Studio } from './studio.ts'
+import { timelineDuration } from './position.ts'
 const { studio, playing } = defineProps<{ studio: Studio; playing: boolean }>()
 const emit = defineEmits<{ restart: []; toggle: [] }>()
-const { state, samples, run } = studio
+const { state, samples, run, playbackRange, projectRevision } = studio
 const pendingTime = ref<number>()
 const displayedTime = computed(() => pendingTime.value ?? state.value?.time ?? 0)
 let activeSeek: { time: number } | undefined
+const duration = computed(() => timelineDuration(studio.document.value))
+const start = ref(0)
+const end = ref<number>()
+const rangeMenu = ref<HTMLDetailsElement>()
+const endTime = computed(() => Math.min(end.value ?? Infinity, duration.value ?? 0))
+watch(projectRevision, () => {
+  start.value = 0
+  end.value = undefined
+  if (rangeMenu.value) rangeMenu.value.open = false
+})
+watch(endTime, limit => {
+  if (start.value >= limit) start.value = 0
+})
+watch(playbackRange, value => {
+  if (!value) return
+  start.value = value.start
+  end.value = value.end
+})
+
+function setPoint(point: 'start' | 'end', value: number, input?: HTMLInputElement) {
+  if (Number.isFinite(value) && duration.value) {
+    if (point === 'start') start.value = Math.max(0, Math.min(value, endTime.value - 1))
+    else end.value = Math.min(duration.value, Math.max(value, start.value + 1))
+    if (playbackRange.value) void run('set_playback_range', { start: start.value, end: endTime.value }, projectRevision.value)
+  }
+  if (input) input.value = String(point === 'start' ? start.value : endTime.value)
+}
+
+function toggleRange() {
+  void run('set_playback_range', playbackRange.value ? {} : { start: start.value, end: endTime.value }, projectRevision.value)
+}
+
+function stepFrame(direction: -1 | 1) {
+  const frame = displayedTime.value * 60 / 1000
+  const next = direction === 1 ? Math.floor(frame + 1e-6) + 1 : Math.ceil(frame - 1e-6) - 1
+  const time = Math.min(duration.value ?? 0, Math.max(0, next * 1000 / 60))
+  const project = projectRevision.value
+  void run('pause', {}, project)
+  void run('seek', { time }, project)
+}
+
+function closeRange() {
+  if (!rangeMenu.value?.open) return
+  rangeMenu.value.open = false
+  rangeMenu.value.querySelector('summary')?.focus()
+}
 
 // Keep only the latest position while the previous seek settles.
 function scrub(event: Event) {
@@ -52,6 +99,46 @@ const seconds = (time: number) => `${(time / 1000).toFixed(1)} s`
       <output v-if="state.queued">{{ t('{count} en cola', { count: state.queued }) }}</output>
     </div>
     <span v-if="!state.duration" class="grow" />
+    <details v-if="duration && duration >= 1" ref="rangeMenu" class="preview-range" @keydown.esc.stop="closeRange">
+      <summary :aria-label="t('Tramo de reproducción')" :title="t('Tramo de reproducción')" :class="{ enabled: playbackRange }"><Brackets /></summary>
+      <div class="range-fields">
+        <label>{{ t('Inicio (ms)') }} <input type="number" min="0" :max="endTime - 1" :value="start" @change="setPoint('start', ($event.target as HTMLInputElement).valueAsNumber, $event.target as HTMLInputElement)"></label>
+        <button type="button" @click="setPoint('start', Math.floor(displayedTime))">{{ t('Inicio en el cabezal') }}</button>
+        <label>{{ t('Fin (ms)') }} <input type="number" :min="start + 1" :max="duration" :value="endTime" @change="setPoint('end', ($event.target as HTMLInputElement).valueAsNumber, $event.target as HTMLInputElement)"></label>
+        <button type="button" @click="setPoint('end', Math.ceil(displayedTime))">{{ t('Fin en el cabezal') }}</button>
+        <button type="button" class="range-toggle" :aria-pressed="Boolean(playbackRange)" @click="toggleRange">{{ t('Repetir tramo') }}</button>
+        <button type="button" @click="stepFrame(-1)">{{ t('Fotograma anterior') }}</button>
+        <button type="button" @click="stepFrame(1)">{{ t('Fotograma siguiente') }}</button>
+      </div>
+    </details>
     <select :aria-label="t('Velocidad')" :title="t('Velocidad')" :value="state.rate" @change="run('set_rate', { rate: Number(($event.target as HTMLSelectElement).value) })"><option v-for="rate in [...new Set([0.25, 0.5, 1, 1.5, 2, state.rate])].sort((a, b) => a - b)" :key="rate" :value="rate">{{ rate }}×</option></select>
   </div>
 </template>
+
+<style scoped>
+.transport { position: relative }
+.preview-range { flex: none }
+.preview-range summary { justify-content: center; width: 30px; border-radius: 5px; color: var(--muted) }
+.preview-range summary svg { width: 16px; height: 16px }
+.preview-range summary:is(:hover, .enabled) { color: var(--accent-text); background: var(--raised) }
+.range-fields {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  right: 6px;
+  z-index: 10;
+  min-width: max-content;
+  display: grid;
+  grid-template-columns: max-content max-content;
+  align-items: end;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: 0 4px 14px #0005;
+}
+.range-fields label { display: grid; gap: 4px }
+.range-fields input { width: 8ch; margin: 0 }
+.range-toggle { grid-column: 1 / -1 }
+.range-toggle[aria-pressed=true] { color: var(--accent-text); background: var(--raised) }
+</style>

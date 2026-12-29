@@ -22,7 +22,7 @@ export type FrameReply =
   | { kind: 'event'; revision: number; type: string; detail: unknown }
   | { kind: 'key'; key: string }
 
-const types = ['enter', 'leave', 'loop', 'step', 'end', 'state', 'message', 'error', 'sceneInputs'] as const
+const types = ['enter', 'leave', 'loop', 'step', 'end', 'state', 'message', 'sceneInputs', 'previewLoop'] as const
 const post = (reply: FrameReply) => parent.postMessage(reply, '*')
 let player: PlacementPlayer | undefined
 let activeRevision = 0
@@ -34,7 +34,10 @@ addEventListener('message', async ({ source, data, ports }: MessageEvent<FrameRe
     let error: string | undefined
     try {
       player?.dispose()
-      player = mountStage(document.body, data.bundle, { ...data.options, fit: 'none' })
+      player = mountStage(document.body, data.bundle, {
+        ...data.options, fit: 'none',
+        onError: detail => post({ kind: 'event', revision, type: 'error', detail }),
+      })
       for (const type of types) player.on(type, detail => post({ kind: 'event', revision, type, detail }))
       for (const { method, args } of data.then ?? []) (player[method] as (...args: unknown[]) => void)(...args)
       activeRevision = revision

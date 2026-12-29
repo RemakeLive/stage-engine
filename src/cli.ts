@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs'
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { checkArgs, commands, editDocument, emptyDocument, layerControls } from './control/commands.ts'
 import { validateDocument, type StageDocument } from './index.ts'
@@ -11,6 +12,7 @@ const help = `stage-engine <orden>
   validate <archivo.json>                  Comprueba un documento
   edit <archivo.json> <comando> [json]     Aplica un comando al archivo
   build <archivo.json> <salida.html>       Compila un HTML que funciona sin conexión
+  frames <directorio> [json] [--url <url>] Captura PNGs de la secuencia abierta; opciones start, end, fps y width
   --version                                Muestra la versión instalada
   commands                                 Lista los comandos y sus argumentos en JSON
   call <comando> [json] [--url <url>]      Ejecuta un comando en el editor abierto
@@ -29,7 +31,7 @@ function parseArgs(argv: string[]) {
     argv.splice(option, 2)
   }
   const [order, ...rest] = argv
-  const limits = new Map([['new', 1], ['validate', 1], ['edit', 3], ['build', 2], ['commands', 0], ['call', 2], ['pipe', 1]])
+  const limits = new Map([['new', 1], ['validate', 1], ['edit', 3], ['build', 2], ['frames', 2], ['commands', 0], ['call', 2], ['pipe', 1]])
   if (order === '--version' || order === '-v') {
     if (option !== -1 || rest.length) throw new Error('Argumentos inesperados para --version')
     return { order: 'version', rest, url }
@@ -37,8 +39,8 @@ function parseArgs(argv: string[]) {
   if (!order || ['help', '-h', '--help'].includes(order)) return { order: 'help', rest, url }
   const limit = limits.get(order)
   if (limit === undefined) throw new Error(`Orden desconocida: ${order}\n\n${help}`)
-  if (option !== -1 && order !== 'call' && !(order === 'pipe' && !rest.length)) {
-    throw new Error('Usa --url solo con call o pipe sin archivo')
+  if (option !== -1 && order !== 'call' && order !== 'frames' && !(order === 'pipe' && !rest.length)) {
+    throw new Error('Usa --url con call, frames o pipe sin archivo')
   }
   if (rest.length > limit || rest.some(arg => arg.startsWith('--'))) throw new Error(`Argumentos inesperados para ${order}\n\n${help}`)
   return { order, rest, url }
@@ -78,6 +80,56 @@ async function call(url: string, name: string, args: unknown) {
   if (error !== undefined) throw new Error(error)
   if (!response.ok) throw new Error(`Error HTTP ${response.status}`)
   return result
+}
+
+async function frames(url: string, directory: string, options: unknown) {
+  const endpoint = new URL(url)
+  endpoint.pathname = endpoint.pathname.replace(/\/$/, '') + '/frames'
+  const response = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(options) })
+    .catch(() => { throw new Error(`No hay un editor en ${url}`) })
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({}))
+    throw new Error(result.error ?? `No se pudo abrir la captura (HTTP ${response.status})`)
+  }
+  if (!response.body || !response.headers.get('content-type')?.startsWith('application/x-ndjson')) {
+    throw new Error('Respuesta de captura inválida')
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let count = 0
+  let total = 0
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) throw new Error('El editor cerró la captura antes de terminar')
+      buffer += decoder.decode(value, { stream: true })
+      let newline: number
+      while ((newline = buffer.indexOf('\n')) !== -1) {
+        const row = JSON.parse(buffer.slice(0, newline))
+        buffer = buffer.slice(newline + 1)
+        if (row.type === 'error') throw new Error(`Fotograma ${row.index}: ${row.error}`)
+        if (row.type === 'sequence' && !total && Number.isInteger(row.count) && row.count > 0 && row.count <= 16_384) {
+          await mkdir(directory).catch(error => {
+            if (error.code === 'EEXIST') throw new Error(`Ya existe ${directory}. Elige un directorio nuevo para conservar su contenido`)
+            throw error
+          })
+          total = row.count
+        } else if (row.type === 'frame' && total > count && row.index === count && typeof row.image === 'string') {
+          const name = `frame-${String(count).padStart(6, '0')}.png`
+          await writeFile(join(directory, name), Buffer.from(row.image, 'base64'), { flag: 'wx' })
+          count++
+          if (process.stderr.isTTY) process.stderr.write(`\r${count}/${total} fotogramas`)
+        } else if (row.type === 'complete' && total > 0 && row.count === count && count === total) {
+          print({ directory, frames: count })
+          return
+        } else throw new Error('Secuencia de captura inválida')
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {})
+    if (process.stderr.isTTY && count) process.stderr.write('\n')
+  }
 }
 
 function edit(document: StageDocument, name: string, args: any = {}) {
@@ -157,7 +209,8 @@ try {
     const html = exportHtml(bundle, { keyboard: true })
     await writeFile(output, html)
     print({ ok: true, file: output, bytes: Buffer.byteLength(html) })
-  } else if (order === 'commands') print(Object.entries(commands).map(([name, { description, input, edit }]) => ({ name, description, input, file: !!edit })))
+  } else if (order === 'frames') await frames(url, required(rest[0], 'un directorio de salida'), await json(rest[1]))
+  else if (order === 'commands') print(Object.entries(commands).map(([name, { description, input, edit }]) => ({ name, description, input, file: !!edit })))
   else if (order === 'call') print((await call(url, required(rest[0], 'un comando'), await json(rest[1]))) ?? null)
   else if (order === 'pipe') await pipe(url, rest[0])
   else console.log(help)

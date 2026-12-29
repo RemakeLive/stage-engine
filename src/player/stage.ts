@@ -6,11 +6,13 @@ import { fitElement } from './fit.ts'
 import { LayerView, type Playback } from './layer.ts'
 import { createModules } from './modules.ts'
 import { createStyles } from './styles.ts'
-import type { Placement, PlacementPlayer, PlayerOptions } from './types.ts'
+import type { LayerFailure, Placement, PlacementPlayer, PlaybackRange, PlayerOptions } from './types.ts'
 
 export interface StageOptions extends PlayerOptions {
   /** CSP nonce for the compiled scripts and styles. */
   nonce?: string
+  /** Report errors even while the first set of layers is mounting. */
+  onError?: (failure: LayerFailure) => void
 }
 
 interface RunView {
@@ -25,6 +27,7 @@ interface RunView {
 export function mountStage(container: HTMLElement, bundle: StageBundle, options: StageOptions = {}): PlacementPlayer {
   const { autoplay = true, fit = 'contain', reducedMotion = 'auto', interactive = false, nonce } = options
   const events = new Events()
+  if (options.onError) events.on('error', options.onError)
   const mixer = audioMixer(events, options.audioOrigins)
   const media = matchMedia('(prefers-reduced-motion: reduce)')
   const element = document.createElement('div')
@@ -41,6 +44,7 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
   let styles: ReturnType<typeof createStyles> | undefined
   let playing = autoplay
   let rate = options.rate ?? 1
+  let previewRange: PlaybackRange | null = null
   let last: number | undefined
   let request = 0
   let state: StageState
@@ -54,7 +58,7 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
     views = new Map()
   }
 
-  function render(jumped = false, resetInputs = false) {
+  function render(jumped = false, resetInputs = false, previewInstance?: number) {
     const playback: Playback = {
       playing: playing && !director.idle, rate, jumped,
       reduced: reducedMotion === 'reduce' || (reducedMotion === 'auto' && media.matches),
@@ -124,7 +128,8 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
       state.active.some((run, i) => run.key !== previous.active[i]?.key))) {
       events.emit('sceneInputs', director.sceneInputs())
     }
-    if (jumped) mixer.reset()
+    if (jumped) mixer.reset(previewInstance)
+    if (previewInstance !== undefined) events.emit('previewLoop', previewInstance)
     mixer.sync(state)
     events.emit('state', state)
   }
@@ -132,9 +137,20 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
   function tick(now: number) {
     request = 0
     // A hidden page stops producing frames. The stage waits with it instead of catching up.
-    if (last !== undefined) director.advance(Math.min(now - last, 1000) * rate)
+    let jumped = false
+    let previewInstance: number | undefined
+    if (last !== undefined) {
+      const elapsed = Math.min(now - last, 1000) * rate
+      const time = state.time
+      const range = previewRange
+      if (range && (time < range.start || time + elapsed >= range.end)) {
+        const overshoot = time >= range.start && time < range.end ? time + elapsed - range.end : 0
+        previewInstance = director.wrapPreview(range.start + overshoot % (range.end - range.start), elapsed)
+        jumped = true
+      } else director.advance(elapsed)
+    }
     last = now
-    render()
+    render(jumped, false, previewInstance)
     schedule()
   }
 
@@ -179,6 +195,7 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
     }
     clear()
     placements.clear()
+    previewRange = null
     overrides.clear()
     mixer.load(next)
     if (!reuse) {
@@ -211,12 +228,24 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
       if (closed) throw new Error('The player was closed')
       mixer.setVolume(value)
     },
-    play: () => change(() => {
-      playing = true
-      if (director.ended) director.goTo(0)
-    }),
+    play() {
+      const start = previewRange && (state.time < previewRange.start || state.time >= previewRange.end) ? previewRange.start : undefined
+      change(() => {
+        playing = true
+        if (start !== undefined) director.seek(start)
+        else if (director.ended) director.goTo(0)
+      }, start !== undefined)
+    },
     pause: () => change(() => { playing = false }),
     seek: (time, scene) => change(() => director.seek(time, scene), true),
+    setPreviewRange(range) {
+      if (closed) throw new Error('The player was closed')
+      if (range && (director.length === null || !Number.isFinite(range.start) || !Number.isFinite(range.end) ||
+        range.start < 0 || range.end > director.length || range.end <= range.start)) {
+        throw new RangeError('Invalid playback range')
+      }
+      previewRange = range && { ...range }
+    },
     place(scene, id, placement) {
       if (closed) throw new Error('The player was closed')
       for (const run of director.runs) if (run.scene.id === scene) views.get(run.key)?.layers.get(id)?.place(placement)
