@@ -50,6 +50,21 @@ test('a rejected JSON import leaves the current project exportable', async ({ pa
   expect(html.bundle.document.width).toBe(previous.width)
 })
 
+test('reverting a rejected JSON draft clears its export error', async ({ page }) => {
+  await open(page, 'animation')
+  await page.getByRole('tab', { name: 'Código' }).click()
+  await page.getByLabel('Archivo', { exact: true }).selectOption('document.json')
+  const source = page.getByLabel('Código fuente')
+  const before = await source.inputValue()
+  await source.fill(JSON.stringify({ ...JSON.parse(before), width: 0 }, null, 2))
+  await page.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(page.getByRole('alert')).toContainText('document.width')
+  await source.fill(before)
+  await expect(page.getByRole('button', { name: 'Aplicar' })).toBeDisabled()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect((await exported(page)).bundle.document.width).toBe(JSON.parse(before).width)
+})
+
 test('editing samples in document.json changes the current project and follows undo and redo', async ({ page }) => {
   await open(page, 'animation')
   await execute(page, 'send_signal', { name: 'existing' })

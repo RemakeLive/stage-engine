@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from './i18n.ts'
 import { Check, Undo2 } from '@lucide/vue'
-import { computed, ref, shallowReactive, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowReactive, watch } from 'vue'
 import type { StageDocument } from '../../src/index.ts'
 import { labelOf } from './colors.ts'
 import { shortenStyles } from './commands.ts'
@@ -16,6 +16,7 @@ const scene = computed(() => document.value.scenes.find(row => row.id === select
 const layer = computed(() => scene.value?.layers.find(row => row.id === selection.layer && row.component === file.value))
 const drafts = shallowReactive(new Map<string, { base: string; text: string }>())
 const pending = ref('')
+let active = true
 const view = ref<'source' | 'code' | 'css'>('source')
 const input = ref<HTMLTextAreaElement>()
 const files = computed(() => [...Object.keys(document.value.components), 'document.json'])
@@ -28,10 +29,14 @@ function source(doc: StageDocument, id: string) {
 const saved = computed(() => source(document.value, file.value) ?? '')
 const draft = computed(() => drafts.get(file.value))
 const conflict = computed(() => draft.value && draft.value.base !== saved.value)
+function discardDraft() {
+  drafts.delete(file.value)
+  if (isDocument.value) studio.clearDraftValidation()
+}
 const text = computed({
   get: () => draft.value?.text ?? saved.value,
   set(value: string) {
-    if (value === saved.value) drafts.delete(file.value)
+    if (value === saved.value) discardDraft()
     else drafts.set(file.value, { base: draft.value?.base ?? saved.value, text: value })
   },
 })
@@ -40,6 +45,10 @@ const shown = computed(() => (view.value === 'source' ? text.value : compiled.va
 const colored = computed(() => `${highlight(shown.value)}\n`)
 // Selection changes never overwrite pending edits, even when two files are identical.
 watch(() => drafts.size > 0, value => emit('drafts', value))
+onBeforeUnmount(() => {
+  active = false
+  studio.clearDraftValidation()
+})
 watch(studio.projectRevision, () => drafts.clear())
 watch(document, (next, previous) => {
   // rename_component keeps the same source and position, including on undo/redo.
@@ -83,6 +92,7 @@ async function apply() {
     studio.error.value = `document.json: ${(failure as Error).message}`
   } finally {
     pending.value = ''
+    if (id === 'document.json' && !active) studio.clearDraftValidation()
   }
 }
 function indent() {
@@ -138,7 +148,7 @@ async function rename(event: Event) {
       <small>{{ t('{count} líneas', { count: shown.split('\n').length }) }}</small>
       <small v-if="draft" class="draft">
         • {{ t(conflict ? 'El archivo cambió' : 'Sin aplicar') }}
-        <button v-if="conflict" class="icon" :disabled="!!pending" :aria-label="t('Descartar borrador')" :title="t('Descartar borrador')" @click="drafts.delete(file)"><Undo2 /></button>
+        <button v-if="conflict" class="icon" :disabled="!!pending" :aria-label="t('Descartar borrador')" :title="t('Descartar borrador')" @click="discardDraft"><Undo2 /></button>
       </small>
       <button class="primary" :disabled="!!pending || !draft" title="Ctrl + Enter" @click="apply"><Check />{{ t('Aplicar') }}</button>
     </footer>
