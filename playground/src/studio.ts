@@ -21,6 +21,9 @@ export interface LogEntry {
 
 type Args = Record<string, any>
 type Edit = { name: string; args: Args }
+type Sample = { signal: string; data: Json; button?: string }
+// Only a change of project swaps signal samples. Ordinary edits keep the live session.
+type HistoryEntry = { document: StageDocument; samples?: Sample[] }
 
 // These are the inputs that determine component code, scoped styles and linked modules.
 const sourceKey = (doc: StageDocument) => JSON.stringify([doc.components, doc.theme])
@@ -85,9 +88,9 @@ export function createStudio(inFrame = false) {
   const document = shallowRef<StageDocument>(emptyDocument())
   const bundle = shallowRef<StageBundle>()
   const state = shallowRef<StageState>()
-  const past = shallowRef<StageDocument[]>([])
-  const future = shallowRef<StageDocument[]>([])
-  const samples = shallowRef<Array<{ signal: string; data: Json; button?: string }>>([])
+  const past = shallowRef<HistoryEntry[]>([])
+  const future = shallowRef<HistoryEntry[]>([])
+  const samples = shallowRef<Sample[]>([])
   const busy = ref(false)
   const loading = ref(false)
   const projectRevision = ref(0)
@@ -240,11 +243,26 @@ export function createStudio(inFrame = false) {
     }
   }
 
+  async function transition(next: HistoryEntry, edit?: Edit): Promise<HistoryEntry> {
+    const replacing = next.samples !== undefined
+    const previous = { document: document.value, samples: replacing ? samples.value : undefined }
+    await show(next.document, !replacing, edit)
+    if (next.samples) samples.value = next.samples
+    return previous
+  }
+
+  async function commit(next: HistoryEntry, edit?: Edit) {
+    // The empty placeholder before the first successful load is not a user document.
+    const initialized = !!bundle.value
+    const previous = await transition(next, edit)
+    if (initialized) past.value = [...past.value, previous].slice(-100)
+    future.value = []
+  }
+
   async function travel(from: typeof past, to: typeof past, empty: string) {
     const next = from.value.at(-1)
     if (!next) throw new Error(empty)
-    const current = document.value
-    await show(next, true)
+    const current = await transition(next)
     from.value = from.value.slice(0, -1)
     to.value = [...to.value, current]
   }
@@ -271,11 +289,10 @@ export function createStudio(inFrame = false) {
     get_state: summary,
     async load_example({ name }) {
       const example = await loadExample(name)
-      const before = document.value
-      await show(example.document, false)
-      if (bundle.value && before.scenes.some(scene => scene.layers.length)) past.value = [...past.value, before].slice(-100)
-      future.value = []
-      samples.value = example.samples.map(({ signal, data = {}, button }) => ({ signal, data, button }))
+      await commit({
+        document: example.document,
+        samples: example.samples.map(({ signal, data = {}, button }) => ({ signal, data, button })),
+      })
     },
     undo: () => travel(past, future, 'No hay cambios que deshacer'),
     redo: () => travel(future, past, 'No hay cambios que rehacer'),
@@ -365,10 +382,7 @@ export function createStudio(inFrame = false) {
     const next = editDocument(before, name, name === 'add_block' ? { ...args, design: blocks[args.block as BlockName] } : args)
     // The in-editor document.json tab passes through the current component map.
     const replacing = name === 'new_document' || (name === 'set_document' && args.document.components !== before.components)
-    await show(next, !replacing, { name, args })
-    past.value = [...past.value, before].slice(-100)
-    future.value = []
-    if (replacing) samples.value = []
+    await commit({ document: next, samples: replacing ? [] : undefined }, { name, args })
     const signal = name === 'add_block' && args.scene === undefined ? blocks[args.block as BlockName].signal : undefined
     if (signal && !samples.value.some(sample => sample.signal === signal.name)) samples.value = [...samples.value, { signal: signal.name, data: signal.data }]
     return { ok: true, state: state.value, failures: failures.value }
