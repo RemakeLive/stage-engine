@@ -60,7 +60,13 @@ function navigateTabs(event: KeyboardEvent) {
   items[index]!.click()
 }
 const saved = ref(false)
+const saveConflict = ref<'saved' | 'failed' | ''>('')
 const notice = ref<Message | ''>('')
+const conflictMessage = computed<Message | ''>(() => {
+  if (saveConflict.value === 'saved') return 'Otra pestaña guardó una versión distinta. Esta copia se guarda solo en esta pestaña. Para conservarla al cerrar, usa Proyecto → Guardar como JSON.'
+  if (saveConflict.value === 'failed') return 'Otra pestaña guardó una versión distinta. No se pudo guardar esta copia. Usa Proyecto → Guardar como JSON.'
+  return ''
+})
 function storedValue(key: string) {
   try { return localStorage.getItem(key) } catch { return null }
 }
@@ -74,6 +80,7 @@ const scene = computed(() => document.value.scenes.find(row => row.id === select
 const inSequence = computed(() => !!document.value.sequence?.scenes.includes(selection.scene))
 const playing = computed(() => !!state.value?.playing && !state.value.ended)
 let pendingSave: { source: StageDocument; file: StageDocument } | undefined
+let savedSnapshot: string | null = null
 let timer: ReturnType<typeof setTimeout> | undefined
 let noticeTimer: ReturnType<typeof setTimeout>
 let unbind = () => {}
@@ -154,12 +161,30 @@ function store(project: StageDocument, source: StageDocument) {
   clearTimeout(timer)
   pendingSave = undefined
   if (embedded) return
+  saved.value = false
   try {
-    localStorage.setItem(storage, JSON.stringify(project))
+    const snapshot = JSON.stringify(project)
+    const shared = localStorage.getItem(storage)
+    // A stale tab can keep editing and recovering its own copy without replacing the shared one.
+    if (saveConflict.value || (shared !== savedSnapshot && shared !== snapshot)) {
+      try {
+        sessionStorage.setItem(storage, snapshot)
+        saveConflict.value = 'saved'
+      } catch {
+        saveConflict.value = 'failed'
+      }
+      return
+    }
+    localStorage.setItem(storage, snapshot)
+    savedSnapshot = snapshot
     saved.value = source === document.value
   } catch {
-    saved.value = false
     say('No se pudo guardar. Usa Proyecto → Guardar como JSON.')
+  }
+}
+function onStorage(event: StorageEvent) {
+  if (event.storageArea === localStorage && (event.key === storage || event.key === null) && event.newValue !== savedSnapshot) {
+    saved.value = false
   }
 }
 // An edited example is no longer the example. Reload the edited document instead.
@@ -271,10 +296,15 @@ onMounted(async () => {
     disconnect = bindProject(studio, () => tab.value === 'code' ? file.value : '')
     return
   }
+  addEventListener('storage', onStorage)
+  savedSnapshot = storedValue(storage)
   let stored: StageDocument | undefined
-  try { stored = JSON.parse(storedValue(storage) ?? 'null') } catch { say('No se pudo leer el proyecto guardado.') }
+  let tabSnapshot: string | null = null
+  try { tabSnapshot = sessionStorage.getItem(storage) } catch { /* The shared autosave is still available. */ }
+  if (tabSnapshot) saveConflict.value = 'saved'
+  try { stored = JSON.parse(tabSnapshot ?? savedSnapshot ?? 'null') } catch { say('No se pudo leer el proyecto guardado.') }
   if (Object.hasOwn(examples, name)) await example(name)
-  else if (stored && await run('set_document', { document: stored })) saved.value = true
+  else if (stored && await run('set_document', { document: stored })) saved.value = !tabSnapshot && storedValue(storage) === savedSnapshot
   else await example('animation')
   // Opening a gallery preview must not replace the user's last autosave, even
   // when the previous edit is still waiting for the debounce timer.
@@ -291,6 +321,7 @@ onBeforeUnmount(() => {
   flushSave()
   clearTimeout(noticeTimer)
   removeEventListener('pagehide', flushSave)
+  removeEventListener('storage', onStorage)
   removeEventListener('keydown', shortcut)
   removeEventListener('pointerdown', closeMenu)
   unbind()
@@ -389,7 +420,7 @@ onBeforeUnmount(() => {
       <button :aria-pressed="mobile === 'left'" @click="mobile = 'left'"><Layers />{{ t('Contenido') }}</button><button :aria-pressed="mobile === 'main'" @click="mobile = 'main'"><Eye />{{ t('Lienzo') }}</button><button :aria-pressed="mobile === 'side'" @click="mobile = 'side'"><SlidersHorizontal />{{ t('Editar') }}</button>
     </nav>
 
-    <p v-if="notice" class="notice" role="status">{{ notice && t(notice) }}</p>
+    <p v-if="notice || conflictMessage" class="notice" :class="{ 'save-conflict': !notice }" role="status">{{ t((notice || conflictMessage) as Message) }}</p>
     <dialog ref="help" :aria-label="t('Atajos de teclado')" @click.self="help?.close()">
       <div>
         <header><h2>{{ t('Atajos de teclado') }}</h2><button class="icon" :aria-label="t('Cerrar')" @click="help?.close()"><X /></button></header>

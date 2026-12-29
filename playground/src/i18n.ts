@@ -30,6 +30,8 @@ const translations = {
   "Cargando proyecto…": "Loading project…",
   "Compilando…": "Compiling…",
   "Guardado en este navegador": "Saved in this browser",
+  "Otra pestaña guardó una versión distinta. Esta copia se guarda solo en esta pestaña. Para conservarla al cerrar, usa Proyecto → Guardar como JSON.": "Another tab saved a different version. This copy is saved in this tab only. To keep it after closing, use Project → Save as JSON.",
+  "Otra pestaña guardó una versión distinta. No se pudo guardar esta copia. Usa Proyecto → Guardar como JSON.": "Another tab saved a different version. This copy could not be saved. Use Project → Save as JSON.",
   "Tema oscuro": "Dark theme",
   "Tema claro": "Light theme",
   "Exportar HTML": "Export HTML",

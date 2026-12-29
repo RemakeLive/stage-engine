@@ -62,6 +62,47 @@ test('a recovered project starts with clean history and the first edit can be un
   expect(await command(page, 'get_document')).toMatchObject({ name: 'Edited' })
 })
 
+test('stale tabs keep their own autosave and cannot overwrite a newer shared project', async ({ page, context }) => {
+  await page.goto('/#animation')
+  await ready(page)
+  await command(page, 'update_document', { changes: { name: 'Shared project' } })
+  await expect.poll(() => stored(page)).toMatchObject({ name: 'Shared project', width: 1920 })
+
+  const other = await context.newPage()
+  await other.goto('/')
+  await ready(other)
+  await expect(other.locator('.top .status')).toHaveText('Guardado en este navegador')
+
+  await command(page, 'update_document', { changes: { width: 1200 } })
+  await expect.poll(() => stored(page)).toMatchObject({ width: 1200 })
+  await expect(other.locator('.top .status')).toBeEmpty()
+
+  const title = other.getByLabel('Nombre del proyecto')
+  await title.fill('Divergent project')
+  await title.press('Tab')
+  await expect(other.locator('.notice')).toContainText('Esta copia se guarda solo en esta pestaña')
+  await title.focus()
+  await title.press('Control+s')
+  await expect(other.locator('.notice')).toContainText('Esta copia se guarda solo en esta pestaña')
+  await expect(other.locator('.top .status')).toBeEmpty()
+  expect(await stored(other)).toMatchObject({ name: 'Shared project', width: 1200 })
+
+  await command(other, 'update_document', { changes: { height: 640 } })
+  // Reload while the debounced save may still be pending.
+  await Promise.all([page.reload(), other.reload()])
+  await Promise.all([ready(page), ready(other)])
+  expect(await command(page, 'get_document')).toMatchObject({ name: 'Shared project', width: 1200, height: 1080 })
+  expect(await command(other, 'get_document')).toMatchObject({ name: 'Divergent project', width: 1920, height: 640 })
+  await expect(other.locator('.notice')).toContainText('Esta copia se guarda solo en esta pestaña')
+
+  await other.getByRole('button', { name: 'Proyecto', exact: true }).click()
+  const [download] = await Promise.all([
+    other.waitForEvent('download'),
+    other.getByText('Guardar como JSON', { exact: true }).click(),
+  ])
+  expect(JSON.parse(await readFile(await download.path(), 'utf8'))).toMatchObject({ name: 'Divergent project', width: 1920, height: 640 })
+})
+
 test('signal samples follow projects across undo, redo and exported demos', async ({ page }) => {
   await page.goto('/#animation')
   await ready(page)
