@@ -111,14 +111,12 @@ async function capture(
   if (event.button || !event.isPrimary || cancelGesture || loading.value) return
   clearHover()
   const { pointerId } = event
-  const before = document.value
   const project = projectRevision.value
   const target = stage.value!
   let gesture: Gesture | undefined
   let released = false
   let buffered: PointerEvent | undefined
   const valid = () => cancelGesture === cancel
-  const sameDocument = () => before === document.value && project === projectRevision.value
   function onMove(move: PointerEvent) {
     if (move.pointerId !== pointerId || !move.buttons) return
     if (gesture) gesture.move(move)
@@ -147,14 +145,14 @@ async function capture(
   }
   function cancel() {
     release()
-    if (moved.value && sameDocument()) gesture?.restore?.()
+    if (moved.value) gesture?.restore?.()
     clear()
   }
   async function finish() {
     guides.value = { x: [], y: [] }
     if (gesture?.commit) {
       const committed = await gesture.commit()
-      if (!committed && moved.value && valid() && sameDocument()) gesture.restore?.()
+      if (!committed && moved.value && valid()) gesture.restore?.()
     }
     if (valid()) clear()
   }
@@ -212,6 +210,12 @@ function drag(event: PointerEvent, direct?: Layer, edges?: [x: number, y: number
   })
 }
 
+function restorePlacement({ scene, layer }: { scene: string; layer: string }) {
+  if (!stage.value?.querySelector('iframe')?.isConnected) return
+  const committed = document.value.scenes.find(row => row.id === scene)?.layers.find(item => item.id === layer)
+  if (committed) place(scene, layer, committed)
+}
+
 function layerDrag(event: PointerEvent, layer: Layer, at: { scene: string; layer: string }, project: number, edges?: [x: number, y: number]): Gesture {
   const origin = [event.clientX, event.clientY] as const
   const start = boxOf(layer)
@@ -256,7 +260,7 @@ function layerDrag(event: PointerEvent, layer: Layer, at: { scene: string; layer
       const { x, y, width, height } = moved.value
       return run('update_layer', { ...at, changes: edges ? { x, y, width, height } : { x, y } }, project)
     },
-    restore: () => place(at.scene, at.layer, layer),
+    restore: () => restorePlacement(at),
   }
 }
 
@@ -279,7 +283,7 @@ function turn(event: PointerEvent, layer: Layer) {
       async commit() {
         return !moved.value || run('update_layer', { ...at, changes: { rotate: moved.value.rotate || null } }, project)
       },
-      restore: () => place(at.scene, at.layer, layer),
+      restore: () => restorePlacement(at),
     }
   })
 }
