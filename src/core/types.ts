@@ -59,6 +59,8 @@ export interface Layer extends LayerLayout {
   id: string
   name?: string
   component: string
+  /** A reusable set of typed control defaults, optionally selected by signal data. */
+  variant?: string | { $from: string; default?: string }
   hidden?: boolean
   /** Window inside the scene, in ms. */
   start?: number
@@ -156,6 +158,12 @@ export interface SignalSample {
   button?: string
 }
 
+export interface ComponentVariant {
+  id: string
+  component: string
+  values: Record<string, string | number | boolean>
+}
+
 export interface StageDocument {
   version: 1
   name?: string
@@ -167,6 +175,7 @@ export interface StageDocument {
   /** WindRust configuration, for example `@theme { --color-brand: #f05; }`. */
   theme?: string
   components: Record<string, ComponentSource>
+  variants?: ComponentVariant[]
   scenes: Scene[]
   /** Sample signals saved with the project for demos and standalone controls. */
   samples?: SignalSample[]

@@ -2,7 +2,8 @@ import {
   easings, emphasisNames, emphasize, enter, entranceNames, exit, validateDocument,
   type Emphasis, type Entrance, type Json, type Layer, type Motion, type Scene, type StageDocument,
 } from '../index.ts'
-import { acceptsControl, controlOverride, resolveProps } from '../core/data.ts'
+import { variantControls, variantFor } from '../core/variants.ts'
+import { acceptsControl, controlOverride, isBinding, resolveProps } from '../core/data.ts'
 import { maxIdentifierLength } from '../core/validate.ts'
 import { detachGroup, groupEdit } from './groups.ts'
 import { groupFields, layoutFields, layoutKey } from '../core/layout.ts'
@@ -44,7 +45,7 @@ const motionIndex = integer('Posición del movimiento en la capa, desde 0')
 const data = object('Datos JSON que leen las propiedades enlazadas con $from')
 
 const sceneFields = 'name, start ("manual", "load" o { signal, where }), duration (ms o null para mantenerla abierta), loop, overlap ("replace", "queue", "stack", "ignore"), limit, layers, groups, audio (pistas con id, src, volume, muted, loop, start, end, offset, fadeIn, fadeOut)'
-const layerFields = 'name, component, hidden, start, end (ms), x, y, width, height (px del lienzo), justify, align ("start", "center", "end", "stretch"), scale, rotate, opacity (0-1), layouts (ajustes por tamaño de lienzo), props, motions'
+const layerFields = 'name, component, variant (id o { $from, default }), hidden, start, end (ms), x, y, width, height (px del lienzo), justify, align ("start", "center", "end", "stretch"), scale, rotate, opacity (0-1), layouts (ajustes por tamaño de lienzo), props, motions'
 const motionFields = 'target ("root" o un data-motion del componente), at ("start", "end" o número de paso), delay, duration (ms), ease, spread (ms), spreadFrom, repeat (número o "infinite"), alternate, properties ({ propiedad: [valor, valor | { value, offset, ease }] })'
 
 function find<T extends { id: string }>(rows: T[], id: string, kind: string): T {
@@ -57,7 +58,7 @@ export const findLayer = (document: StageDocument, args: Args): Layer => find(fi
 
 export function layerControls(document: StageDocument, args: Args, data: Json = {}) {
   const row = findLayer(document, args)
-  const controls = document.components[row.component]!.controls ?? {}
+  const controls = variantControls(document.components[row.component]!.controls, variantFor(document.variants, row, data)) ?? {}
   const values = resolveProps(row.props, data, controls)
   return Object.fromEntries(Object.entries(controls).map(([name, control]) => [
     name, { ...control, value: values[name], ...(row.props && Object.hasOwn(row.props, name) && { override: row.props[name] }) },
@@ -183,6 +184,7 @@ export const commands: Record<string, Command> = {
       if (Object.hasOwn(document.components, to)) throw new Error(`Ya existe el componente "${to}"`)
       document.components = Object.fromEntries(Object.entries(document.components).map(([key, value]) => [key === id ? to : key, value]))
       for (const { layers } of document.scenes) for (const layer of layers) if (layer.component === id) layer.component = to
+      for (const item of document.variants ?? []) if (item.component === id) item.component = to
     },
   },
   add_scene: {
@@ -270,6 +272,36 @@ export const commands: Record<string, Command> = {
       } else (row.props ??= {})[args.name] = next
     },
   },
+  save_variant: {
+    description: 'Guarda los controles actuales como una nueva variante y la usa como base de la capa. Conserva los enlaces.',
+    input: input({ scene, layer, id: text('Id único de variante') }, 'scene', 'layer', 'id'),
+    edit(document, args) {
+      const row = findLayer(document, args)
+      const controls = document.components[row.component]!.controls
+      if (!controls || !Object.keys(controls).length) throw new Error('El componente no declara controles')
+      // Snapshot authored defaults only, never values from a live signal.
+      const values: Record<string, string | number | boolean> = {}
+      for (const [name, { value }] of Object.entries(layerControls(document, args))) {
+        if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') values[name] = value
+      }
+      const variants = document.variants ??= []
+      variants.push({ id: args.id, component: row.component, values })
+      if (row.props) {
+        for (const key of Object.keys(controls)) if (!isBinding(row.props[key])) delete row.props[key]
+        if (!Object.keys(row.props).length) delete row.props
+      }
+      row.variant = typeof row.variant === 'object' ? { ...row.variant, default: args.id } : args.id
+    },
+  },
+  remove_variant: {
+    description: 'Elimina una variante sin referencias fijas. Los enlaces dinámicos usarán su valor de reserva.',
+    input: input({ id: text('Id de variante') }, 'id'),
+    edit(document, args) {
+      const entry = find(document.variants ?? [], args.id, 'la variante')
+      document.variants = document.variants!.filter(row => row !== entry)
+      if (!document.variants.length) delete document.variants
+    },
+  },
   group_layers: {
     description: 'Agrupa capas en el orden indicado, sin cambiar su profundidad ni sus tiempos.',
     input: input({ scene, group, layers: { type: 'array', items: layer } }, 'scene', 'layers'),
@@ -343,6 +375,7 @@ export const commands: Record<string, Command> = {
       const parent = findScene(document, args.scene)
       const group = parent.groups?.find(item => item.layers.includes(row.id))
       if (group && !Object.hasOwn(changes, 'layouts')) groupEdit(parent, document, row, group, changes)
+      if (changes.component && changes.component !== row.component && !Object.hasOwn(changes, 'variant')) delete row.variant
       if (group && changes.id) group.layers[group.layers.indexOf(row.id)] = changes.id
       // Full layout replacements describe the base and the override map together.
       const local = row.layouts?.[layoutKey(document)]

@@ -34,6 +34,8 @@ const descriptions: Record<string, string> = {
   duplicate_layer: 'Copies a layer slightly offset and in front.',
   add_layer: 'Adds a layer to a scene. Later layers appear in front.',
   update_layer: 'Changes layer fields. null removes a field. Props are merged.',
+  save_variant: 'Save typed control values as a new variant, apply it and preserve signal bindings.',
+  remove_variant: 'Remove a variant with no fixed references. Dynamic links will use their fallback.',
   group_layers: 'Group layers in the given order without changing their depth or timing.',
   update_group: 'Edit a group or stack. Use local for this canvas size only and reset to remove that override.',
   ungroup_layers: 'Detach layers with their current placement and format overrides.',
