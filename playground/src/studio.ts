@@ -3,7 +3,7 @@ import { previewEdit } from './preview-edits.ts'
 import animation from '../../examples/animation/document.ts'
 import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
 import { acceptSignalId } from '../../src/core/data.ts'
-import { validateDocument } from '../../src/core/validate.ts'
+import { DocumentError, validateDocument } from '../../src/core/validate.ts'
 import { matchesSignal, sceneSteps, type Json, type SceneInput, type SignalSample, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
 import { createPlayer, type Placement, type StagePlayer } from '../../src/player/index.ts'
 import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, restoreStyles, shortenStyles } from './commands.ts'
@@ -111,6 +111,7 @@ export function createStudio(inFrame = false) {
   const projectRevision = ref(0)
   const failures = ref<string[]>([])
   const error = ref('')
+  const validationError = ref('')
   const log = ref<LogEntry[]>([])
   const selection = reactive<{ scene: string; layer: string | null; motion: number | null }>({ scene: 'main', layer: null, motion: null })
   const opened = new Map<string, Json>()
@@ -309,6 +310,7 @@ export function createStudio(inFrame = false) {
     await show(next.document, !replacing, edit)
     if (next.samples) samples.value = edit?.name === 'set_document' ? normalizeSamples(next.document.samples) : next.samples
     currentExample.value = next.example ?? ''
+    validationError.value = ''
     return previous
   }
 
@@ -421,7 +423,7 @@ export function createStudio(inFrame = false) {
       const matched = signalScenes(name, data).map(scene => scene.id)
       if (name && !samples.value.some(sample => sample.signal === name && JSON.stringify(sample.data) === JSON.stringify(data))) {
         // Preserve authored buttons and cap matched and unmatched history separately.
-        const next = [...samples.value, { signal: name, data }]
+        const next: Sample[] = [...samples.value, { signal: name, data }]
         const sameGroup = new Set(next.filter(sample => !sample.button &&
           Boolean(signalScenes(sample.signal, sample.data).length) === Boolean(matched.length)))
         let overflow = sameGroup.size - 12
@@ -507,7 +509,10 @@ export function createStudio(inFrame = false) {
       return result
     }, failure => {
       entry.error = failure instanceof Error ? failure.message : String(failure)
-      if (source === 'user') error.value = entry.error
+      if (source === 'user') {
+        error.value = entry.error
+        if (failure instanceof DocumentError) validationError.value = entry.error
+      }
       throw failure
     }).finally(() => { entry.done = true })
   }
@@ -528,7 +533,7 @@ export function createStudio(inFrame = false) {
         audioEnabled.value = true
       } catch (failure) { error.value = String(failure) }
     },
-    document, bundle, state, past, future, samples, currentExample, busy, loading, projectRevision, failures, error, log, selection: readonly(selection), execute,
+    document, bundle, state, past, future, samples, currentExample, busy, loading, projectRevision, failures, error, validationError: readonly(validationError), log, selection: readonly(selection), execute,
     /** For the interface: shows the error instead of throwing it. */
     run,
     sendSample(name: string, data: Json) {
