@@ -81,6 +81,31 @@ test('a submitted signal stays with the project that owned the form', async ({ p
   await expect(page.locator('.samples')).toContainText('ProjectOnly')
 })
 
+test('a signal submitted behind a pending switch cannot leak into the new project', async ({ page }) => {
+  await page.goto('/#animation')
+  await ready(page)
+  await page.getByRole('tab', { name: 'Señales' }).click()
+  await page.getByLabel('Nombre de la señal').fill('PreviousProjectOnly')
+  await page.locator('.signals form').evaluate(async form => {
+    const { execute } = (window as any).stageControl
+    const earlier = execute('pause')
+    const opening = execute('load_example', { name: 'overlay' })
+    // Submit in the same turn, before Vue has made the controls inert.
+    const element = form as HTMLFormElement
+    element.requestSubmit()
+    await Promise.all([earlier, opening, execute('send_signal', { name: 'CurrentProjectOnly' })])
+  })
+  await expect(page.locator('.samples')).toContainText('CurrentProjectOnly')
+  await expect(page.locator('.samples')).not.toContainText('PreviousProjectOnly')
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Exportar HTML' }).click(),
+  ])
+  const html = await readFile(await download.path(), 'utf8')
+  expect(html).toContain('CurrentProjectOnly')
+  expect(html).not.toContain('PreviousProjectOnly')
+})
+
 test('Ctrl/Cmd+S commits focused fields and leaves Vue drafts unapplied', async ({ page }) => {
   await page.goto('/#animation')
   await ready(page)

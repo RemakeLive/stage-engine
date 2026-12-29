@@ -15,9 +15,7 @@ function edit({ signal: name, data: value }: { signal: string; data: unknown }) 
   data.value = JSON.stringify(value, null, 2)
 }
 function send() {
-  // Enqueue both commands together so a project switch cannot split a submission.
-  run('send_signal', { name: signal.value, data: fromText(data.value || '{}') })
-  run('play')
+  studio.sendSample(signal.value, fromText(data.value || '{}'))
 }
 </script>
 

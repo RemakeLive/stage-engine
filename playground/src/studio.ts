@@ -100,6 +100,7 @@ export function createStudio(inFrame = false) {
   const currentExample = ref('')
   const busy = ref(false)
   const loading = ref(false)
+  let pendingLoads = 0
   const projectRevision = ref(0)
   const failures = ref<string[]>([])
   const error = ref('')
@@ -420,13 +421,23 @@ export function createStudio(inFrame = false) {
     const entry = reactive<LogEntry>({ id: ++count, source, name, args, done: false })
     const repeated = last && last.name === name && last.source === source && ['seek', 'get_state'].includes(name)
     log.value = [...(repeated ? log.value.slice(0, -1) : log.value), entry].slice(-200)
+    // Disable edits as soon as a switch is queued, including time spent behind other commands.
+    const openingProject = ['load_example', 'new_document', 'set_document'].includes(name)
+    if (openingProject) {
+      pendingLoads++
+      loading.value = true
+    }
+    const revision = projectRevision.value
     const task = queue.then(async () => {
-      const openingProject = ['load_example', 'new_document', 'set_document'].includes(name)
-      if (openingProject) loading.value = true
       try {
+        // A form submission or trigger already dispatched by the old UI belongs to that project.
+        // Programmatic batches can intentionally open a document and then signal it.
+        if (source === 'user' && revision !== projectRevision.value && (name === 'send_signal' || name === 'play')) {
+          throw new Error('El proyecto cambió antes de reproducir la señal.')
+        }
         return await perform(name, args)
       } finally {
-        if (openingProject) loading.value = false
+        if (openingProject && --pendingLoads === 0) loading.value = false
       }
     })
     queue = task.catch(() => {})
@@ -440,6 +451,7 @@ export function createStudio(inFrame = false) {
     }).finally(() => { entry.done = true })
   }
 
+  const run = (name: string, args: Args = {}) => execute(name, args, 'user').then(() => true, () => false)
   return {
     audioEnabled, volume,
     prepareCompiler(id: string, source: string) {
@@ -455,7 +467,12 @@ export function createStudio(inFrame = false) {
     },
     document, bundle, state, past, future, samples, currentExample, busy, loading, projectRevision, failures, error, log, selection: readonly(selection), execute,
     /** For the interface: shows the error instead of throwing it. */
-    run: (name: string, args: Args = {}) => execute(name, args, 'user').then(() => true, () => false),
+    run,
+    sendSample(name: string, data: Json) {
+      // Queue the pair in one turn so a switch cannot split playback and delivery.
+      run('send_signal', { name, data })
+      run('play')
+    },
     follow: (scene: string) => { Object.assign(selection, { scene, layer: null, motion: null }) },
     /** Layers protected from the pointer. It only affects the editor. */
     locked,
