@@ -13,6 +13,24 @@ const names = { sol: 'Sol', bit: 'Bit', bridge: 'Puente' }
 const shapes = []
 let backdrop
 
+// These four authored channels progress monotonically from 0 to 1.
+// Resolve their boundaries once per mount, including edits to delay and
+// duration. A direct seek then needs no playback history or incremental state.
+const sample = (channel, ms) => clamp(layer.sample(channel, 'progress', 0, ms) ?? 0)
+function boundary(channel, end) {
+  let lo = 0, hi = (layer.duration ?? 10000) + 1
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2)
+    const value = sample(channel, mid)
+    if (end ? value === 1 : value > 0) hi = mid
+    else lo = mid + 1
+  }
+  return end ? lo : Math.max(0, lo - 1)
+}
+const landing = Math.max(boundary('jump', true), boundary('hop', true))
+const buildDelay = Math.max(0, landing - boundary('build', false))
+const crossingDelay = Math.max(0, boundary('build', true) + buildDelay - boundary('meet', false))
+
 // Keep the projected faces for picking. Nothing is read back from the canvas.
 useObjectPicker(canvas, {
   objects() {
@@ -86,11 +104,9 @@ function draw(ms) {
   backdrop ??= landscape()
 
   shapes.length = 0
-  const progress = channel => clamp(layer.sample(channel, 'progress', 0, time) ?? 0)
-  const a = progress('jump'), b = progress('hop')
-  // Even when cues are retimed neither actor can run out over an open gap.
-  const build = a === 1 && b === 1 ? progress('build') : 0
-  const walk = build === 1 ? progress('meet') : 0
+  const a = sample('jump', time), b = sample('hop', time)
+  const build = a === 1 && b === 1 ? sample('build', time - buildDelay) : 0
+  const walk = build === 1 ? sample('meet', time - crossingDelay) : 0
   const zoom = 1 + .68 * walk
   const X = x => 270 + (x-270)*zoom
   const Y = y => 480 + (y-480)*zoom

@@ -91,7 +91,9 @@ a production build. Sol and Bit activate two pressure plates, build a bridge
 and cross it together. Select either character to change its colors. Edit the
 three caption strings in the layer properties. The four motion channels drive
 both jumps, the bridge and the crossing. Retiming a jump delays the bridge
-until both characters have landed. Reduced motion holds the reunion pose.
+until both characters have landed. The crossing waits for the final plank.
+Extend the scene duration if a late cue pushes the ending past the cut.
+Reduced motion holds the pose at 8050 ms.
 
 ### Engine build
 
