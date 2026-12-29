@@ -1,5 +1,5 @@
 import { reactive, readonly, ref, shallowRef } from 'vue'
-import anime from '../../node_modules/animejs/dist/bundles/anime.esm.min.js?raw'
+import animation from '../../examples/animation/document.ts'
 import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
 import { validateDocument } from '../../src/core/validate.ts'
 import { matchesSignal, sceneSteps, type Json, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
@@ -19,6 +19,10 @@ export interface LogEntry {
 }
 
 type Args = Record<string, any>
+
+// These are the inputs that determine component code, scoped styles and linked modules.
+const sourceKey = (doc: StageDocument) => JSON.stringify([doc.components, doc.theme])
+const animationKey = import.meta.env.PROD ? sourceKey(animation) : undefined
 
 function createFrameCompiler(): WorkerCompiler {
   // An opaque iframe cannot construct a same-origin module worker.
@@ -51,6 +55,7 @@ export function createStudio(inFrame = false) {
   let count = 0
   /** Owned copy of the last previewed artifacts so in-place edits to `bundle` cannot fake a match. */
   let loaded: StageBundle | undefined
+  let loadedSources: string | undefined
 
   const report = ({ layer, message }: { layer: string; message: string }) => {
     const line = `${layer}: ${message}`
@@ -84,19 +89,24 @@ export function createStudio(inFrame = false) {
     })
   }
 
-  async function compile(next: StageDocument, example?: string): Promise<StageBundle> {
-    // Only use build artifacts for the bundled example, never a user document with the same name.
-    if (example === 'animation' && import.meta.env.PROD) {
+  async function compile(next: StageDocument, sources: string): Promise<StageBundle> {
+    // Layout, timing and props affect the document, not the generated component code.
+    const cached = loaded && sources === loadedSources ? loaded : undefined
+    // A saved copy can also use the build artifacts if its sources and theme still match.
+    if (cached || sources === animationKey) {
       const { components, theme, ...scene } = validateDocument(next)
-      const { default: artifacts } = await import('./animation.generated.ts')
-      return { version: 1, document: scene, ...artifacts }
+      const artifacts = cached ?? (await import('./animation.generated.ts')).default
+      return snapshotBundle({ ...artifacts, version: 1, document: structuredClone(scene) })
     }
-    return getCompiler().compile(next, { modules: { animejs: anime } })
+    const active = getCompiler()
+    const { default: anime } = await import('../../node_modules/animejs/dist/bundles/anime.esm.min.js?raw')
+    return active.compile(next, { modules: { animejs: anime } })
   }
 
-  async function show(next: StageDocument, keepPosition: boolean, example?: string) {
+  async function show(next: StageDocument, keepPosition: boolean) {
+    const sources = sourceKey(next)
     busy.value = true
-    const result = await compile(next, example).finally(() => { busy.value = false })
+    const result = await compile(next, sources).finally(() => { busy.value = false })
     const position = keepPosition && bundle.value && state.value && readPosition(bundle.value.document, state.value, opened)
     // Retry failed previews, and restart when the user explicitly opens a document.
     const unchanged = keepPosition && !!player && !loadFailed && !failures.value.length && sameBundle(result)
@@ -111,20 +121,23 @@ export function createStudio(inFrame = false) {
       await player.load(result, position ? positionCalls(result.document, position) : undefined)
       loadFailed = false
     }
-    if (!position && !unchanged) {
+    // load() already acknowledges the restored state. Only a separate play call needs a reply.
+    const restart = !position && !unchanged
+    if (restart) {
       opened.clear()
       player.play()
     }
     document.value = next
     bundle.value = result
     loaded = snapshotBundle(result)
+    loadedSources = sources
     const scene = next.scenes.find(row => row.id === selection.scene) ?? (keepPosition && !selection.scene ? undefined : next.scenes[0])
     const layer = scene?.layers.find(row => row.id === selection.layer)
     Object.assign(selection, {
       scene: scene?.id ?? '', layer: layer?.id ?? null,
       motion: selection.motion !== null && layer?.motions?.[selection.motion] ? selection.motion : null,
     })
-    await settle()
+    if (restart) await settle()
   }
 
   async function travel(from: typeof past, to: typeof past, empty: string) {
@@ -159,7 +172,7 @@ export function createStudio(inFrame = false) {
     async load_example({ name }) {
       const example = await loadExample(name)
       const before = document.value
-      await show(example.document, false, name)
+      await show(example.document, false)
       if (bundle.value && before.scenes.some(scene => scene.layers.length)) past.value = [...past.value, before].slice(-100)
       future.value = []
       samples.value = example.samples.map(({ signal, data = {}, button }) => ({ signal, data, button }))

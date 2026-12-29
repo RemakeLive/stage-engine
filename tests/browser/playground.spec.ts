@@ -29,6 +29,17 @@ test('the initial project plays before the editor needs a compiler', async ({ pa
   await page.goto('/')
   await expect(stage(page).locator('h1')).toHaveText('OndaCorta')
   await page.waitForFunction(() => 'stageControl' in window)
+  await page.evaluate(async () => {
+    const { execute } = (window as any).stageControl
+    await execute('pause')
+    await execute('update_layer', { scene: 'name', layer: 'title', changes: { x: 95, props: { lines: ['Radio', 'Local'] } } })
+    await execute('seek', { time: 700 })
+  })
+  await expect(stage(page).locator('h1')).toHaveText('RadioLocal')
+  await page.waitForFunction(() => localStorage.getItem('stage-engine:document')?.includes('Radio'))
+  await page.reload()
+  await expect(stage(page).locator('h1')).toHaveText('RadioLocal')
+  await page.waitForFunction(() => 'stageControl' in window)
   expect(binaries).toEqual([])
 
   await page.evaluate(async () => {
@@ -37,7 +48,7 @@ test('the initial project plays before the editor needs a compiler', async ({ pa
     await execute('set_component', { id: 'station', source: source.replace('<h1', '<h1 data-edited="yes"') })
     await execute('seek', { time: 700 })
   })
-  await expect(stage(page).locator('h1[data-edited=yes]')).toHaveText('OndaCorta')
+  await expect(stage(page).locator('h1[data-edited=yes]')).toHaveText('RadioLocal')
 })
 
 test('an animation can be paused and scrubbed to the same frame', async ({ page }) => {

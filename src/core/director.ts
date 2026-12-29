@@ -51,6 +51,7 @@ export class Director {
   private scenes: Map<string, Scene>
   private order: Scene[]
   private loops: boolean
+  private starts: number[] = []
   /** Duration of the sequence, or `null` when any of its scenes holds or loops. */
   readonly length: number | null
   private document: StageBundle['document']
@@ -62,8 +63,14 @@ export class Director {
     this.scenes = new Map(document.scenes.map(scene => [scene.id, scene]))
     this.order = (document.sequence?.scenes ?? []).map(id => this.scenes.get(id)!)
     this.loops = document.sequence?.loop ?? false
-    this.length = this.order.length && this.order.every(scene => scene.duration != null && !scene.loop)
-      ? this.order.reduce((total, scene) => total + scene.duration!, 0) : null
+    if (this.order.length && this.order.every(scene => scene.duration != null && !scene.loop)) {
+      let time = 0
+      for (const scene of this.order) {
+        this.starts.push(time)
+        time += scene.duration!
+      }
+      this.length = time
+    } else this.length = null
   }
 
   start() {
@@ -270,7 +277,7 @@ export class Director {
 
   state(): Omit<StageState, 'playing' | 'rate'> {
     const run = this.current ?? this.runs.at(-1)
-    const before = this.length === null ? 0 : this.order.slice(0, Math.max(0, this.index)).reduce((sum, scene) => sum + scene.duration!, 0)
+    const before = this.starts[this.index] ?? 0
     return {
       ended: this.ended,
       time: before + (run?.time ?? 0),
