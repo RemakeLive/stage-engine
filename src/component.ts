@@ -1,5 +1,7 @@
-import { inject, onMounted, watch, type InjectionKey } from 'vue'
+import { inject, onMounted, watch, type Ref, type InjectionKey } from 'vue'
 import type { Json } from './core/types.ts'
+import { objectPickers, type ObjectPicker } from './player/object-picker.ts'
+export type { ObjectPicker, StageObject } from './player/object-picker.ts'
 
 /** What a component knows about the layer that displays it. Everything is reactive. */
 export interface LayerContext {
@@ -45,4 +47,13 @@ export function onFrame(draw: (time: number, layer: LayerContext) => void) {
   const layer = useLayer()
   onMounted(() => draw(layer.time, layer))
   watch(() => layer.time, time => draw(time, layer), { flush: 'post' })
+}
+
+/** Register a renderer's optional object picker for the lifetime of a Vue canvas ref. */
+export function useObjectPicker(canvas: Readonly<Ref<HTMLCanvasElement | null>>, picker: ObjectPicker) {
+  watch(canvas, (surface, _, cleanup) => {
+    if (!surface) return
+    objectPickers.set(surface, picker)
+    cleanup(() => { if (objectPickers.get(surface) === picker) objectPickers.delete(surface) })
+  }, { immediate: true, flush: 'post' })
 }

@@ -21,6 +21,7 @@ test('drafts follow their file across selection and rename, and stay out of new 
   await expect(source).not.toHaveValue(draft)
   await file.selectOption('station')
   await expect(source).toHaveValue(draft)
+  await page.getByRole('button', { name: 'Renombrar componente' }).click()
   const rename = page.getByLabel('Nombre del componente', { exact: true })
   await rename.fill('radio')
   await rename.press('Tab')

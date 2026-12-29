@@ -39,15 +39,8 @@ export interface Motion {
 
 export type Alignment = 'start' | 'center' | 'end' | 'stretch'
 
-export interface Layer {
-  id: string
-  name?: string
-  component: string
-  hidden?: boolean
-  /** Window inside the scene, in ms. */
-  start?: number
-  end?: number
-  /** Box in document pixels. It fills the canvas by default. */
+/** Box in document pixels. It fills the canvas by default. */
+export interface LayerLayout {
   x?: number
   y?: number
   width?: number
@@ -57,6 +50,18 @@ export interface Layer {
   scale?: number
   rotate?: number
   opacity?: number
+}
+
+export interface Layer extends LayerLayout {
+  id: string
+  name?: string
+  component: string
+  hidden?: boolean
+  /** Window inside the scene, in ms. */
+  start?: number
+  end?: number
+  /** Per-canvas overrides keyed by exact pixel dimensions, e.g. "1080x1920". */
+  layouts?: Record<string, LayerLayout>
   props?: Record<string, PropValue>
   motions?: Motion[]
 }
@@ -184,6 +189,8 @@ export interface StageState {
   index: number
   scene: string | null
   step: number
+  /** Scene-local times when each revealed step was triggered. Absent before the first step. */
+  stepTimes?: readonly number[]
   steps: number
   active: ActiveScene[]
   queued: number

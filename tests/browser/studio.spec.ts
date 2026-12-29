@@ -121,6 +121,8 @@ test('layers and motions are edited by hand and can be undone', async ({ page })
   await page.getByRole('button', { name: 'Deshacer' }).click()
 
   await page.getByRole('tab', { name: 'Movimiento' }).click()
+  // Dragging over a named child can select it. The full-layer preset has no stagger.
+  await page.getByRole('combobox', { name: 'Elemento', exact: true }).selectOption('root')
   await page.getByRole('button', { name: 'Añadir Giro' }).click()
   await page.getByLabel('Duración').fill('1500')
   await page.getByLabel('Duración').press('Enter')

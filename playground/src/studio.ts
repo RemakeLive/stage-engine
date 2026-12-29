@@ -1,16 +1,18 @@
-import { computed, reactive, readonly, ref, shallowReactive, shallowRef } from 'vue'
+import { computed, reactive, readonly, ref, shallowReactive, shallowRef, watch } from 'vue'
+import { objectSelection } from './pick.ts'
 import { previewEdit } from './preview-edits.ts'
 import animation from '../../examples/animation/document.ts'
 import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
 import { acceptSignalId } from '../../src/core/data.ts'
+import { layoutFor } from '../../src/core/layout.ts'
 import { DocumentError, validateDocument } from '../../src/core/validate.ts'
 import { matchesSignal, sceneSteps, type Json, type Layer, type SceneInput, type SignalSample, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
-import { createPlayer, type IsolatedPlayer, type Placement } from '../../src/player/index.ts'
+import { createPlayer, type IsolatedPlayer, type Placement, type PlaybackRange } from '../../src/player/index.ts'
 import { layerControls } from '../../src/control/commands.ts'
 import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, restoreStyles, shortenStyles } from './commands.ts'
 import { blocks, type BlockName } from '../../examples/blocks/index.ts'
 import { loadExample } from './examples.ts'
-import { isTimeline, positionCalls, readPosition, restTime, seekScene } from './position.ts'
+import { isTimeline, positionCalls, readPosition, restTime, seekScene, timelineDuration } from './position.ts'
 
 export interface LogEntry {
   id: number
@@ -136,7 +138,11 @@ export function createStudio(inFrame = false) {
   const validationError = ref('')
   const draftValidationError = ref('')
   const log = ref<LogEntry[]>([])
+  const objects = objectSelection()
   const selection = reactive<{ scene: string; layer: string | null; motion: number | null }>({ scene: 'main', layer: null, motion: null })
+  // Selected point is an editor cursor, never part of the project or export.
+  const keyframe = shallowRef<{ key: string; index: number }>()
+  watch([selection, projectRevision], () => { keyframe.value = undefined }, { flush: 'sync' })
   const opened = shallowReactive(new Map<string, Json>())
   let inputs: SceneInput[] = []
   // The player is recreated after edits, but deliveries belong to the project.
@@ -155,6 +161,7 @@ export function createStudio(inFrame = false) {
   /** Owned copy of the last previewed artifacts so in-place edits to `bundle` cannot fake a match. */
   let loaded: StageBundle | undefined
   let loadedSources: string | undefined
+  const playbackRange = shallowRef<PlaybackRange | null>(null)
 
   const report = ({ layer, message }: { layer: string; message: string }) => {
     const line = `${layer}: ${message}`
@@ -228,6 +235,8 @@ export function createStudio(inFrame = false) {
     const sources = sourceKey(next)
     const result = await compile(next, sources)
     const position = keepPosition && bundle.value && state.value && readPosition(bundle.value.document, state.value, inputs)
+    const range = keepPosition && playbackRange.value
+    const restoredRange = range && range.end <= (timelineDuration(result.document) ?? 0) ? range : null
     // Retry failed previews, and restart when the user explicitly opens a document.
     const unchanged = keepPosition && !!player && !loadFailed && !failures.value.length && sameBundle(result)
     const rename = sceneRename(edit)
@@ -251,9 +260,12 @@ export function createStudio(inFrame = false) {
     } else if (!unchanged) {
       loadFailed = true
       inputs = []
-      await player.load(result, position ? positionCalls(result.document, position) : undefined)
+      const calls = position ? positionCalls(result.document, position) : []
+      if (restoredRange) calls.push({ method: 'setPreviewRange', args: [restoredRange] })
+      await player.load(result, calls.length ? calls : undefined)
       loadFailed = false
     }
+    playbackRange.value = restoredRange
     // load() already acknowledges the restored state. Only a separate play call needs a reply.
     const restart = !position && !unchanged
     if (restart) {
@@ -289,7 +301,7 @@ export function createStudio(inFrame = false) {
     const result = { ...bundle.value, document: { ...bundle.value.document, scenes } }
     if (target.kind === 'props') await player.setProps(target.scene, target.layer, layer.props ?? {})
     else {
-      const { x, y, width, height, scale, rotate, opacity } = layer
+      const { x, y, width, height, scale, rotate, opacity } = layoutFor(layer, next)
       await player.setPlacement(target.scene, target.layer, { x, y, width, height, scale, rotate, opacity })
     }
     loaded = { ...loaded, document: { ...result.document } }
@@ -367,10 +379,12 @@ export function createStudio(inFrame = false) {
     future.value = []
   }
 
+  let historyRevision = 0
   async function travel(from: typeof past, to: typeof past, empty: string) {
     const next = from.value.at(-1)
     if (!next) throw new Error(empty)
     const current = await transition(next)
+    historyRevision++
     from.value = from.value.slice(0, -1)
     to.value = [...to.value, current]
   }
@@ -386,7 +400,7 @@ export function createStudio(inFrame = false) {
     components: sources ? document.value.components : Object.keys(document.value.components),
   })
 
-  const summary = () => ({ audioEnabled: audioEnabled.value, volume: volume.value, state: state.value, selection: { ...selection }, failures: failures.value, canUndo: past.value.length > 0, canRedo: future.value.length > 0 })
+  const summary = () => ({ audioEnabled: audioEnabled.value, volume: volume.value, state: state.value, selection: { ...selection, ...(objects.current && { object: objects.current.id }) }, failures: failures.value, canUndo: past.value.length > 0, canRedo: future.value.length > 0 })
 
   const signalScenes = (name: string, data: Json) => document.value.scenes
     .filter(({ start }) => typeof start === 'object' && matchesSignal(start, name, data))
@@ -420,6 +434,7 @@ export function createStudio(inFrame = false) {
       if (scene) findScene(document.value, scene)
       const row = layer !== null && findLayer(document.value, { scene, layer })
       if (motion !== null && (!row || !row.motions?.[motion])) throw new Error(`No existe el movimiento ${motion} en la capa "${layer}"`)
+      objects.choose()
       Object.assign(selection, { scene, layer, motion: layer === null ? null : motion })
     },
     play: () => player!.play(),
@@ -450,6 +465,17 @@ export function createStudio(inFrame = false) {
     set_rate({ rate }) {
       if (!(rate > 0)) throw new Error('La velocidad debe ser mayor que 0')
       player!.setRate(rate)
+    },
+    set_playback_range({ start, end }) {
+      const limit = timelineDuration(bundle.value!.document)
+      if ((start !== undefined || end !== undefined) &&
+        (limit === null || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end > limit || end <= start)) {
+        throw new Error('El tramo debe quedar dentro de una secuencia finita y tener una duración mayor que cero.')
+      }
+      const range = start === undefined ? null : { start, end }
+      player!.setPreviewRange(range)
+      playbackRange.value = range
+      return range
     },
     next: () => player!.next(),
     previous: () => player!.previous(),
@@ -589,15 +615,35 @@ export function createStudio(inFrame = false) {
         audioEnabled.value = true
       } catch (failure) { error.value = String(failure) }
     },
-    document, bundle, state, past, future, samples, currentExample, busy, loading, projectRevision, failures, error,
+    document, bundle, state, playbackRange: readonly(playbackRange), past, future, samples, currentExample, busy, loading, projectRevision, failures, error,
+    // Canvas and inspector share resolved boxes. Save, undo and export keep the source.
+    layout: computed(() => {
+      const doc = document.value
+      return { ...doc, scenes: doc.scenes.map(scene => scene.layers.some(row => row.layouts)
+        ? { ...scene, layers: scene.layers.map(row => layoutFor(row, doc)) }
+        : scene) }
+    }),
     validationError: computed(() => draftValidationError.value || validationError.value),
     clearDraftValidation() {
       if (draftValidationError.value && error.value === draftValidationError.value) error.value = validationError.value
       draftValidationError.value = ''
     },
-    log, selection: readonly(selection), execute, sampleFor,
+    log, selection: readonly(selection), keyframe, objects, execute, sampleFor,
     /** For the interface: shows the error instead of throwing it. */
     run,
+    /** Build a field edit at the head of the command queue, before logging and validation.
+     * Earlier field edits may commit, but undo, redo and project switches invalidate the cursor. */
+    runFieldEdit(name: string, prepare: () => Args | undefined) {
+      const project = projectRevision.value, history = historyRevision
+      const args: Args = {}
+      return run(name, args, () => {
+        if (project !== projectRevision.value || history !== historyRevision) return false
+        const changes = prepare()
+        if (!changes) return false
+        Object.assign(args, changes)
+        return true
+      })
+    },
     sendSample(name: string, data: Json) {
       // Queue the pair in one turn so a switch cannot split playback and delivery.
       run('send_signal', { name, data })

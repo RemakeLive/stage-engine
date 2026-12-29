@@ -158,3 +158,43 @@ test('the scene ruler seeks independently and tracks stay aligned on narrow scre
   })
   expect(aligned).toBe(true)
 })
+
+test('moving another clip preserves the rendered phase of a paused reveal', async ({ page }) => {
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  const document: StageDocument = {
+    version: 1, width: 800, height: 600,
+    components: { Box: { source: '<template><div>Box</div></template>' } },
+    scenes: [{ id: 'intro', layers: [] }, { id: 'manual', layers: [
+      { id: 'animated', component: 'Box', motions: [
+        { at: 1, duration: 1000, ease: 'linear', properties: { opacity: [0, 1] } },
+      ] },
+      { id: 'clip', component: 'Box', start: 500, end: 1500 },
+    ] }],
+    sequence: { scenes: ['intro', 'manual'] },
+  }
+  await command(page, 'set_document', { document })
+  await command(page, 'pause')
+  await command(page, 'go_to', { scene: 'manual' })
+  await command(page, 'select', { scene: 'manual' })
+  await command(page, 'seek', { time: 100 })
+  await command(page, 'next')
+  await command(page, 'seek', { time: 600 })
+
+  const root = page.frameLocator('.stage iframe').locator('[data-layer=animated] .stage-root')
+  const position = { scene: 'manual', playing: false, time: 600, step: 1, duration: null }
+  expect((await command(page, 'get_state')).state).toMatchObject(position)
+  await expect(root).toHaveCSS('opacity', '0.5')
+  const clip = page.locator('[data-bar=clip]')
+  await holdBar(page, clip)
+  await page.mouse.up()
+  const edited: StageDocument = await command(page, 'get_document')
+  expect(edited.scenes[1]!.layers[1]).toMatchObject({ start: 850, end: 1850 })
+  expect((await command(page, 'get_state')).state).toMatchObject(position)
+  await expect(root).toHaveCSS('opacity', '0.5')
+
+  await command(page, 'seek', { time: 850 })
+  await expect(root).toHaveCSS('opacity', '0.75')
+  await command(page, 'undo')
+  await expect(root).toHaveCSS('opacity', '0.75')
+})

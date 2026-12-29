@@ -1,6 +1,7 @@
-import { createApp, h, shallowReactive, type App, type Component } from 'vue'
+import { createApp, h, nextTick, shallowReactive, type App, type Component } from 'vue'
 import { layerKey, stageKey, type LayerContext, type StageActions } from '../component.ts'
 import { resolveProps } from '../core/data.ts'
+import { layoutFor } from '../core/layout.ts'
 import { sceneEnd, type Run } from '../core/director.ts'
 import { createTracks, sampleTracks, type LayerClock, type TrackMap } from '../core/motion.ts'
 import type { ComponentSource, Layer, StageBundle } from '../core/types.ts'
@@ -46,6 +47,7 @@ export class LayerView {
   private settled = ''
   private iteration?: number
   private clock: LayerClock
+  private playback: Playback
   private run: Run
   private layer: Layer
   private props: Record<string, unknown>
@@ -56,6 +58,7 @@ export class LayerView {
   constructor(run: Run, layer: Layer, host: LayerHost, clock: LayerClock, playback: Playback) {
     this.run = run
     this.clock = clock
+    this.playback = playback
     this.layer = layer
     const { width, height } = host.document
     this.tracks = createTracks(layer.motions ?? [])
@@ -64,12 +67,13 @@ export class LayerView {
       playing: playback.playing, reducedMotion: playback.reduced, width, height,
     })
     this.element.dataset.layer = layer.id
-    this.place(layer)
+    const layout = layoutFor(layer, host.document)
+    this.place(layout)
     const shadow = this.element.attachShadow({ mode: 'open' })
     shadow.adoptedStyleSheets = host.styles
     this.root.className = 'stage-root'
-    this.root.style.justifyItems = layer.justify ?? 'stretch'
-    this.root.style.alignItems = layer.align ?? 'stretch'
+    this.root.style.justifyItems = layout.justify ?? 'stretch'
+    this.root.style.alignItems = layout.align ?? 'stretch'
     shadow.append(this.root)
     this.controls = host.controls
     this.props = shallowReactive(resolveProps(layer.props, run.data, host.controls)) as Record<string, unknown>
@@ -87,11 +91,15 @@ export class LayerView {
     }
   }
 
-  setProps(props: NonNullable<Layer['props']>) {
+  async setProps(props: NonNullable<Layer['props']>) {
     this.layer = { ...this.layer, props }
     const next = resolveProps(props, this.run.data, this.controls)
     for (const name of Object.keys(this.props)) if (!Object.hasOwn(next, name)) delete this.props[name]
     Object.assign(this.props, next)
+    // A Vue patch can insert elements or change animation-name. Paused layers
+    // get no next frame, so settle their CSS clock before acknowledging the edit.
+    await nextTick()
+    this.syncAnimations(this.clock.time, { ...this.playback, jumped: true })
   }
 
   place(layer: Placement) {
@@ -116,6 +124,7 @@ export class LayerView {
 
   update(clock: LayerClock, playback: Playback) {
     this.clock = clock
+    this.playback = playback
     Object.assign(this.context, {
       time: clock.time, duration: this.duration(), data: this.run.data, step: this.run.steps.length,
       playing: playback.playing, reducedMotion: playback.reduced,

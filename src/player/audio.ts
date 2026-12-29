@@ -105,8 +105,9 @@ export function audioMixer(events: Events, origins: string[] = []) {
   const visibility = () => { if (latest) sync(latest) }
   return {
     sync,
-    reset() {
-      for (const [key, voice] of voices) stop(key, voice)
+    reset(instance?: number) {
+      const prefix = instance === undefined ? undefined : `${instance}:`
+      for (const [key, voice] of voices) if (prefix === undefined || key.startsWith(prefix)) stop(key, voice)
     },
     load({ document }: StageBundle) {
       latest = undefined

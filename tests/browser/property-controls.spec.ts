@@ -90,12 +90,8 @@ test('Engine previews on its original canvas and records one change without comp
   const canvas = page.frameLocator('.stage iframe').locator('[data-layer=motor] canvas')
   await expect(canvas).toBeVisible()
   const node = (await canvas.elementHandle())!
-  const snapshot = () => canvas.evaluate((el: HTMLCanvasElement) => {
-    const gl = el.getContext('webgl2')!
-    const pixels = new Uint8Array(el.width * el.height * 4)
-    gl.readPixels(0, 0, el.width, el.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
-    return pixels.reduce((hash, byte) => Math.imul(hash ^ byte, 16777619), 2166136261)
-  })
+  // Compare what the compositor presents. WebGL can discard its default framebuffer after drawing.
+  const snapshot = async () => (await canvas.screenshot()).reduce((hash, byte) => Math.imul(hash ^ byte, 16777619), 2166136261)
   const before = await snapshot()
   const slider = page.locator('[data-property=camera] input[type=range]')
   const input = (value: number, type: 'input' | 'change') => slider.evaluate((el: HTMLInputElement, { value, type }) => {

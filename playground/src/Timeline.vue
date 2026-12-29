@@ -2,6 +2,8 @@
 import { t } from './i18n.ts'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { exitLength, motionLength, type Layer, type Motion } from '../../src/index.ts'
+import KeyframeTrack from './KeyframeTrack.vue'
+import { useKeyframes } from './keyframes.ts'
 import { labelOf } from './colors.ts'
 import type { Studio } from './studio.ts'
 
@@ -187,7 +189,10 @@ function openAtStart(event: Event) {
   }
 }
 
-const rowHeight = (layer: Layer) => (selection.layer === layer.id ? 36 + (layer.motions?.length ?? 0) * 26 : 36)
+const { lanes } = useKeyframes(studio)
+const motionTop = (i: number) => 34 + (i + (selection.motion !== null && i > selection.motion ? lanes.value.length : 0)) * 26
+const laneTop = computed(() => 34 + ((selection.motion ?? 0) + 1) * 26)
+const rowHeight = (layer: Layer) => (selection.layer === layer.id ? 36 + ((layer.motions?.length ?? 0) + lanes.value.length) * 26 : 36)
 const targetOf = (motion: Motion) => motion.target ?? t('capa')
 </script>
 
@@ -195,7 +200,12 @@ const targetOf = (motion: Motion) => motion.target ?? t('capa')
   <section v-if="scene" class="timeline" :aria-label="t('Línea de tiempo')">
     <div class="names">
       <div class="ruler">{{ now === null ? t('Cerrada') : `${(now / 1000).toFixed(2)} s` }}</div>
-      <button v-for="layer in layers" :key="layer.id" :aria-pressed="selection.layer === layer.id" :style="{ height: `${rowHeight(layer)}px`, '--label': labelOf(scene, layer.id) }" @click="run('select', { scene: scene.id, layer: layer.id })"><i class="label" /><span :title="layer.name ?? layer.id">{{ layer.name ?? layer.id }}</span></button>
+      <div v-for="layer in layers" :key="layer.id" class="layer-name">
+        <button :aria-pressed="selection.layer === layer.id" :style="{ height: `${rowHeight(layer)}px`, '--label': labelOf(scene, layer.id) }" @click="run('select', { scene: scene.id, layer: layer.id })"><i class="label" /><span :title="layer.name ?? layer.id">{{ layer.name ?? layer.id }}</span></button>
+        <div v-if="selection.layer === layer.id" class="lane-labels" :style="{ top: laneTop + 1 + 'px' }">
+          <code v-for="lane in lanes" :key="lane.key" :title="lane.key">{{ lane.key }}</code>
+        </div>
+      </div>
     </div>
     <div ref="tracks" class="tracks" :style="{ '--interval': percent(interval) }">
       <div class="ruler seekable">
@@ -207,12 +217,17 @@ const targetOf = (motion: Motion) => motion.target ?? t('capa')
       </div>
       <div v-for="layer in layers" :key="layer.id" class="track" :class="{ chosen: selection.layer === layer.id }" :style="{ height: `${rowHeight(layer)}px`, '--label': labelOf(scene, layer.id) }">
         <div class="clip" :class="{ hidden: layer.hidden }" :data-bar="layer.id" :style="{ left: percent(bounds(layer).start), width: percent(bounds(layer).end - bounds(layer).start) }" @pointerdown="grab($event, layer, null, 'move')">
-          <span :title="layer.name ?? layer.id">{{ layer.name ?? layer.id }}</span>
+          <span :title="layer.name ?? layer.id">{{ layer.name ?? layer.id }}<b v-if="selection.layer === layer.id && studio.objects.current"> › {{ studio.objects.current.name }}</b></span>
           <i class="edge" @pointerdown.stop="grab($event, layer, null, 'start')" /><i class="edge end" @pointerdown.stop="grab($event, layer, null, 'end')" />
         </div>
-        <div v-for="(motion, i) in layer.motions" :key="i" class="motion" :class="{ selected: selection.layer === layer.id && selection.motion === i, exit: motion.at === 'end', step: typeof motion.at === 'number' }" :style="{ ...(selection.layer === layer.id && { top: `${34 + i * 26}px` }), ...motionBounds(layer, motion) }" :title="`${targetOf(motion)}: ${Object.keys(motion.properties).join(', ')}`" @pointerdown="grab($event, layer, i, 'move')">
+        <div v-for="(motion, i) in layer.motions" :key="i" class="motion" :class="{ selected: selection.layer === layer.id && selection.motion === i, exit: motion.at === 'end', step: typeof motion.at === 'number' }" :style="{ ...(selection.layer === layer.id && { top: `${motionTop(i)}px` }), ...motionBounds(layer, motion) }" :title="`${targetOf(motion)}: ${Object.keys(motion.properties).join(', ')}`"
+          :role="selection.layer === layer.id ? 'button' : undefined" :tabindex="selection.layer === layer.id ? 0 : undefined"
+          @keydown.enter.prevent="run('select', { scene: scene.id, layer: layer.id, motion: i })"
+          @keydown.space.stop.prevent="run('select', { scene: scene.id, layer: layer.id, motion: i })"
+          @pointerdown="grab($event, layer, i, 'move')">
           <template v-if="selection.layer === layer.id"><span>{{ typeof motion.at === 'number' ? `${motion.at} · ` : '' }}{{ targetOf(motion) }} <small>{{ Object.keys(motion.properties).join(', ') }}</small></span><i v-if="motion.repeat !== 'infinite'" class="edge end" @pointerdown.stop="grab($event, layer, i, 'end')" /></template>
         </div>
+        <KeyframeTrack v-if="selection.layer === layer.id && lanes.length" :studio="studio" :length="length" :top="laneTop" :interval="interval" />
       </div>
       <div v-if="now !== null" class="head" :style="{ left: percent(now) }" />
     </div>
@@ -240,6 +255,9 @@ const targetOf = (motion: Motion) => motion.target ?? t('capa')
   font: 11px/30px 'JetBrains Mono Variable', monospace;
 }
 .names { background: var(--panel); border-right: 1px solid var(--line) }
+.layer-name { position: relative }
+.lane-labels { position: absolute; inset-inline: 16px 8px; pointer-events: none }
+.lane-labels code { display: block; line-height: 26px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted) }
 .names .ruler { padding-left: 14px; color: var(--accent-text); font-size: 13px }
 .names button {
   display: flex;
