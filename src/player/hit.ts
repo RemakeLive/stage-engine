@@ -1,8 +1,8 @@
-/** Sample a single image or canvas pixel, including the layer's rotation and zoom. */
-function paintedPixel(surface: HTMLCanvasElement | HTMLImageElement, x: number, y: number) {
-  const rect = surface.getBoundingClientRect()
+/** Map an affine screen point to coordinates relative to the centre of the element. */
+function localPoint(element: HTMLElement, x: number, y: number) {
+  const rect = element.getBoundingClientRect()
   const transform = new DOMMatrix()
-  let node: Element | null = surface
+  let node: Element | null = element
   while (node) {
     const style = getComputedStyle(node)
     if (style.transform !== 'none') transform.preMultiplySelf(new DOMMatrix(style.transform))
@@ -14,8 +14,13 @@ function paintedPixel(surface: HTMLCanvasElement | HTMLImageElement, x: number, 
     node = node.parentElement ?? (node.getRootNode() as ShadowRoot).host
   }
   // The bounding rect and local box have the same centre under any affine transform.
-  if (!transform.is2D) return true
-  const point = transform.inverse().transformPoint({ x: x - rect.x - rect.width / 2, y: y - rect.y - rect.height / 2, w: 0 })
+  if (transform.is2D) return transform.inverse().transformPoint({ x: x - rect.x - rect.width / 2, y: y - rect.y - rect.height / 2, w: 0 })
+}
+
+/** Sample a single image or canvas pixel, including the layer's rotation and zoom. */
+function paintedPixel(surface: HTMLCanvasElement | HTMLImageElement, x: number, y: number) {
+  const point = localPoint(surface, x, y)
+  if (!point) return true
   const width = surface instanceof HTMLImageElement ? surface.naturalWidth : surface.width
   const height = surface instanceof HTMLImageElement ? surface.naturalHeight : surface.height
   if (!width || !height) return false
@@ -46,6 +51,31 @@ function paintedPixel(surface: HTMLCanvasElement | HTMLImageElement, x: number, 
   }
 }
 
+function hasColor(color: string) {
+  // Computed colors serialize alpha with a comma (rgba) or slash (color, oklab, etc.).
+  const separator = color.startsWith('rgba(') ? color.lastIndexOf(',') : color.lastIndexOf('/')
+  return separator < 0 || parseFloat(color.slice(separator + 1)) > 0
+}
+
+function paintedBorder(element: HTMLElement, css: CSSStyleDeclaration, x: number, y: number) {
+  const sides = [
+    [css.borderTopWidth, css.borderTopStyle, css.borderTopColor],
+    [css.borderRightWidth, css.borderRightStyle, css.borderRightColor],
+    [css.borderBottomWidth, css.borderBottomStyle, css.borderBottomColor],
+    [css.borderLeftWidth, css.borderLeftStyle, css.borderLeftColor],
+  ]
+  const widths = sides.map(([width, style, color]) =>
+    style !== 'none' && style !== 'hidden' && hasColor(color!) ? parseFloat(width!) : 0)
+  if (!widths.some(Boolean)) return false
+  const point = localPoint(element, x, y)
+  if (!point) return false
+  const halfWidth = element.offsetWidth / 2
+  const halfHeight = element.offsetHeight / 2
+  const distances = [halfHeight + point.y, halfWidth - point.x, halfHeight - point.y, halfWidth + point.x]
+  if (distances.some(distance => distance < 0)) return false
+  return widths.some((width, index) => width > 0 && distances[index]! < width)
+}
+
 function painted(element: Element, x: number, y: number) {
   if (!element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false
   if (element.matches('video, input, button, select, textarea') || element instanceof SVGGraphicsElement && element.localName !== 'svg') return true
@@ -53,6 +83,7 @@ function painted(element: Element, x: number, y: number) {
   if (css.backgroundColor !== 'rgba(0, 0, 0, 0)') return true
   // A full-bleed gradient behind a title or badge is decoration, not a solid hit surface.
   if (css.backgroundImage !== 'none' && (!element.childElementCount || !css.backgroundImage.includes('gradient('))) return true
+  if (element instanceof HTMLElement && paintedBorder(element, css, x, y)) return true
   if (element instanceof HTMLCanvasElement || element instanceof HTMLImageElement) return paintedPixel(element, x, y)
   for (const node of element.childNodes) {
     if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) continue
