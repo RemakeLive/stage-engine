@@ -64,6 +64,23 @@ test('signal samples follow projects across undo, redo and exported demos', asyn
   await expect(samples.locator('button')).toHaveCount(0)
 })
 
+test('a submitted signal stays with the project that owned the form', async ({ page }) => {
+  await page.goto('/#animation')
+  await ready(page)
+  const name = page.getByLabel('Nombre de la señal')
+  await page.getByRole('tab', { name: 'Señales' }).click()
+  await name.fill('ProjectOnly')
+  await page.locator('.signals form').evaluate(form => {
+    (form as HTMLFormElement).requestSubmit()
+    return (window as any).stageControl.execute('load_example', { name: 'overlay' })
+  })
+  await command(page, 'pause')
+  await expect(name).toHaveValue('')
+  await expect(page.locator('.samples')).not.toContainText('ProjectOnly')
+  await command(page, 'undo')
+  await expect(page.locator('.samples')).toContainText('ProjectOnly')
+})
+
 test('Ctrl/Cmd+S commits focused fields and leaves Vue drafts unapplied', async ({ page }) => {
   await page.goto('/#animation')
   await ready(page)

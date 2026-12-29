@@ -14,9 +14,10 @@ function edit({ signal: name, data: value }: { signal: string; data: unknown }) 
   signal.value = name
   data.value = JSON.stringify(value, null, 2)
 }
-async function send() {
-  await run('play')
+function send() {
+  // Enqueue both commands together so a project switch cannot split a submission.
   run('send_signal', { name: signal.value, data: fromText(data.value || '{}') })
+  run('play')
 }
 </script>
 

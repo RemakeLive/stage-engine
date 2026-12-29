@@ -365,7 +365,7 @@ onBeforeUnmount(() => {
       <div v-show="!wide && !collapsed" class="bottom">
         <Timeline v-if="bottom === 'time'" :studio="studio" />
         <Mixer v-else-if="bottom === 'audio'" :studio="studio" />
-        <Signals v-else :studio="studio" />
+        <Signals v-else :key="studio.projectRevision.value" :studio="studio" />
       </div>
     </section>
 
