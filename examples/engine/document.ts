@@ -22,7 +22,19 @@ export default {
   } } },
   scenes: [{
     id: 'engine', name: 'Engine build', duration: 5400, loop: true,
-    layers: [{ id: 'motor', name: 'Motor', component: 'Motor' }],
+    layers: [{
+      id: 'motor', name: 'Motor', component: 'Motor',
+      markers: { assembly: 1000, teardown: { after: 'assembly', offset: 1700 } },
+      motions: [
+        { channel: 'cameraPan', name: 'Camera pan', duration: 5400, ease: 'linear', properties: { progress: [0, 1] } },
+        { channel: 'modulesIn', name: 'Modules in', target: 'core', elements: 12, spread: 1870, duration: 800, ease: 'linear', properties: { progress: [0, 1] } },
+        { channel: 'shellIn', name: 'Casing in', target: 'shell', marker: 'assembly', elements: 9, spread: 1020, duration: 700, ease: 'linear', properties: { progress: [0, 1] } },
+        { channel: 'ventsIn', name: 'Vents in', target: 'vents', marker: 'assembly', delay: 200, elements: 30, spread: 870, duration: 600, ease: 'linear', properties: { progress: [0, 1] } },
+        { channel: 'shellOut', name: 'Casing out', target: 'shell', marker: 'teardown', elements: 9, spread: 1020, duration: 700, ease: 'linear', properties: { progress: [0, 1] } },
+        { channel: 'ventsOut', name: 'Vents out', target: 'vents', marker: 'teardown', delay: 100, elements: 30, spread: 870, duration: 500, ease: 'linear', properties: { progress: [0, 1] } },
+        { channel: 'modulesOut', name: 'Modules out', target: 'core', marker: 'teardown', elements: 12, spread: 1870, duration: 800, ease: 'linear', properties: { progress: [0, 1] } },
+      ],
+    }],
   }],
   sequence: { scenes: ['engine'], loop: true },
 } satisfies StageDocument
