@@ -30,9 +30,6 @@ const types = ['enter', 'leave', 'loop', 'step', 'end', 'state', 'message', 'sce
 const post = (reply: FrameReply) => parent.postMessage(reply, '*')
 let player: PlacementPlayer | undefined
 let activeRevision = 0
-// A seek and its render wait arrive in separate messages. Vue can report
-// the failure synchronously or in a microtask before the next message.
-let frame: { failure?: Error } = {}
 const renders = new Map<number, AbortController>()
 function invalidate() {
   for (const controller of renders.values()) controller.abort(new Error('Frame superseded'))
@@ -50,16 +47,9 @@ addEventListener('message', async ({ source, data, ports }: MessageEvent<FrameRe
     let error: string | undefined
     try {
       player?.dispose()
-      const current: typeof frame = {}
-      frame = current
       player = mountStage(document.body, data.bundle, {
         ...data.options, fit: 'none',
-        onError: detail => {
-          if (frame !== current) return
-          current.failure ??= new Error(detail.scene + '/' + detail.layer + ': ' + detail.message)
-          for (const controller of renders.values()) controller.abort(current.failure)
-          post({ kind: 'event', revision, type: 'error', detail })
-        },
+        onError: detail => post({ kind: 'event', revision, type: 'error', detail }),
       })
       for (const type of types) player.on(type, detail => post({ kind: 'event', revision, type, detail }))
       for (const { method, args } of data.then ?? []) (player[method] as (...args: unknown[]) => void)(...args)
@@ -75,11 +65,13 @@ addEventListener('message', async ({ source, data, ports }: MessageEvent<FrameRe
     try {
       if (!player || revision !== activeRevision) throw new Error('Replaced by another document')
       if (data.kind === 'rendered') {
-        if (frame.failure) throw frame.failure
+        const failure = player.renderFailure
+        if (failure) throw failure
         const controller = new AbortController()
         renders.set(id, controller)
+        const off = player.on('error', e => controller.abort(new Error(e.scene + '/' + e.layer + ': ' + e.message)))
         try { await rendered(player.element, data.timeout, controller.signal) }
-        finally { renders.delete(id) }
+        finally { off(); renders.delete(id) }
       }
       if (data.kind === 'placement') await player.setPlacement(data.scene, data.layer, data.placement)
       if (data.kind === 'props') await player.setProps(data.scene, data.layer, data.props, data.preview)
@@ -96,9 +88,6 @@ addEventListener('message', async ({ source, data, ports }: MessageEvent<FrameRe
     }
   } else if (data.kind === 'call') {
     try {
-      if (frame.failure && ['seek', 'play', 'next', 'previous', 'goTo', 'show', 'hide', 'signal'].includes(data.method)) {
-        frame.failure = undefined
-      }
       (player?.[data.method] as ((...args: unknown[]) => void) | undefined)?.(...data.args)
     } catch (failure) {
       post({ kind: 'event', revision: data.revision, type: 'error', detail: { scene: '', layer: '', message: String(failure) } })
