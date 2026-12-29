@@ -5,7 +5,7 @@ import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/cl
 import { acceptSignalId } from '../../src/core/data.ts'
 import { DocumentError, validateDocument } from '../../src/core/validate.ts'
 import { matchesSignal, sceneSteps, type Json, type SceneInput, type SignalSample, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
-import { createPlayer, type Placement, type PlacementPlayer } from '../../src/player/index.ts'
+import { createPlayer, type IsolatedPlayer, type Placement } from '../../src/player/index.ts'
 import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, restoreStyles, shortenStyles } from './commands.ts'
 import { blocks, type BlockName } from '../../examples/blocks/index.ts'
 import { loadExample } from './examples.ts'
@@ -141,7 +141,7 @@ export function createStudio(inFrame = false) {
   const locked = reactive(new Set<string>())
   const audioEnabled = ref(false)
   const volume = ref(1)
-  let player: PlacementPlayer | undefined
+  let player: IsolatedPlayer | undefined
   let loadFailed = false
   let container: HTMLElement
   let queue: Promise<unknown> = Promise.resolve()
@@ -155,8 +155,6 @@ export function createStudio(inFrame = false) {
     const line = `${layer}: ${message}`
     if (!failures.value.includes(line)) failures.value = [...failures.value, line].slice(-20)
   }
-  /** Two frames: enough for the player to answer with its new state. */
-  const settle = () => new Promise(resolve => setTimeout(resolve, 60))
 
   function snapshotBundle(next: StageBundle): StageBundle {
     return {
@@ -274,7 +272,7 @@ export function createStudio(inFrame = false) {
       locked.clear()
       Object.assign(selection, { scene: next.scenes[0]?.id ?? '', layer: null, motion: null })
     }
-    if (restart) await settle()
+    if (restart) await player.flush()
   }
 
   async function previewPlacement(next: StageDocument, target: PlacementEdit) {
@@ -496,7 +494,7 @@ export function createStudio(inFrame = false) {
     if (!command.edit) {
       const result = await actions[name]!(args)
       if (command.readOnly) return result
-      if (name !== 'select') await settle()
+      if (name !== 'select') await player?.flush()
       return { ok: true, ...(result as object | undefined), state: state.value, failures: failures.value }
     }
     const before = document.value

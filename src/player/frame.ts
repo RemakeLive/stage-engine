@@ -4,16 +4,20 @@ import { hasInteractiveKeyTarget } from './keyboard.ts'
 import { mountStage } from './stage.ts'
 import type { Placement, PlacementPlayer, PlayerCall, PlayerOptions } from './types.ts'
 
+export type AcknowledgedCall =
+  | { kind: 'placement'; scene: string; layer: string; placement: Placement }
+  | { kind: 'flush' }
+
 export type FrameRequest =
   | { kind: 'load'; revision: number; bundle: StageBundle; options: PlayerOptions; then?: PlayerCall[] }
-  | { kind: 'placement'; revision: number; id: number; scene: string; layer: string; placement: Placement }
+  | (AcknowledgedCall & { revision: number; id: number })
   | { kind: 'hit'; x: number; y: number }
   | ({ kind: 'call'; revision: number } & PlayerCall)
 
 export type FrameReply =
   | { kind: 'ready' }
   | { kind: 'loaded'; revision: number; error?: string }
-  | { kind: 'placed'; revision: number; id: number; error?: string }
+  | { kind: 'acknowledged'; revision: number; id: number; error?: string }
   | { kind: 'event'; revision: number; type: string; detail: unknown }
   | { kind: 'key'; key: string }
 
@@ -38,16 +42,16 @@ addEventListener('message', async ({ source, data, ports }: MessageEvent<FrameRe
       error = failure instanceof Error ? failure.message : String(failure)
     }
     post({ kind: 'loaded', revision, error })
-  } else if (data.kind === 'placement') {
-    const { revision, id, scene, layer, placement } = data
+  } else if (data.kind === 'placement' || data.kind === 'flush') {
+    const { revision, id } = data
     let error: string | undefined
     try {
       if (!player || revision !== activeRevision) throw new Error('Replaced by another document')
-      await player.setPlacement(scene, layer, placement)
+      if (data.kind === 'placement') await player.setPlacement(data.scene, data.layer, data.placement)
     } catch (failure) {
       error = failure instanceof Error ? failure.message : String(failure)
     }
-    post({ kind: 'placed', revision, id, error })
+    post({ kind: 'acknowledged', revision, id, error })
   } else if (data.kind === 'hit' && ports[0]) {
     try {
       ports[0].postMessage(player && hitLayer(player.element, data.x, data.y))
