@@ -76,3 +76,16 @@ test('object filters preserve layer overrides, reject mismatched writes and rese
     })).toThrow('controls.speed.object')
   }
 })
+
+test('editing a shared default leaves source, linked fallbacks and layer overrides intact', () => {
+  const one = editDocument(doc, 'update_layer', { ...card, changes: { props: { speed: 4, on: { $from: 'ready' } } } })
+  const speed = editDocument(one, 'set_control_default', { id: 'Box', name: 'speed', value: 2.5 })
+  const next = editDocument(speed, 'set_control_default', { id: 'Box', name: 'on', value: false })
+  expect(next.components.Box!.source).toEqual(component.source)
+  expect(next.scenes).toEqual(one.scenes)
+  expect(layerControls(next, card).speed?.value).toBe(4)
+  expect(layerControls(next, card).on?.value).toBe(false)
+  expect(layerControls(next, card, { ready: true }).on?.value).toBe(true)
+  expect(layerControls(next, { ...card, layer: 'b' }).speed?.value).toBe(2.5)
+  for (const name of ['speed', 'absent']) expect(() => editDocument(next, 'set_control_default', { id: 'Box', name, value: -1 })).toThrow()
+})

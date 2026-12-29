@@ -18,10 +18,12 @@ test.describe('editor locale', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
     await expect(page.getByLabel('Language')).toHaveValue('en')
     await expect(page.getByLabel('Project name')).toHaveValue('Proyecto de prueba')
-    const outline = page.getByLabel('Contents', { exact: true })
-    await expect(outline.getByRole('button', { name: 'name', exact: true })).toContainText('Nombre')
-    await expect(outline.getByRole('button', { name: 'program', exact: true })).toContainText('Programa')
-    await expect(outline.getByRole('button', { name: 'tuner', exact: true })).toContainText('Frecuencia')
+    // The active scene and its own layer can both be named "program" or "tuner".
+    // Keep the scene scope after reload even when playback advances during the test.
+    const scenes = page.getByLabel('Contents', { exact: true }).locator('.scene')
+    await expect(scenes.getByRole('button', { name: 'name', exact: true })).toContainText('Nombre')
+    await expect(scenes.getByRole('button', { name: 'program', exact: true })).toContainText('Programa')
+    await expect(scenes.getByRole('button', { name: 'tuner', exact: true })).toContainText('Frecuencia')
 
     await expect(page.getByRole('button', { name: 'Export HTML' })).toBeEnabled()
     await page.getByRole('tab', { name: 'Library' }).click()
@@ -33,7 +35,7 @@ test.describe('editor locale', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
     await expect(page.getByRole('button', { name: 'Export HTML' })).toBeEnabled({ timeout: 30_000 })
     await expect(page.getByLabel('Project name')).toHaveValue('Proyecto de prueba')
-    await expect(page.getByLabel('Contents', { exact: true }).getByRole('button', { name: 'program', exact: true })).toContainText('Programa')
+    await expect(scenes.getByRole('button', { name: 'program', exact: true })).toContainText('Programa')
 
     await page.getByLabel('Language').selectOption('es')
     await expect(page.locator('html')).toHaveAttribute('lang', 'es')

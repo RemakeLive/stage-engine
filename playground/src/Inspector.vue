@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t, type Message } from './i18n.ts'
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowLeft, BringToFront, ChevronDown, Settings2, Eye, EyeOff, Copy, Link, Plus, SendToBack, Trash2, Unlink, X } from '@lucide/vue'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowLeft, BringToFront, ChevronDown, Settings2, FileCode2, Eye, EyeOff, Copy, Link, Plus, SendToBack, Trash2, Unlink, X } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { DEFAULT_MOTION_EASING, easings, type MotionStop, type MotionValue } from '../../src/index.ts'
 import Curve from './Curve.vue'
@@ -17,6 +17,7 @@ import { shortenStyles } from './commands.ts'
 import { fromText, toText } from './json.ts'
 import type { Studio } from './studio.ts'
 
+const emit = defineEmits<{ declaration: [component: string, name: string] }>()
 const { studio, view } = defineProps<{ studio: Studio; view: 'design' | 'motion' }>()
 const { layout: document, selection, run } = studio
 
@@ -189,14 +190,14 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
     <button v-if="studio.objects.current" class="picked-object" :title="t('Volver') + ' (Esc)'" @click="studio.objects.up()">
       <ArrowLeft />{{ studio.objects.current.name }}
     </button>
-    <PropertyControls v-if="Object.keys(objectControls).length" :key="propContext + '/' + picked" :studio="studio" :scene="scene.id" :layer="layer" :controls="objectControls" />
+    <PropertyControls @declaration="emit('declaration', layer.component, $event)" v-if="Object.keys(objectControls).length" :key="propContext + '/' + picked" :studio="studio" :scene="scene.id" :layer="layer" :controls="objectControls" />
     <details v-if="Object.keys(otherControls).length" @toggle="showOthers = ($event.target as HTMLDetailsElement).open">
       <summary><h3>{{ t(picked ? 'Otros objetos' : 'Objetos') }}</h3><ChevronDown /></summary>
-      <PropertyControls v-if="showOthers" :key="propContext + '/' + picked" :studio="studio" :scene="scene.id" :layer="layer" :controls="otherControls" />
+      <PropertyControls @declaration="emit('declaration', layer.component, $event)" v-if="showOthers" :key="propContext + '/' + picked" :studio="studio" :scene="scene.id" :layer="layer" :controls="otherControls" />
     </details>
     <details open>
       <summary><h3>{{ t('Contenido') }}</h3><ChevronDown /></summary>
-      <PropertyControls v-if="Object.keys(layerControls).length" :key="propContext" :studio="studio" :scene="scene.id" :layer="layer" :controls="layerControls" />
+      <PropertyControls @declaration="emit('declaration', layer.component, $event)" v-if="Object.keys(layerControls).length" :key="propContext" :studio="studio" :scene="scene.id" :layer="layer" :controls="layerControls" />
       <p v-if="!Object.keys(controls).length && !Object.keys(extraProps).length" class="hint">{{ t('El componente no recibe propiedades.') }}</p>
       <div v-for="(value, name) in extraProps" :key="`${propContext}/${name}`" class="prop" :data-property="name" :class="{ linked: binding(value), compact: !binding(value) && (isColor(String(name), value) || isNumber(value)) }">
         <Field v-if="binding(value)" :label="t('{name}: dato de la señal', { name: nameOf(name) })" :value="binding(value)!.$from" @change="$event && updateLayer({ props: { [name]: { ...binding(value), $from: $event } } })" />
@@ -207,6 +208,7 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
         <JsonField v-else-if="isJsonProp(value)" :label="nameOf(name)" :value="value" @change="updateLayer({ props: { [name]: $event } })" />
         <Field v-else :label="nameOf(name)" :type="isColor(String(name), value) ? 'color' : isNumber(value) ? 'number' : 'text'" :value="toText(value)" @change="updateLayer({ props: { [name]: typeof value === 'string' ? String($event ?? '') : typeof value === 'number' ? ($event ?? 0) : fromText(String($event ?? '')) } })" />
         <span class="tools">
+          <button class="icon" :aria-label="t('Ver declaración de {name}', { name: String(name) })" :title="t('Ver declaración de {name}', { name: String(name) })" @click="emit('declaration', layer.component, String(name))"><FileCode2 /></button>
           <button class="icon" :aria-pressed="!!binding(value)" :aria-label="t(binding(value) ? 'Usar un valor fijo en {name}' : 'Enlazar {name}', { name: String(name) })" :title="binding(value) ? t('Usar un valor fijo') : t('Leer el dato de la señal')" @click="linkProp(String(name), value, !binding(value))"><Unlink v-if="binding(value)" /><Link v-else /></button>
           <button class="icon" :aria-label="t('Eliminar la propiedad {name}', { name: String(name) })" :title="t('Eliminar propiedad')" @click="updateLayer({ props: { [name]: null } })"><X /></button>
         </span>
