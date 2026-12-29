@@ -1,4 +1,5 @@
 import { reactive, readonly, ref, shallowRef } from 'vue'
+import { previewEdit } from './preview-edits.ts'
 import animation from '../../examples/animation/document.ts'
 import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
 import { validateDocument } from '../../src/core/validate.ts'
@@ -22,7 +23,28 @@ type Args = Record<string, any>
 
 // These are the inputs that determine component code, scoped styles and linked modules.
 const sourceKey = (doc: StageDocument) => JSON.stringify([doc.components, doc.theme])
-const animationKey = import.meta.env.PROD ? sourceKey(animation) : undefined
+// Always derive changes from the original sources. A restored project may have
+// a matching name but a completely different script or theme.
+type Preview = Pick<StageBundle, 'components' | 'modules'>
+let opening: Preview | undefined
+
+function openingComponent(id: string, source: string) {
+  if (!opening || !Object.hasOwn(animation.components, id)) return
+  return previewEdit(animation.components[id]!.source, source, opening.components[id]!)
+}
+
+function editedPreview(next: StageDocument): Preview | undefined {
+  if (!opening || next.theme !== animation.theme) return
+  const entries = Object.entries(next.components)
+  if (entries.length !== Object.keys(animation.components).length) return
+  const components: StageBundle['components'] = {}
+  for (const [id, { source }] of entries) {
+    const result = openingComponent(id, source)
+    if (!result) return
+    components[id] = result
+  }
+  return { components, modules: opening.modules }
+}
 
 function createFrameCompiler(): WorkerCompiler {
   // An opaque iframe cannot construct a same-origin module worker.
@@ -105,10 +127,12 @@ export function createStudio(inFrame = false) {
   async function compile(next: StageDocument, sources: string): Promise<StageBundle> {
     // Layout, timing and props affect the document, not the generated component code.
     const cached = loaded && sources === loadedSources ? loaded : undefined
-    // A saved copy can also use the build artifacts if its sources and theme still match.
-    if (cached || sources === animationKey) {
+    if (import.meta.env.PROD && !opening && Object.keys(animation.components).every(id => Object.hasOwn(next.components, id))) {
+      opening = (await import('./animation.generated.ts')).default
+    }
+    const artifacts = cached ?? editedPreview(next)
+    if (artifacts) {
       const { components, theme, ...scene } = validateDocument(next)
-      const artifacts = cached ?? (await import('./animation.generated.ts')).default
       return snapshotBundle({ ...artifacts, version: 1, document: structuredClone(scene) })
     }
     if (warming) await warming
@@ -306,7 +330,8 @@ export function createStudio(inFrame = false) {
 
   return {
     audioEnabled, volume,
-    prepareCompiler() {
+    prepareCompiler(id: string, source: string) {
+      if (openingComponent(id, source)) return
       if (!compiler) warming = warmup()
     },
     async enableAudio() {
