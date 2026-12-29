@@ -41,24 +41,26 @@ const sourceKey = (doc: StageDocument) => JSON.stringify([doc.components, doc.th
 // Always derive changes from the original sources. A restored project may have
 // a matching name but a completely different script or theme.
 type Preview = Pick<StageBundle, 'components' | 'modules'>
-let opening: Preview | undefined
+type Precompiled = { original: StageDocument; artifacts: Preview }
+let opening: Precompiled | undefined
+let enginePreview: Precompiled | undefined
 
-function openingComponent(id: string, source: string) {
-  if (!opening || !Object.hasOwn(animation.components, id)) return
-  return previewEdit(animation.components[id]!.source, source, opening.components[id]!)
+function precompiledComponent(preview: Precompiled | undefined, id: string, source: string) {
+  if (!preview || !Object.hasOwn(preview.original.components, id)) return
+  return previewEdit(preview.original.components[id]!.source, source, preview.artifacts.components[id]!)
 }
 
-function editedPreview(next: StageDocument): Preview | undefined {
-  if (!opening || next.theme !== animation.theme) return
+function editedPreview(preview: Precompiled | undefined, next: StageDocument): Preview | undefined {
+  if (!preview || next.theme !== preview.original.theme) return
   const entries = Object.entries(next.components)
-  if (entries.length !== Object.keys(animation.components).length) return
+  if (entries.length !== Object.keys(preview.original.components).length) return
   const components: StageBundle['components'] = {}
   for (const [id, { source }] of entries) {
-    const result = openingComponent(id, source)
+    const result = precompiledComponent(preview, id, source)
     if (!result) return
     components[id] = result
   }
-  return { components, modules: opening.modules }
+  return { components, modules: preview.artifacts.modules }
 }
 
 function createFrameCompiler(): WorkerCompiler {
@@ -166,13 +168,20 @@ export function createStudio(inFrame = false) {
     // Layout, timing and props affect the document, not the generated component code.
     const cached = loaded && sources === loadedSources ? loaded : undefined
     if (import.meta.env.PROD && !opening && Object.keys(animation.components).every(id => Object.hasOwn(next.components, id))) {
-      opening = (await import('./animation.generated.ts')).default
+      opening = { original: animation, artifacts: (await import('./animation.generated.ts')).default }
     }
-    let artifacts = cached ?? editedPreview(next)
-    // Load the engine example lazily, and never reuse its code for a modified project.
-    if (!artifacts && import.meta.env.PROD && Object.hasOwn(next.components, 'Motor')) {
-      const { default: engine } = await import('../../examples/engine/document.ts')
-      if (sources === sourceKey(engine)) artifacts = (await import('./engine.generated.ts')).default
+    let artifacts = cached ?? editedPreview(opening, next) ?? editedPreview(enginePreview, next)
+    if (!artifacts && !enginePreview && import.meta.env.PROD && Object.hasOwn(next.components, 'Motor')) {
+      const { default: original } = await import('../../examples/engine/document.ts')
+      const motor = original.components.Motor.source
+      const style = '<style scoped>'
+      const start = motor.lastIndexOf(style)
+      const source = next.components.Motor!.source
+      const compatible = source === motor || (start >= 0 && source.startsWith(motor.slice(0, start + style.length)))
+      if (compatible && next.theme === (original as StageDocument).theme && Object.keys(next.components).length === 1) {
+        enginePreview = { original, artifacts: (await import('./engine.generated.ts')).default }
+        artifacts = editedPreview(enginePreview, next)
+      }
     }
     if (artifacts) {
       const { components, theme, ...scene } = validateDocument(next)
@@ -509,7 +518,7 @@ export function createStudio(inFrame = false) {
   return {
     audioEnabled, volume,
     prepareCompiler(id: string, source: string) {
-      if (openingComponent(id, source)) return
+      if (precompiledComponent(opening, id, source) || precompiledComponent(enginePreview, id, source)) return
       if (!compiler) warming = warmup()
     },
     async enableAudio() {
