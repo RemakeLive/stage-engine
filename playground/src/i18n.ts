@@ -42,6 +42,7 @@ const translations = {
   "Contenido y biblioteca": "Contents and library",
   "Capas": "Layers",
   "Objetos": "Objects",
+  "Otros objetos": "Other objects",
   "Biblioteca": "Library",
   "Cerrar el aviso": "Dismiss notice",
   "Tiempo, señales y audio": "Time, signals and audio",

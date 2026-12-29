@@ -108,6 +108,8 @@ export interface Scene {
 interface ControlLabel {
   label?: string
   group?: string
+  /** Highlight this prop when inspecting this data-stage-object, data-motion or picker ID. */
+  object?: string
 }
 
 export type PropertyControl = ControlLabel & (

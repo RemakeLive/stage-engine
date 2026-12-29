@@ -53,3 +53,26 @@ test('the schema, authored overrides and linked fallbacks all validate before an
     }
   }
 })
+
+test('object filters preserve layer overrides, reject mismatched writes and reset only the targeted part', () => {
+  const document = editDocument(doc, 'set_component', {
+    id: 'Box', source: component.source, controls: {
+      ...controls, speed: { ...controls.speed, object: 'rotor' }, body: { ...controls.body, object: 'shell' },
+    },
+  })
+  const rotor = { ...card, object: 'rotor' }
+  const edited = editDocument(document, 'set_control', { ...rotor, name: 'speed', value: 1.5 })
+  expect(Object.keys(layerControls(edited, rotor))).toEqual(['speed'])
+  expect(layerControls(edited, rotor).speed).toMatchObject({ object: 'rotor', override: 1.5 })
+  expect(layerControls(edited, { ...rotor, layer: 'b' }).speed!.value).toBe(1)
+  expect(layerControls(edited, card).speed!.value).toBe(1.5)
+  expect(editDocument(edited, 'set_control', { ...rotor, name: 'speed', value: null })).toEqual(document)
+  for (const name of ['body', 'on']) {
+    expect(() => editDocument(edited, 'set_control', { ...rotor, name, value: null })).toThrow('rotor')
+  }
+  for (const object of ['', ' ', 123, 'x'.repeat(257)]) {
+    expect(() => editDocument(document, 'set_component', {
+      id: 'Box', source: component.source, controls: { speed: { ...controls.speed, object } },
+    })).toThrow('controls.speed.object')
+  }
+})

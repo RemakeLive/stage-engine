@@ -114,7 +114,7 @@ A motion animates any property of the layer (`target: 'root'`, the default) or o
 
 Components can use `useLayer()` (time, duration, data, step), `onFrame()` and `useStage()` from `@remakelive/stage-engine/component`. CSS animations follow pause, seek and rate. Timers and other animation libraries keep their own clock unless you drive them from `onFrame()`.
 
-### Typed layer controls
+### Typed layer and object controls
 
 Declare optional `controls` next to a component's `source`. Keys match its Vue props. The editor reads the JSON declarations without running the SFC. Each layer inherits the defaults and saves its own overrides in `props`.
 
@@ -130,6 +130,8 @@ const controls: Record<string, PropertyControl> = {
 ```
 
 Labels and groups are optional. Numbers accept optional limits and a positive step measured from `min` (or zero). Two limits enable the slider. Colors use `#RRGGBB` and options are distinct nonempty strings. Invalid declarations or overrides reject the edit. A signal value outside the declared type, range or options uses the linked fallback, then the component default.
+
+Set the optional `object` on a control to a stable `data-stage-object`, `data-motion` or `useObjectPicker` ID. Selecting that object brings its controls above the layer fields. The Objects section also lets you reset hidden parts. Prop names remain unique across the component and values stay on the layer. In **Engine build**, pause at 4717 ms and select **Lente**. Run `get_controls {"scene":"engine","layer":"motor","object":"lens"}` to inspect its axial offset. Try `set_control {"scene":"engine","layer":"motor","object":"lens","name":"lensOffset","value":0.5}`. An explicit object guards against editing a different part.
 
 In **Engine build**, select **Motor** and adjust the camera, part spacing and shell tint while paused. `get_controls {"scene":"engine","layer":"motor"}` returns the declarations, effective values and saved overrides. `set_control {"scene":"engine","layer":"motor","name":"camera","value":30}` edits one instance. On a linked prop it edits the fallback. Pass `null` to reset it while keeping `$from`. Use `update_layer` to explicitly replace a link. `set_component` accepts `controls` and preserves an existing declaration on source-only edits.
 

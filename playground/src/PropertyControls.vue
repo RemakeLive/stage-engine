@@ -58,7 +58,8 @@ watch(() => studio.document.value, cancel, { flush: 'sync' })
 async function set(name: string, value: string | number | boolean | null) {
   const revision = studio.projectRevision.value
   previewing = false
-  const accepted = await studio.run('set_control', { ...target(), name, value }, revision)
+  const object = controls[name]?.object
+  const accepted = await studio.run('set_control', { ...target(), name, value, ...(object && { object }) }, revision)
   if (!accepted && studio.projectRevision.value === revision) {
     reset.value++
     studio.previewProps(scene, layer.id, layer.props ?? {})
