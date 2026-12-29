@@ -7,7 +7,9 @@ export function frameSequence(document: StageBundle['document'], options: unknow
     throw new Error('Las opciones admitidas son start, end, fps y width, con valores numéricos')
   }
   const chapters = document.sequence?.scenes.map(id => document.scenes.find(scene => scene.id === id))
-  if (!chapters?.length || chapters.some(scene => !scene?.duration || scene.loop)) {
+  // A single looping chapter has a seekable first cycle. Later chapters after
+  // a looping chapter are unreachable without external input.
+  if (!chapters?.length || chapters.some(scene => !scene?.duration || (scene.loop && chapters.length > 1))) {
     throw new Error('La captura por fotogramas requiere una secuencia con duración finita')
   }
   const duration = chapters.reduce((time, scene) => time + scene!.duration!, 0)

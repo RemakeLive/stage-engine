@@ -17,6 +17,7 @@ type CapturePage = typeof globalThis & {
   renderStage(request: unknown): Promise<string[]>
   stageSeek(time: number): Promise<string[]>
   stageFailures(): Promise<string[]>
+  stageAudio(start: number, samples: number): string | undefined
 }
 
 async function readJson(request: IncomingMessage) {
@@ -149,14 +150,25 @@ export function controlServer(): Plugin {
       const { bundle } = await ask('snapshot') as CaptureRequest
       stop.signal.throwIfAborted()
       const { timeAt, ...plan } = frameSequence(bundle.document, args)
+      const audio = request.headers['x-stage-audio'] === 'pcm'
       page = await openPage(plan.width, plan.height)
       stop.signal.throwIfAborted()
       const initial = await prepareCapture(page, `http://localhost:${request.socket.localPort}`, {
-        bundle, position: { current: null, open: [] }, clockAutomatic: true,
+        bundle, position: { current: null, open: [] }, clockAutomatic: true, audio,
       })
       if (initial.length) throw new Error(initial.join('\n'))
       response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
-      await send({ type: 'sequence', ...plan })
+      await send({ type: 'sequence', ...plan, ...(audio && { audio: 'pcm' }) })
+      if (audio) {
+        const total = Math.ceil((plan.end - plan.start) * 48)
+        for (let offset = 0; offset < total; offset += 48000) {
+          stop.signal.throwIfAborted()
+          const pcm = await page.evaluate(({ start, samples }) => (globalThis as CapturePage).stageAudio(start, samples),
+            { start: plan.start + offset / 48, samples: Math.min(48000, total - offset) })
+          if (!pcm) break
+          await send({ type: 'audio', pcm })
+        }
+      }
       for (; index < plan.count; index++) {
         stop.signal.throwIfAborted()
         const time = timeAt(index)

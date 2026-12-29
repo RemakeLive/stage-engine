@@ -225,10 +225,22 @@ Use `stage-engine call get_document '{"sources":true}' > project.json` to save a
 
 ### Export PNG frames from the local editor
 
-With the local editor open on a finite sequence, run `stage-engine frames ./engine-frames '{"start":0,"end":5400,"fps":60,"width":1920}'`. Install Chromium with `npx playwright install chromium` if it is unavailable. The output directory must be new. Timestamps are milliseconds and the end is exclusive, so this example writes 324 images numbered from zero. When you omit options, the command captures the whole sequence at 60 fps and uses the project width, up to 1920 pixels. Press Ctrl+C to cancel and keep the files already written.
+With the local editor open on a finite sequence or a single looping chapter (one cycle), run `stage-engine frames ./engine-frames '{"start":0,"end":5400,"fps":60,"width":1920}'`. Install Chromium with `npx playwright install chromium` if it is unavailable. The output directory must be new. Timestamps are milliseconds and the end is exclusive, so this example writes 324 images numbered from zero. When you omit options, the command captures the whole sequence at 60 fps and uses the project width, up to 1920 pixels. Press Ctrl+C to cancel and keep the files already written.
 
 Each PNG is rendered at its Stage timestamp in a separate paused player. The sequence and scenes opened automatically share the same capture clock. Components can signal asynchronous drawing with `aria-busy="true"` until it finishes. Author procedural motion from the Stage clock and use fixed seeds when you need repeatable frames. The capture samples the sequence without replaying external signals, and exports image frames without audio. Use the local development or preview server to access the capture endpoint.
 
+### Encode a local video
+
+Install FFmpeg on `PATH` and run one of these commands against the local editor. The video command accepts the same range, frame rate and width as the PNG command.
+
+```sh
+stage-engine video ./motor.mp4 '{"fps":60,"width":978}'
+stage-engine video ./overlay.webm '{"start":250,"end":2250,"fps":30,"audio":false}'
+```
+
+MP4 uses H.264 (`libx264`) with AAC and pads odd dimensions to even sizes. Use a solid project background for MP4. WebM uses VP9 (`libvpx-vp9`) with Opus and preserves transparency in players with alpha support. The video runs for the number of captured frames divided by the requested fps. Align the range to whole frames for an exact duration.
+
+Audio defaults to embedded mono or stereo tracks from the sequence and scenes opened on load. The capture page mixes them at 48 kHz from the same project snapshot, including offsets, fades, mutes and loops. External audio requires embedding or `"audio":false`. The CLI streams PNGs to FFmpeg and uses temporary disk space next to the destination for PCM (192 kB per second) and the encoded file. It publishes the completed file with an exclusive hard link, so the filesystem must support hard links. Ctrl+C cancels the export. An existing file stays untouched. GitHub Pages and the standalone HTML include no encoder.
 
 The server only controls the editor, on your machine. It has no authentication: do not expose the port to a network that you do not trust.
 

@@ -8,6 +8,7 @@ export interface CaptureRequest {
   position: Position
   /** Sequence sampling also moves scenes that opened when playback started. */
   clockAutomatic?: true
+  audio?: boolean
 }
 
 let player: IsolatedPlayer | undefined
@@ -20,7 +21,10 @@ async function stageFailures() {
   return failures.splice(0)
 }
 
-async function renderStage({ bundle, position, clockAutomatic }: CaptureRequest) {
+let sample: ((start: number, samples: number) => string) | undefined
+
+async function renderStage({ bundle, position, clockAutomatic, audio }: CaptureRequest) {
+  sample = audio ? await (await import('./capture-audio.ts')).captureAudio(bundle.document) : undefined
   failures = []
   automatic = clockAutomatic ? bundle.document.scenes.filter(scene => scene.start === 'load') : []
   openAutomatic = new Set(automatic.map(scene => scene.id))
@@ -98,5 +102,6 @@ Object.assign(globalThis, {
   renderStage,
   stageSeek,
   stageFailures,
+  stageAudio: (start: number, samples: number) => sample?.(start, samples),
   ...(import.meta.env.DEV && { listThumbnails: async () => (await prepared()).names, renderThumbnail: async (name: string) => (await prepared()).render(name) }),
 })
