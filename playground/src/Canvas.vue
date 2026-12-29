@@ -3,7 +3,7 @@ import { t, type Message } from './i18n.ts'
 import { ChevronDown, Grid3X3, Hand, Ratio, Magnet, Maximize, Minimize, Minus, Plus, ScanLine } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Layer } from '../../src/index.ts'
-import { pick } from './pick.ts'
+import { pick, type Hit } from './pick.ts'
 import { labelOf } from './colors.ts'
 import type { Studio } from './studio.ts'
 
@@ -65,6 +65,23 @@ function visible(layer: Layer) {
   return !layer.hidden && layer.opacity !== 0 && time !== undefined && time >= (layer.start ?? 0)
     && (layer.end == null || time < layer.end || (time === layer.end && layer.end === scene.value?.duration))
 }
+const objects = studio.objects
+const selectedLayer = computed(() => scene.value?.layers.find(item => item.id === selection.layer))
+const present = computed(() => selectedLayer.value && visible(selectedLayer.value))
+watch([() => selection.scene, () => selection.layer, projectRevision, present], objects.clear, { flush: 'sync' })
+// Bounds are in document coordinates. Read them once at rest, never on playback ticks.
+watch([document, present, () => selection.scene, () => selection.layer, () => state.value?.playing ? null : active.value?.time], () => {
+  const iframe = stage.value?.querySelector('iframe')
+  if (iframe && present.value && selection.layer) void objects.load(iframe, selection.scene, selection.layer)
+}, { flush: 'post' })
+const objectBox = computed(() => {
+  const bounds = objects.current?.bounds
+  if (!bounds || state.value?.playing || moved.value) return
+  return {
+    left: bounds.x * scale.value + 'px', top: bounds.y * scale.value + 'px',
+    width: bounds.width * scale.value + 'px', height: bounds.height * scale.value + 'px',
+  }
+})
 const boxes = computed(() => {
   if (!scene.value || !(selection.layer || hover.value)) return []
   return scene.value.layers.filter(layer =>
@@ -257,8 +274,11 @@ function drag(event: PointerEvent, direct?: Layer, edges?: [x: number, y: number
   return capture(event, async (valid, project) => {
     if (panMode.value) return pan(event)
     const frame = stage.value?.querySelector('iframe')
-    const at = direct ? { scene: selection.scene, layer: direct.id } : frame && await pick(frame, event)
-    if (!valid() || at === undefined) return
+    const previousScene = selection.scene
+    const before = state.value?.playing ? undefined : state.value?.time
+    const at: Hit | null | undefined = direct ? { scene: selection.scene, layer: direct.id } : frame && await pick(frame, event)
+    if (before !== undefined && before !== state.value?.time) return
+    if (!valid() || at === undefined || previousScene !== selection.scene) return
     if (!at) {
       const args = { scene: selection.scene }
       if (event.pointerType === 'touch' && canPan.value) return pan(event, () => run('select', args, project))
@@ -267,9 +287,18 @@ function drag(event: PointerEvent, direct?: Layer, edges?: [x: number, y: number
     }
     const layer = direct ?? document.value.scenes.find(row => row.id === at.scene)?.layers.find(item => item.id === at.layer)
     if (!layer || layer.hidden) return
-    if (selection.scene !== at.scene || selection.layer !== at.layer) void run('select', at, project)
+    const address = { scene: at.scene, layer: at.layer }
+    const sameLayer = selection.scene === at.scene && selection.layer === at.layer
+    if (!sameLayer || (at.matches?.length && selection.motion !== null)) {
+      if (!await run('select', address, () => valid() && project === projectRevision.value) || !valid()) return
+    }
+    if (!direct) {
+      objects.hit(at.matches, event.altKey)
+      // A new object may have appeared since this layer was last inspected.
+      if (frame && sameLayer && at.matches?.length && !objects.current) void objects.load(frame, at.scene, at.layer)
+    }
     if (locked.has(`${at.scene}/${at.layer}`)) return
-    return layerDrag(event, layer, at, project, edges)
+    return layerDrag(event, layer, address, project, edges)
   })
 }
 
@@ -409,6 +438,9 @@ const handles: Array<[string, number, number]> = [['nw', -1, -1], ['n', 0, -1], 
             </template>
           </div>
         </template>
+        <div v-if="objectBox" class="object-box" :style="objectBox" :data-object="objects.current?.id">
+          <span>{{ objects.current?.name }}</span>
+        </div>
         <u v-for="x in guides.x" :key="`x${x}`" class="x" :style="{ left: `${x * scale}px` }" /><u v-for="y in guides.y" :key="`y${y}`" class="y" :style="{ top: `${y * scale}px` }" />
         <output v-if="moved" class="measure">{{ moved.x }}, {{ moved.y }} · {{ moved.width }} × {{ moved.height }}{{ moved.rotate ? ` · ${moved.rotate}°` : '' }}</output>
       </div>
@@ -417,6 +449,8 @@ const handles: Array<[string, number, number]> = [['nw', -1, -1], ['n', 0, -1], 
 </template>
 
 <style scoped>
+.object-box { position: absolute; z-index: 4; pointer-events: none; outline: 1px solid var(--accent); box-shadow: 0 0 0 2px #0006 }
+.object-box span { position: absolute; left: -1px; bottom: 100%; padding: 2px 6px; font-size: 12px; white-space: nowrap; background: var(--accent); color: var(--on-accent) }
 .stage { touch-action: none }
 .stage.movable { cursor: move }
 .pan-mode .stage { cursor: grab }

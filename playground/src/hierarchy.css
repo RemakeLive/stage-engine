@@ -10,6 +10,11 @@
 .outline .layer .grip { width: 12px }
 .outline .layer .tools .icon, .outline .components .item:focus-within .icon { opacity: 1 }
 .outline .layer.chosen { background: color-mix(in srgb, var(--label) 18%, transparent) }
+.outline .objects { display: grid; grid-template-columns: minmax(0,1fr); margin: 2px 0 4px 15px; padding-left: 4px; border-left: 1px solid var(--line); max-height: 200px; overflow: auto }
+.outline .objects button { display: block; min-height: 26px; padding-inline: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; background: none; color: var(--muted) }
+.outline .objects button.child { padding-left: 22px }
+.outline .objects button[aria-pressed=true], .panel .picked-object { background: var(--raised); color: var(--accent-text) }
+.panel .picked-object { min-width: 0; justify-content: flex-start; overflow: hidden; gap: 6px }
 .outline .insert-block { background: none; color: var(--muted); padding-inline: 5px; margin-top: 4px }
 .outline .insert-block:hover { color: var(--text) }
 .outline .add { margin-top: 4px }

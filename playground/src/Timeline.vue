@@ -217,7 +217,7 @@ const targetOf = (motion: Motion) => motion.target ?? t('capa')
       </div>
       <div v-for="layer in layers" :key="layer.id" class="track" :class="{ chosen: selection.layer === layer.id }" :style="{ height: `${rowHeight(layer)}px`, '--label': labelOf(scene, layer.id) }">
         <div class="clip" :class="{ hidden: layer.hidden }" :data-bar="layer.id" :style="{ left: percent(bounds(layer).start), width: percent(bounds(layer).end - bounds(layer).start) }" @pointerdown="grab($event, layer, null, 'move')">
-          <span :title="layer.name ?? layer.id">{{ layer.name ?? layer.id }}</span>
+          <span :title="layer.name ?? layer.id">{{ layer.name ?? layer.id }}<b v-if="selection.layer === layer.id && studio.objects.current"> › {{ studio.objects.current.name }}</b></span>
           <i class="edge" @pointerdown.stop="grab($event, layer, null, 'start')" /><i class="edge end" @pointerdown.stop="grab($event, layer, null, 'end')" />
         </div>
         <div v-for="(motion, i) in layer.motions" :key="i" class="motion" :class="{ selected: selection.layer === layer.id && selection.motion === i, exit: motion.at === 'end', step: typeof motion.at === 'number' }" :style="{ ...(selection.layer === layer.id && { top: `${motionTop(i)}px` }), ...motionBounds(layer, motion) }" :title="`${targetOf(motion)}: ${Object.keys(motion.properties).join(', ')}`"
