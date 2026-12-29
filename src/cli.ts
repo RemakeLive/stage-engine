@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { checkArgs, commands, editDocument, emptyDocument } from './control/commands.ts'
 import { validateDocument, type StageDocument } from './index.ts'
@@ -10,6 +10,7 @@ const help = `stage-engine <orden>
   validate <archivo.json>                  Comprueba un documento
   edit <archivo.json> <comando> [json]     Aplica un comando al archivo
   build <archivo.json> <salida.html>       Compila un HTML que funciona sin conexión
+  --version                                Muestra la versión instalada
   commands                                 Lista los comandos y sus argumentos en JSON
   call <comando> [json] [--url <url>]      Ejecuta un comando en el editor abierto
   pipe [--url <url>]                       Lee { "id", "name", "args" } por línea y responde { "id", "result" } o { "id", "error" }
@@ -17,10 +18,31 @@ const help = `stage-engine <orden>
 
 Usa - como json para leerlo de la entrada estándar. La url es http://localhost:4180/control si se omite.`
 
-const argv = process.argv.slice(2)
-const option = argv.indexOf('--url')
-const [url = 'http://localhost:4180/control'] = option < 0 ? [] : argv.splice(option, 2).slice(1)
-const [order, ...rest] = argv
+function parseArgs(argv: string[]) {
+  const option = argv.indexOf('--url')
+  let url = 'http://localhost:4180/control'
+  if (option !== -1) {
+    const value = required(argv[option + 1], 'la URL del editor')
+    if (!/^https?:\/\//i.test(value) || !URL.canParse(value)) throw new Error('Se esperaba una URL HTTP o HTTPS para --url')
+    url = value
+    argv.splice(option, 2)
+  }
+  const [order, ...rest] = argv
+  const limits = new Map([['new', 1], ['validate', 1], ['edit', 3], ['build', 2], ['commands', 0], ['call', 2], ['pipe', 1]])
+  if (order === '--version' || order === '-v') {
+    if (option !== -1 || rest.length) throw new Error('Argumentos inesperados para --version')
+    return { order: 'version', rest, url }
+  }
+  if (!order || ['help', '-h', '--help'].includes(order)) return { order: 'help', rest, url }
+  const limit = limits.get(order)
+  if (limit === undefined) throw new Error(`Orden desconocida: ${order}\n\n${help}`)
+  if (option !== -1 && order !== 'call' && !(order === 'pipe' && !rest.length)) {
+    throw new Error('Usa --url solo con call o pipe sin archivo')
+  }
+  if (rest.length > limit || rest.some(arg => arg.startsWith('--'))) throw new Error(`Argumentos inesperados para ${order}\n\n${help}`)
+  return { order, rest, url }
+}
+
 const print = (value: unknown) => process.stdout.write(`${JSON.stringify(value)}\n`)
 const write = (file: string, document: StageDocument) => writeFile(file, `${JSON.stringify(document, null, 2)}\n`)
 const read = async (file: string) => validateDocument(JSON.parse(await readFile(required(file, 'un archivo'), 'utf8')))
@@ -33,11 +55,11 @@ function required(value: string | undefined, what: string) {
 async function json(text = '{}') {
   if (text !== '-') return JSON.parse(text)
   let input = ''
-  for await (const chunk of process.stdin) input += chunk
+  for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk
   return JSON.parse(input)
 }
 
-async function call(name: string, args: unknown) {
+async function call(url: string, name: string, args: unknown) {
   const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, args }) })
     .catch(() => { throw new Error(`No hay un editor en ${url}`) })
   const reply = await response.json().catch(() => null)
@@ -54,17 +76,20 @@ function edit(document: StageDocument, name: string, args: any = {}) {
   return editDocument(document, name, args)
 }
 
-async function pipe(file?: string) {
+async function pipe(url: string, file?: string) {
   let document = file === undefined ? undefined : await read(file)
   for await (const line of createInterface({ input: process.stdin })) {
     if (!line.trim()) continue
     let id: unknown = null
     try {
       const request = JSON.parse(line)
-      id = request.id ?? null
-      if (!document) print({ id, result: (await call(request.name, request.args)) ?? null })
-      else if (request.name === 'get_document') print({ id, result: document })
-      else {
+      id = request?.id ?? null
+      if (typeof request?.name !== 'string' || !request.name) throw new Error('Falta el nombre del comando')
+      if (!document) print({ id, result: (await call(url, request.name, request.args)) ?? null })
+      else if (request.name === 'get_document') {
+        checkArgs(request.args === undefined ? {} : request.args, commands.get_document!.input)
+        print({ id, result: document })
+      } else {
         const next = edit(document, request.name, request.args)
         await write(file!, next)
         document = next
@@ -77,20 +102,31 @@ async function pipe(file?: string) {
 }
 
 try {
-  if (order === 'new') await write(required(rest[0], 'un archivo'), emptyDocument())
+  const { order, rest, url } = parseArgs(process.argv.slice(2))
+  if (order === 'version') console.log(JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version)
+  else if (order === 'new') await write(required(rest[0], 'un archivo'), emptyDocument())
   else if (order === 'validate') print({ ok: true, scenes: (await read(rest[0]!)).scenes.length })
   else if (order === 'edit') {
     await write(rest[0]!, edit(await read(rest[0]!), required(rest[1], 'un comando'), await json(rest[2])))
     print({ ok: true })
   } else if (order === 'build') {
+    const input = required(rest[0], 'un archivo')
     const output = required(rest[1], 'la salida')
+    // A different spelling, symlink or hard link can still point at the project itself.
+    const source = await stat(input)
+    const target = await stat(output).catch(error => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    if (target && target.dev === source.dev && target.ino === source.ino) {
+      throw new Error('Elige otro archivo de salida para conservar el proyecto')
+    }
     const [{ createNodeCompiler }, { exportHtml }] = await Promise.all([import('./compiler/node.ts'), import('./export.ts')])
-    const html = exportHtml(await (await createNodeCompiler()).compile(await read(rest[0]!)), { keyboard: true })
+    const html = exportHtml(await (await createNodeCompiler()).compile(await read(input)), { keyboard: true })
     await writeFile(output, html)
     print({ ok: true, file: output, bytes: Buffer.byteLength(html) })
   } else if (order === 'commands') print(Object.entries(commands).map(([name, { description, input, edit }]) => ({ name, description, input, file: !!edit })))
-  else if (order === 'call') print((await call(required(rest[0], 'un comando'), await json(rest[1]))) ?? null)
-  else if (order === 'pipe') await pipe(rest[0])
+  else if (order === 'call') print((await call(url, required(rest[0], 'un comando'), await json(rest[1]))) ?? null)
+  else if (order === 'pipe') await pipe(url, rest[0])
   else console.log(help)
 } catch (error) {
   console.error((error as Error).message)

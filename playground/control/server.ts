@@ -6,6 +6,7 @@ import { checkArgs, commands } from '../src/commands.ts'
 import { mcp, type Call } from './mcp.ts'
 
 interface Pending {
+  page: ServerResponse
   resolve(result: any): void
   reject(error: Error): void
 }
@@ -42,13 +43,12 @@ export function controlServer(): Plugin {
         pending.delete(id)
         action()
       }
-      pending.set(id, { resolve: result => finish(() => resolve(result)), reject: error => finish(() => reject(error)) })
+      pending.set(id, { page, resolve: result => finish(() => resolve(result)), reject: error => finish(() => reject(error)) })
       page.write(`data: ${JSON.stringify({ id, name, args })}\n\n`)
     })
   }
 
   async function capture(args: any = {}, origin: string) {
-    checkArgs(args, commands.capture!.input)
     const { bundle, position, samples } = await ask('snapshot') as CaptureRequest & { samples: Record<string, any> }
     if (args.scene !== undefined) {
       const { document } = bundle
@@ -79,7 +79,11 @@ export function controlServer(): Plugin {
   }
 
   /** The only entrance to the page: every transport ends here. */
-  const call: Call = (name, args, origin) => (name === 'capture' ? capture(args, origin) : ask(name, args))
+  const call: Call = async (name, args = {}, origin) => {
+    if (typeof name !== 'string' || !Object.hasOwn(commands, name)) throw new Error(`No existe el comando "${name}"`)
+    checkArgs(args, commands[name]!.input)
+    return name === 'capture' ? capture(args, origin) : ask(name, args)
+  }
 
   async function direct(request: IncomingMessage, response: ServerResponse, refuse: (status: number) => unknown) {
     const reply = (status: number, value: unknown) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value))
@@ -92,10 +96,7 @@ export function controlServer(): Plugin {
     const results: Array<{ result: unknown } | { error: string }> = []
     for (const item of Array.isArray(body) ? body : [body]) {
       try {
-        if (typeof item?.name !== 'string' || !Object.hasOwn(commands, item.name)) throw new Error(`No existe el comando "${item?.name}"`)
-        const args = item.args === undefined ? {} : item.args
-        checkArgs(args, commands[item.name]!.input)
-        results.push({ result: (await call(item.name, args, origin)) ?? null })
+        results.push({ result: (await call(item?.name, item?.args, origin)) ?? null })
       } catch (error) {
         results.push({ error: (error as Error).message })
         break
@@ -126,6 +127,10 @@ export function controlServer(): Plugin {
           response.on('close', () => {
             clearInterval(beat)
             pages.splice(pages.indexOf(response), 1)
+            // Never replay edits in a different tab: the closed one may have applied them.
+            for (const task of pending.values()) {
+              if (task.page === response) task.reject(new Error('El editor se desconectó antes de responder'))
+            }
           })
           return
         }
