@@ -22,6 +22,7 @@ export interface LogEntry {
 
 type Args = Record<string, any>
 type Edit = { name: string; args: Args }
+type EditGuard = number | (() => boolean)
 type Sample = SignalSample & { data: Json }
 type PlacementEdit = { scene: string; layer: string }
 
@@ -516,14 +517,14 @@ export function createStudio(inFrame = false) {
   }
 
   /** Runs one command at a time, in order, whether it comes from the interface or from outside. */
-  function execute(name: string, args: Args = {}, source: LogEntry['source'] = 'program', expectedProjectRevision?: number): Promise<unknown> {
+  function execute(name: string, args: Args = {}, source: LogEntry['source'] = 'program', guard?: EditGuard): Promise<unknown> {
     const entry = reactive<LogEntry>({ id: ++count, source, name, args, done: false })
     const record = () => {
       const last = log.value.at(-1)
       const repeated = last && last.name === name && last.source === source && ['seek', 'get_state'].includes(name)
       log.value = [...(repeated ? log.value.slice(0, -1) : log.value), entry].slice(-200)
     }
-    if (expectedProjectRevision === undefined) record()
+    if (guard === undefined) record()
     // Disable edits as soon as a switch is queued, including time spent behind other commands.
     const openingProject = ['load_example', 'new_document', 'set_document'].includes(name)
     if (openingProject) {
@@ -533,8 +534,8 @@ export function createStudio(inFrame = false) {
     const revision = projectRevision.value
     const task = queue.then(async () => {
       try {
-        if (expectedProjectRevision !== undefined) {
-          if (expectedProjectRevision !== projectRevision.value) return skipped
+        if (guard !== undefined) {
+          if (typeof guard === 'number' ? guard !== projectRevision.value : !guard()) return skipped
           record()
         }
         // A form submission or trigger already dispatched by the old UI belongs to that project.
@@ -564,9 +565,9 @@ export function createStudio(inFrame = false) {
     }).finally(() => { entry.done = true })
   }
 
-  /** Optionally bind work prepared by the interface to its originating project. */
-  const run = (name: string, args: Args = {}, expectedProjectRevision?: number) =>
-    execute(name, args, 'user', expectedProjectRevision).then(result => result !== skipped, () => false)
+  /** Optionally check the originating project revision or gesture state before executing. */
+  const run = (name: string, args: Args = {}, guard?: EditGuard) =>
+    execute(name, args, 'user', guard).then(result => result !== skipped, () => false)
   return {
     audioEnabled, volume,
     prepareCompiler(id: string, source: string) {

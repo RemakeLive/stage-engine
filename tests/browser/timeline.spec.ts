@@ -1,4 +1,74 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import type { StageDocument } from '../../src/index.ts'
+
+const command = (page: Page, name: string, args: object = {}) =>
+  page.evaluate(({ name, args }) => (window as any).stageControl.execute(name, args), { name, args })
+
+async function openProject(page: Page, start: number, delay: number) {
+  const document: StageDocument = {
+    version: 1, width: 800, height: 600,
+    components: { Box: { source: '<template><div style="background:red"></div></template>' } },
+    scenes: [{ id: 'main', duration: 5000, layers: [{
+      id: 'box', component: 'Box', start, end: start + 1500,
+      motions: [{ at: 'start', delay, duration: 500, properties: { opacity: [0, 1] } }],
+    }] }],
+    sequence: { scenes: ['main'] },
+  }
+  await command(page, 'set_document', { document })
+  await command(page, 'pause')
+}
+
+async function holdBar(page: Page, bar: Locator) {
+  const box = (await bar.boundingBox())!
+  const { width } = (await page.locator('.timeline .tracks').boundingBox())!
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + width / 10, y)
+}
+
+async function readLayer(page: Page) {
+  const document: StageDocument = await command(page, 'get_document')
+  return document.scenes[0]!.layers[0]!
+}
+
+test('opening a project with identical IDs invalidates a held clip drag', async ({ page }) => {
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  await openProject(page, 500, 100)
+  const clip = page.locator('[data-bar=box]')
+  await expect(clip).toHaveAttribute('style', /left: 10%/)
+  await holdBar(page, clip)
+  await expect(clip).toHaveAttribute('style', /left: 20%/)
+
+  await openProject(page, 2500, 100)
+  await page.mouse.up()
+  expect(await readLayer(page)).toMatchObject({ start: 2500, end: 4000 })
+  expect((await command(page, 'get_state')).selection).toMatchObject({ layer: null, motion: null })
+  await command(page, 'undo')
+  expect(await readLayer(page)).toMatchObject({ start: 500, end: 2000 })
+})
+
+test('cross-project undo queued before release invalidates a motion drag', async ({ page }) => {
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  await openProject(page, 500, 100)
+  await openProject(page, 2500, 400)
+  await page.locator('.timeline .names').getByRole('button', { name: 'box', exact: true }).click()
+  const motion = page.locator('.track.chosen .motion')
+  await expect(motion).toHaveAttribute('style', /left: 58%/)
+  await holdBar(page, motion)
+  await expect(motion).toHaveAttribute('style', /left: 68%/)
+  await page.evaluate(() => {
+    document.addEventListener('pointerup', () => {
+      void (window as any).stageControl.execute('undo')
+    }, { capture: true, once: true })
+  })
+  await page.mouse.up()
+  expect((await readLayer(page)).motions?.[0]?.delay).toBe(100)
+  expect((await command(page, 'get_state')).canRedo).toBe(true)
+})
 
 test('scrubbing keeps the final position ahead of the next command', async ({ page }) => {
   await page.goto('/#animation')
