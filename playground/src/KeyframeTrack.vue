@@ -7,7 +7,7 @@ import type { Studio } from './studio.ts'
 
 const { studio, length, top, interval } = defineProps<{ studio: Studio; length: number; top: number; interval: number }>()
 const { keyframe } = studio
-const { lanes, motion, fixed, visit, time, offset, now, insert, movePoint, nudge, duplicate, remove } = useKeyframes(studio)
+const { lanes, layer, markers, motion, fixed, visit, time, offset, now, insert, movePoint, nudge, duplicate, remove } = useKeyframes(studio)
 const root = ref<HTMLElement>()
 const percent = (ms: number) => 100 * Math.min(1, Math.max(0, ms / length)) + '%'
 const label = (key: string, i: number, point: Point) =>
@@ -48,6 +48,7 @@ function move(event: PointerEvent, lane: Lane) {
     }
     let snapped = ms
     if (now.value != null) snap(now.value)
+    for (const value of markers.value.values()) snap((layer.value?.start ?? 0) + value)
     snap(Math.round(ms / interval) * interval)
     for (const other of lanes.value) if (other.key !== lane.key) {
       for (const point of other.points) snap(time(point.offset))

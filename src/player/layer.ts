@@ -1,8 +1,9 @@
-import { createApp, h, nextTick, shallowReactive, type App, type Component } from 'vue'
+import { createApp, h, nextTick, shallowReactive, shallowRef, type ShallowRef, type App, type Component } from 'vue'
 import { layerKey, stageKey, type LayerContext, type StageActions } from '../component.ts'
 import { variantControls, variantFor } from '../core/variants.ts'
 import { resolveProps } from '../core/data.ts'
 import { sceneEnd, type Run } from '../core/director.ts'
+import { timedMotions } from '../core/markers.ts'
 import { createTracks, sampleTracks, type LayerClock, type TrackMap } from '../core/motion.ts'
 import type { ComponentSource, Layer, StageBundle } from '../core/types.ts'
 import { applyPose, type Pose } from './apply.ts'
@@ -47,6 +48,7 @@ export class LayerView {
   private settled = ''
   private iteration?: number
   private clock: LayerClock
+  private channelClock?: ShallowRef<LayerClock>
   private playback: Playback
   private run: Run
   private layer: Layer
@@ -61,8 +63,29 @@ export class LayerView {
     this.playback = playback
     this.layer = layer
     const { width, height } = host.document
-    this.tracks = createTracks(layer.motions ?? [])
-    this.context = shallowReactive({
+    const motions = timedMotions(layer)
+    this.tracks = createTracks(motions.filter(m => !m.channel))
+    const channels = createTracks(motions.filter(m => m.channel).map(m => ({ ...m, target: m.channel! })))
+    if (channels.size) this.channelClock = shallowRef(clock)
+    this.context = shallowReactive<Writable<LayerContext>>({
+      sample: (channel, property, index = 0, time) => {
+        const tracks = channels.get(channel)?.get(property)
+        if (!tracks?.length) return
+        const count = tracks[0]!.motion.elements ?? 1
+        if (!Number.isInteger(index) || index < 0 || index >= count) return
+        // A paused previous() can change step anchors without changing layer time.
+        const current = this.channelClock!.value
+        if (time === undefined) return sampleTracks(tracks, current, index, count, this.context.reducedMotion)
+        // Explicit poses select an exact still, including a component's reduced-motion poster.
+        // Step and exit times are elapsed intervals relative to the live clock.
+        if (time === current.time) return sampleTracks(tracks, current, index, count)
+        const delta = time - current.time
+        return sampleTracks(tracks, {
+          time,
+          leaving: current.leaving === null ? null : current.leaving + delta,
+          steps: current.steps.length ? current.steps.map(elapsed => elapsed + delta) : current.steps,
+        }, index, count)
+      },
       time: clock.time, duration: this.duration(), data: run.data, step: run.steps.length,
       playing: playback.playing, reducedMotion: playback.reduced, width, height,
     })
@@ -123,6 +146,7 @@ export class LayerView {
 
   update(clock: LayerClock, playback: Playback) {
     this.clock = clock
+    if (this.channelClock) this.channelClock.value = clock
     this.playback = playback
     Object.assign(this.context, {
       time: clock.time, duration: this.duration(), data: this.run.data, step: this.run.steps.length,

@@ -19,6 +19,14 @@ export interface MotionStop {
 }
 
 export interface Motion {
+  /** A named track for useLayer().sample instead of a DOM transform. */
+  channel?: string
+  /** Display name for the timeline. */
+  name?: string
+  /** Number of staggered members in a component track. Defaults to one. */
+  elements?: number
+  /** Layer-local marker to add to delay. Only for start motions. */
+  marker?: string
   /** `root` moves the whole layer. Any other name matches `data-motion` in the component. */
   target?: string
   /**
@@ -68,6 +76,7 @@ export interface Layer extends LayerLayout {
   /** Per-canvas overrides keyed by exact pixel dimensions, e.g. "1080x1920". */
   layouts?: Record<string, LayerLayout>
   props?: Record<string, PropValue>
+  markers?: Record<string, number | { after: string; offset: number }>
   motions?: Motion[]
 }
 
@@ -137,6 +146,8 @@ export interface Scene {
 interface ControlLabel {
   label?: string
   group?: string
+  /** Highlight this prop when inspecting this data-stage-object, data-motion or picker ID. */
+  object?: string
 }
 
 export type PropertyControl = ControlLabel & (

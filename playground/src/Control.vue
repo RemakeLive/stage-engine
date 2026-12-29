@@ -19,6 +19,7 @@ const descriptions: Record<string, string> = {
   get_component: 'Returns the component’s Vue source and declared controls.',
   get_state: 'Returns playback state, selection and layer errors.',
   get_controls: 'Returns declared controls, layer values and signal links.',
+  set_control_default: 'Updates the shared default without changing source or layer overrides.',
   set_control: 'Sets a control or its linked fallback. Use null to restore the default without unlinking.',
   new_document: 'Starts an empty document with the main scene.',
   set_document: 'Replaces the entire document with a version 1 StageDocument.',

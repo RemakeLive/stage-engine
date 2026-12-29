@@ -53,3 +53,39 @@ test('the schema, authored overrides and linked fallbacks all validate before an
     }
   }
 })
+
+test('object filters preserve layer overrides, reject mismatched writes and reset only the targeted part', () => {
+  const document = editDocument(doc, 'set_component', {
+    id: 'Box', source: component.source, controls: {
+      ...controls, speed: { ...controls.speed, object: 'rotor' }, body: { ...controls.body, object: 'shell' },
+    },
+  })
+  const rotor = { ...card, object: 'rotor' }
+  const edited = editDocument(document, 'set_control', { ...rotor, name: 'speed', value: 1.5 })
+  expect(Object.keys(layerControls(edited, rotor))).toEqual(['speed'])
+  expect(layerControls(edited, rotor).speed).toMatchObject({ object: 'rotor', override: 1.5 })
+  expect(layerControls(edited, { ...rotor, layer: 'b' }).speed!.value).toBe(1)
+  expect(layerControls(edited, card).speed!.value).toBe(1.5)
+  expect(editDocument(edited, 'set_control', { ...rotor, name: 'speed', value: null })).toEqual(document)
+  for (const name of ['body', 'on']) {
+    expect(() => editDocument(edited, 'set_control', { ...rotor, name, value: null })).toThrow('rotor')
+  }
+  for (const object of ['', ' ', 123, 'x'.repeat(257)]) {
+    expect(() => editDocument(document, 'set_component', {
+      id: 'Box', source: component.source, controls: { speed: { ...controls.speed, object } },
+    })).toThrow('controls.speed.object')
+  }
+})
+
+test('editing a shared default leaves source, linked fallbacks and layer overrides intact', () => {
+  const one = editDocument(doc, 'update_layer', { ...card, changes: { props: { speed: 4, on: { $from: 'ready' } } } })
+  const speed = editDocument(one, 'set_control_default', { id: 'Box', name: 'speed', value: 2.5 })
+  const next = editDocument(speed, 'set_control_default', { id: 'Box', name: 'on', value: false })
+  expect(next.components.Box!.source).toEqual(component.source)
+  expect(next.scenes).toEqual(one.scenes)
+  expect(layerControls(next, card).speed?.value).toBe(4)
+  expect(layerControls(next, card).on?.value).toBe(false)
+  expect(layerControls(next, card, { ready: true }).on?.value).toBe(true)
+  expect(layerControls(next, { ...card, layer: 'b' }).speed?.value).toBe(2.5)
+  for (const name of ['speed', 'absent']) expect(() => editDocument(next, 'set_control_default', { id: 'Box', name, value: -1 })).toThrow()
+})

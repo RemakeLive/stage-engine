@@ -13,6 +13,7 @@ const help = `stage-engine <orden>
   edit <archivo.json> <comando> [json]     Aplica un comando al archivo
   build <archivo.json> <salida.html>       Compila un HTML que funciona sin conexión
   frames <directorio> [json] [--url <url>] Captura PNGs de la secuencia abierta; opciones start, end, fps y width
+  video <archivo.mp4|webm> [json] [--url <url>] Codifica con FFmpeg; opciones de frames y audio (true por defecto)
   --version                                Muestra la versión instalada
   commands                                 Lista los comandos y sus argumentos en JSON
   call <comando> [json] [--url <url>]      Ejecuta un comando en el editor abierto
@@ -31,7 +32,7 @@ function parseArgs(argv: string[]) {
     argv.splice(option, 2)
   }
   const [order, ...rest] = argv
-  const limits = new Map([['new', 1], ['validate', 1], ['edit', 3], ['build', 2], ['frames', 2], ['commands', 0], ['call', 2], ['pipe', 1]])
+  const limits = new Map([['new', 1], ['validate', 1], ['edit', 3], ['build', 2], ['frames', 2], ['video', 2], ['commands', 0], ['call', 2], ['pipe', 1]])
   if (order === '--version' || order === '-v') {
     if (option !== -1 || rest.length) throw new Error('Argumentos inesperados para --version')
     return { order: 'version', rest, url }
@@ -39,8 +40,8 @@ function parseArgs(argv: string[]) {
   if (!order || ['help', '-h', '--help'].includes(order)) return { order: 'help', rest, url }
   const limit = limits.get(order)
   if (limit === undefined) throw new Error(`Orden desconocida: ${order}\n\n${help}`)
-  if (option !== -1 && order !== 'call' && order !== 'frames' && !(order === 'pipe' && !rest.length)) {
-    throw new Error('Usa --url con call, frames o pipe sin archivo')
+  if (option !== -1 && order !== 'call' && order !== 'frames' && order !== 'video' && !(order === 'pipe' && !rest.length)) {
+    throw new Error('Usa --url con call, frames, video o pipe sin archivo')
   }
   if (rest.length > limit || rest.some(arg => arg.startsWith('--'))) throw new Error(`Argumentos inesperados para ${order}\n\n${help}`)
   return { order, rest, url }
@@ -82,11 +83,13 @@ async function call(url: string, name: string, args: unknown) {
   return result
 }
 
-async function frames(url: string, directory: string, options: unknown) {
+async function frames(url: string, directory: string, options: unknown, video?: Awaited<ReturnType<typeof import('./video.ts').videoOutput>>) {
   const endpoint = new URL(url)
   endpoint.pathname = endpoint.pathname.replace(/\/$/, '') + '/frames'
-  const response = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(options) })
-    .catch(() => { throw new Error(`No hay un editor en ${url}`) })
+  const response = await fetch(endpoint, {
+    method: 'POST', signal: video?.signal, body: JSON.stringify(options),
+    headers: { 'content-type': 'application/json', ...(video?.audio && { 'x-stage-audio': 'pcm' }) },
+  }).catch(() => { video?.signal.throwIfAborted(); throw new Error(`No hay un editor en ${url}`) })
   if (!response.ok) {
     const result = await response.json().catch(() => ({}))
     throw new Error(result.error ?? `No se pudo abrir la captura (HTTP ${response.status})`)
@@ -110,18 +113,23 @@ async function frames(url: string, directory: string, options: unknown) {
         buffer = buffer.slice(newline + 1)
         if (row.type === 'error') throw new Error(`Fotograma ${row.index}: ${row.error}`)
         if (row.type === 'sequence' && !total && Number.isInteger(row.count) && row.count > 0 && row.count <= 16_384) {
-          await mkdir(directory).catch(error => {
+          if (video) video.begin(row.fps, row.audio)
+          else await mkdir(directory).catch(error => {
             if (error.code === 'EEXIST') throw new Error(`Ya existe ${directory}. Elige un directorio nuevo para conservar su contenido`)
             throw error
           })
           total = row.count
+        } else if (row.type === 'audio' && total && video && typeof row.pcm === 'string') {
+          await video.pcm(row.pcm)
         } else if (row.type === 'frame' && total > count && row.index === count && typeof row.image === 'string') {
           const name = `frame-${String(count).padStart(6, '0')}.png`
-          await writeFile(join(directory, name), Buffer.from(row.image, 'base64'), { flag: 'wx' })
+          const png = Buffer.from(row.image, 'base64')
+          if (video) await video.frame(png)
+          else await writeFile(join(directory, name), png, { flag: 'wx' })
           count++
           if (process.stderr.isTTY) process.stderr.write(`\r${count}/${total} fotogramas`)
         } else if (row.type === 'complete' && total > 0 && row.count === count && count === total) {
-          print({ directory, frames: count })
+          print({ ...(video ? await video.finish() : { directory }), frames: count })
           return
         } else throw new Error('Secuencia de captura inválida')
       }
@@ -210,7 +218,13 @@ try {
     await writeFile(output, html)
     print({ ok: true, file: output, bytes: Buffer.byteLength(html) })
   } else if (order === 'frames') await frames(url, required(rest[0], 'un directorio de salida'), await json(rest[1]))
-  else if (order === 'commands') print(Object.entries(commands).map(([name, { description, input, edit }]) => ({ name, description, input, file: !!edit })))
+  else if (order === 'video') {
+    const file = required(rest[0], 'un archivo de salida')
+    const { videoOutput } = await import('./video.ts')
+    const video = await videoOutput(file, await json(rest[1]))
+    try { await frames(url, file, video.range, video) }
+    finally { await video.close() }
+  } else if (order === 'commands') print(Object.entries(commands).map(([name, { description, input, edit }]) => ({ name, description, input, file: !!edit })))
   else if (order === 'call') print((await call(url, required(rest[0], 'un comando'), await json(rest[1]))) ?? null)
   else if (order === 'pipe') await pipe(url, rest[0])
   else console.log(help)

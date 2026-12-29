@@ -4,7 +4,7 @@ import type { StageBundle } from '../../src/core/types.ts'
 
 const engine: StageBundle['document'] = {
   version: 1, width: 1920, height: 1080,
-  scenes: [{ id: 'motor', duration: 5400, layers: [] }],
+  scenes: [{ id: 'motor', duration: 5400, loop: true, layers: [] }],
   sequence: { scenes: ['motor'], loop: true },
 }
 
@@ -23,6 +23,7 @@ test('exports the half-open Engine interval at different frame rates', () => {
 })
 
 test('rejects invalid ranges, unsupported durations and unbounded output', () => {
+  expect(() => frameSequence({ ...engine, sequence: { scenes: ['motor', 'motor'] } }, {})).toThrow('duración finita')
   expect(() => frameSequence(engine, { end: 5401 })).toThrow('dentro de la secuencia')
   expect(() => frameSequence(engine, { fps: 121 })).toThrow('1 a 120')
   expect(() => frameSequence(engine, { width: 0 })).toThrow('ancho')
