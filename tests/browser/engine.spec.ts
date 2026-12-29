@@ -74,15 +74,12 @@ test('reduced motion shows the assembled motor at every time', async ({ page }) 
   await expect.poll(async () => (await frame(page, 4717)).equals(open)).toBe(true)
 })
 
-test('the motor redraws at the current time after a WebGL reset', async ({ page }) => {
-  await page.goto('/engine.html')
-  await page.waitForFunction(() => 'stage' in window)
-  const assembled = await frame(page, 2700)
+async function resetWebGL(page: Page) {
   const canvas = page.frameLocator('iframe').locator('canvas')
   await canvas.evaluate(async element => {
     const gl = (element as HTMLCanvasElement).getContext('webgl2')!
     const reset = gl.getExtension('WEBGL_lose_context')
-    if (!reset) throw new Error('Expected Chromium to support WEBGL_lose_context')
+    if (!reset) throw new Error('Expected WEBGL_lose_context support')
     await new Promise<void>(resolve => {
       element.addEventListener('webglcontextlost', () => {
         element.addEventListener('webglcontextrestored', () => resolve(), { once: true })
@@ -91,5 +88,51 @@ test('the motor redraws at the current time after a WebGL reset', async ({ page 
       reset.loseContext()
     })
   })
+}
+
+test('the motor redraws at the current time after a WebGL reset', async ({ page }) => {
+  await page.goto('/engine.html')
+  await page.waitForFunction(() => 'stage' in window)
+  const assembled = await frame(page, 2700)
+  await resetWebGL(page)
   await expect.poll(async () => (await page.screenshot()).equals(assembled)).toBe(true)
+})
+
+async function pauseStudio(page: Page, time: number) {
+  await page.goto('/#engine')
+  await page.waitForFunction(() => 'stageControl' in window)
+  await page.evaluate(async time => {
+    const { execute } = (window as any).stageControl
+    await execute('pause')
+    await execute('seek', { time })
+  }, time)
+  await expect(page.frameLocator('iframe').locator('[data-layer=motor] canvas')).toBeVisible()
+}
+
+test('the paused motor is selectable through its painted pixels, including after context recovery', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await pauseStudio(page, 2700)
+  const stage = page.locator('.stage')
+  const chosen = page.locator('.canvas .box.chosen span')
+  await stage.click()
+  await expect(chosen).toHaveText('Motor')
+  await stage.click({ position: { x: 20, y: 20 } })
+  await expect(chosen).toHaveCount(0)
+  await resetWebGL(page)
+  await stage.click()
+  await expect(chosen).toHaveText('Motor')
+})
+
+test.describe('touch selection with reduced motion', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
+
+  test('the static motor accepts taps and its transparent background clears selection', async ({ page }) => {
+    await pauseStudio(page, 0)
+    const stage = page.locator('.stage')
+    const chosen = page.locator('.canvas .box.chosen span')
+    await stage.tap()
+    await expect(chosen).toHaveText('Motor')
+    await stage.tap({ position: { x: 20, y: 20 } })
+    await expect(chosen).toHaveCount(0)
+  })
 })
