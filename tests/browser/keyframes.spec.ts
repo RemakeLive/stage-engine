@@ -140,3 +140,37 @@ test('moving a point snaps to the head and frames, while Escape cancels the edit
   await page.mouse.up()
   expect(await stops(page)).toEqual(before)
 })
+
+test('an infinite iteration at a scene cut samples 5399 ms instead of wrapping to the first stop', async ({ page }) => {
+  await command(page, 'update_motion', { ...title, index: 0, changes: { repeat: 'infinite' } })
+  await command(page, 'seek', { scene: 'name', time: 5399 })
+  await page.locator('.lane .add-point').press('Insert')
+  const time = page.getByLabel('Tiempo (ms)', { exact: true })
+  await expect(time).toHaveValue('5399')
+  const value = page.getByLabel('Valor del fotograma')
+  await value.fill('0.75')
+  await value.press('Enter')
+  await expect.poll(() => stops(page)).toEqual([
+    { offset: 0, value: 0 }, { offset: 5399 / 5400, value: .75 }, { offset: 1, value: 1 },
+  ])
+})
+
+test('synchronous arrow bursts accumulate against committed stops and undo one step at a time', async ({ page }) => {
+  const points = page.locator('.lane .diamond')
+  await page.locator('.lane .add-point').press('Insert')
+  await expect(points).toHaveCount(3)
+  await points.nth(1).evaluate(point => {
+    for (const delta of [1, 1, 1, 10, 10, -1, -10]) {
+      point.dispatchEvent(new KeyboardEvent('keydown', {
+        key: delta > 0 ? 'ArrowRight' : 'ArrowLeft', shiftKey: Math.abs(delta) === 10, bubbles: true,
+      }))
+    }
+  })
+  const position = async () => ((await stops(page))[1] as { offset: number }).offset * 5400
+  expect(await position()).toBeCloseTo(2712, 6)
+  await expect(page.getByLabel('Tiempo (ms)', { exact: true })).toHaveValue('2712')
+  await command(page, 'undo')
+  expect(await position()).toBeCloseTo(2722, 6)
+  await command(page, 'redo')
+  expect(await position()).toBeCloseTo(2712, 6)
+})

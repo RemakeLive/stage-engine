@@ -2,12 +2,12 @@
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { t } from './i18n.ts'
 import { useKeyframes } from './keyframes.ts'
-import type { Point } from './keyframe-sampling.ts'
+import { boundedTime, type Point } from './keyframe-sampling.ts'
 import type { Studio } from './studio.ts'
 
 const { studio, length, top, interval } = defineProps<{ studio: Studio; length: number; top: number; interval: number }>()
 const { keyframe } = studio
-const { lanes, motion, fixed, visit, time, offset, now, insert, patch, duplicate, remove } = useKeyframes(studio)
+const { lanes, motion, fixed, visit, time, offset, now, insert, patch, nudge, duplicate, remove } = useKeyframes(studio)
 const root = ref<HTMLElement>()
 const percent = (ms: number) => 100 * Math.min(1, Math.max(0, ms / length)) + '%'
 const label = (key: string, i: number, point: Point) =>
@@ -54,10 +54,7 @@ function move(event: PointerEvent, lane: Lane) {
     }
     ms = snapped
   }
-  // Keep consecutive stops distinct even when a drag crosses its neighbour.
-  const low = index > 0 ? Math.min(from, time(lane.points[index - 1]!.offset) + 1) : time(0)
-  const high = index + 1 < lane.points.length ? Math.max(from, time(lane.points[index + 1]!.offset) - 1) : time(1)
-  active.ms = Math.min(length, high, Math.max(0, low, ms))
+  active.ms = Math.min(length, Math.max(0, boundedTime(lane.points, index, time, ms)))
 }
 
 function finish(event: PointerEvent, lane: Lane) {
@@ -78,7 +75,7 @@ function add(event: MouseEvent, key: string) {
 }
 
 async function keyboard(event: KeyboardEvent, lane: Lane, i?: number) {
-  const { key, points } = lane
+  const { key } = lane
   const copy = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd'
   const erase = ['Delete', 'Backspace'].includes(event.key)
   const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
@@ -91,10 +88,7 @@ async function keyboard(event: KeyboardEvent, lane: Lane, i?: number) {
   else if (i === undefined) return
   else if (copy) await duplicate(key, i)
   else if (erase) await remove(key, i)
-  else {
-    const ms = time(points[i]!.offset) + direction * (event.shiftKey ? 10 : 1)
-    await patch(key, i, { offset: offset(ms) })
-  }
+  else if (direction) await nudge(key, i, direction * (event.shiftKey ? 10 : 1))
   await nextTick()
   root.value?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus()
 }
