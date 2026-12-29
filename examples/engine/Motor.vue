@@ -1051,7 +1051,8 @@ let contextLost = false
 function redraw() {
   contextLost = false
   const canvas = surface.value
-  const gl = canvas.getContext('webgl2', { antialias: false, alpha: true, depth: false })
+  // The editor samples alpha after presentation, even while the motor is paused.
+  const gl = canvas.getContext('webgl2', { antialias: false, alpha: true, depth: false, preserveDrawingBuffer: true })
   if (!gl) {
     problem.value = 'WebGL 2 is required'
     return
