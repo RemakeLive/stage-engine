@@ -49,7 +49,7 @@ function slide(event: Event) {
     <input v-else-if="type === 'checkbox'" type="checkbox" :checked="!!value" @change="change">
     <template v-else-if="type === 'slider'">
       <input type="range" tabindex="-1" aria-hidden="true" :value="number" :min="min" :max="max" :step="step ?? 0.01" :style="{ '--filled': filled }" @input="slide" @change="change">
-      <input type="number" :value="live ?? value ?? ''" :placeholder="String(placeholder ?? '')" :min="min" :max="max" :step="step ?? 'any'" @change="change" @keydown.enter="($event.target as HTMLInputElement).blur()">
+      <input type="number" :aria-label="label" :value="live ?? value ?? ''" :placeholder="String(placeholder ?? '')" :min="min" :max="max" :step="step ?? 'any'" @change="change" @keydown.enter="($event.target as HTMLInputElement).blur()">
     </template>
     <span v-else class="box">
       <input v-if="type === 'color'" type="color" tabindex="-1" :aria-label="t('Elegir {name}', { name: label })" :value="hex" @input="emit('input', ($event.target as HTMLInputElement).value)" @change="change">
