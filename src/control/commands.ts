@@ -4,7 +4,8 @@ import {
 } from '../index.ts'
 import { acceptsControl, controlOverride, resolveProps } from '../core/data.ts'
 import { maxIdentifierLength } from '../core/validate.ts'
-import { layoutFields, layoutKey } from '../core/layout.ts'
+import { detachGroup, groupEdit } from './groups.ts'
+import { groupFields, layoutFields, layoutKey } from '../core/layout.ts'
 
 export interface Schema {
   type?: string | string[]
@@ -38,10 +39,11 @@ export const input = (properties: Record<string, Schema> = {}, ...required: stri
 
 const scene = text('Id de la escena')
 const layer = text('Id de la capa')
+const group = text('Id del grupo')
 const motionIndex = integer('Posición del movimiento en la capa, desde 0')
 const data = object('Datos JSON que leen las propiedades enlazadas con $from')
 
-const sceneFields = 'name, start ("manual", "load" o { signal, where }), duration (ms o null para mantenerla abierta), loop, overlap ("replace", "queue", "stack", "ignore"), limit, layers, audio (pistas con id, src, volume, muted, loop, start, end, offset, fadeIn, fadeOut)'
+const sceneFields = 'name, start ("manual", "load" o { signal, where }), duration (ms o null para mantenerla abierta), loop, overlap ("replace", "queue", "stack", "ignore"), limit, layers, groups, audio (pistas con id, src, volume, muted, loop, start, end, offset, fadeIn, fadeOut)'
 const layerFields = 'name, component, hidden, start, end (ms), x, y, width, height (px del lienzo), justify, align ("start", "center", "end", "stretch"), scale, rotate, opacity (0-1), layouts (ajustes por tamaño de lienzo), props, motions'
 const motionFields = 'target ("root" o un data-motion del componente), at ("start", "end" o número de paso), delay, duration (ms), ease, spread (ms), spreadFrom, repeat (número o "infinite"), alternate, properties ({ propiedad: [valor, valor | { value, offset, ease }] })'
 
@@ -221,14 +223,16 @@ export const commands: Record<string, Command> = {
   duplicate_layer: {
     description: 'Copia una capa y la deja delante, un poco desplazada.', input: input({ scene, layer }, 'scene', 'layer'),
     edit(document, args) {
-      const { layers } = findScene(document, args.scene)
+      const parent = findScene(document, args.scene)
+      const { layers } = parent
       const row = findLayer(document, args)
-      const copy = structuredClone(row)
+      const group = parent.groups?.find(item => item.layers.includes(row.id))
+      const copy = structuredClone(group ? detachGroup(parent, document, group).find(item => item.id === row.id)! : row)
+      const offset = copy.width !== undefined || copy.x !== undefined
       copy.id = free(row.id, layers.map(item => item.id))
-      const offset = row.width !== undefined || row.x !== undefined
       if (offset) {
-        copy.x = (row.x ?? 0) + 40
-        copy.y = (row.y ?? 0) + 40
+        copy.x = (copy.x ?? 0) + 40
+        copy.y = (copy.y ?? 0) + 40
       }
       // Inherited coordinates already follow the base. Move explicit ones only once.
       for (const layout of Object.values(copy.layouts ?? {})) {
@@ -266,6 +270,47 @@ export const commands: Record<string, Command> = {
       } else (row.props ??= {})[args.name] = next
     },
   },
+  group_layers: {
+    description: 'Agrupa capas en el orden indicado, sin cambiar su profundidad ni sus tiempos.',
+    input: input({ scene, group, layers: { type: 'array', items: layer } }, 'scene', 'layers'),
+    edit(document, args) {
+      const groups = findScene(document, args.scene).groups ??= []
+      groups.push({ id: args.group ?? free('group', groups.map(item => item.id)), layers: args.layers })
+    },
+  },
+  update_group: {
+    description: 'Cambia un grupo libre o una pila. local aplica solo en este formato, reset borra esa excepción.',
+    input: input({ scene, group, changes: object(groupFields.join(', ')), local: flag('Solo en este formato'), reset: flag('Heredar') }, 'scene', 'group'),
+    edit(document, args) {
+      const row = find(findScene(document, args.scene).groups ?? [], args.group, 'el grupo')
+      const key = layoutKey(document)
+      if (args.reset) {
+        if (args.changes) throw new Error('Indica changes o reset, solo uno')
+        if (row.layouts) {
+          delete row.layouts[key]
+          if (!Object.keys(row.layouts).length) delete row.layouts
+        }
+        return
+      }
+      for (const name of Object.keys(args.changes ?? {})) {
+        if (!groupFields.some(field => field === name)) throw new Error('argumentos.changes.' + name)
+      }
+      const target = args.local ? ((row.layouts ??= {})[key] ??= {}) : row
+      merge(target, args.changes ?? {})
+    },
+  },
+  ungroup_layers: {
+    description: 'Desagrupa conservando la posición actual y las disposiciones por formato.',
+    input: input({ scene, group }, 'scene', 'group'),
+    edit(document, args) {
+      const parent = findScene(document, args.scene)
+      const row = find(parent.groups ?? [], args.group, 'el grupo')
+      const flat = new Map(detachGroup(parent, document, row).map(item => [item.id, item]))
+      parent.layers = parent.layers.map(item => flat.get(item.id) ?? item)
+      parent.groups = parent.groups!.filter(item => item !== row)
+      if (!parent.groups.length) delete parent.groups
+    },
+  },
   set_layer_layout: {
     description: 'Activa y edita la disposición de la capa para el tamaño de lienzo actual. Un campo null vuelve a heredar. reset quita el ajuste de este tamaño.',
     input: input({ scene, layer, changes: object(layoutFields.join(', ')), reset: flag('Vuelve a la disposición base') }, 'scene', 'layer'),
@@ -295,6 +340,10 @@ export const commands: Record<string, Command> = {
       const row = findLayer(document, args)
       const { props, ...changes } = args.changes
       if (props !== null && props !== undefined) checkArgs(props, { type: 'object' }, 'argumentos.changes.props')
+      const parent = findScene(document, args.scene)
+      const group = parent.groups?.find(item => item.layers.includes(row.id))
+      if (group && !Object.hasOwn(changes, 'layouts')) groupEdit(parent, document, row, group, changes)
+      if (group && changes.id) group.layers[group.layers.indexOf(row.id)] = changes.id
       // Full layout replacements describe the base and the override map together.
       const local = row.layouts?.[layoutKey(document)]
       if (local && !Object.hasOwn(changes, 'layouts')) {
@@ -315,6 +364,11 @@ export const commands: Record<string, Command> = {
       const row = findLayer(document, args)
       const parent = findScene(document, args.scene)
       parent.layers = parent.layers.filter(item => item !== row)
+      if (parent.groups) {
+        for (const group of parent.groups) group.layers = group.layers.filter(id => id !== row.id)
+        parent.groups = parent.groups.filter(group => group.layers.length)
+        if (!parent.groups.length) delete parent.groups
+      }
     },
   },
   add_motion: {

@@ -398,7 +398,7 @@ function turn(event: PointerEvent, layer: Layer) {
         return true
       },
       async commit() {
-        return !moved.value || run('update_layer', { ...at, changes: { rotate: moved.value.rotate || null } }, project)
+        return !moved.value || run('update_layer', { ...at, changes: { rotate: moved.value.rotate || (scene.value?.groups?.some(group => group.layers.includes(layer.id)) ? 0 : null) } }, project)
       },
       restore: () => restorePlacement(at),
     }

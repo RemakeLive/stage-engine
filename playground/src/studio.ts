@@ -4,7 +4,7 @@ import { previewEdit } from './preview-edits.ts'
 import animation from '../../examples/animation/document.ts'
 import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
 import { acceptSignalId } from '../../src/core/data.ts'
-import { layoutFor } from '../../src/core/layout.ts'
+import { layoutFor, layoutScene } from '../../src/core/layout.ts'
 import { DocumentError, validateDocument } from '../../src/core/validate.ts'
 import { matchesSignal, sceneSteps, type Json, type Layer, type SceneInput, type SignalSample, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
 import { createPlayer, type IsolatedPlayer, type Placement, type PlaybackRange } from '../../src/player/index.ts'
@@ -301,8 +301,17 @@ export function createStudio(inFrame = false) {
     const result = { ...bundle.value, document: { ...bundle.value.document, scenes } }
     if (target.kind === 'props') await player.setProps(target.scene, target.layer, layer.props ?? {})
     else {
-      const { x, y, width, height, scale, rotate, opacity } = layoutFor(layer, next)
-      await player.setPlacement(target.scene, target.layer, { x, y, width, height, scale, rotate, opacity })
+      const scene = findScene(next, target.scene)
+      const members = scene.groups?.find(group => group.layers.includes(layer.id))?.layers
+      const apply = (row: Layer) => {
+        const { x, y, width, height, scale, rotate, opacity } = row
+        return player!.setPlacement(target.scene, row.id, { x, y, width, height, scale, rotate, opacity })
+      }
+      // A resize may reflow siblings. Update them together without reloading the player.
+      if (members) {
+        const ids = new Set(members)
+        await Promise.all(layoutScene(scene, next).layers.filter(row => ids.has(row.id)).map(apply))
+      } else await apply(layoutFor(layer, next))
     }
     loaded = { ...loaded, document: { ...result.document } }
     document.value = next
@@ -619,9 +628,7 @@ export function createStudio(inFrame = false) {
     // Canvas and inspector share resolved boxes. Save, undo and export keep the source.
     layout: computed(() => {
       const doc = document.value
-      return { ...doc, scenes: doc.scenes.map(scene => scene.layers.some(row => row.layouts)
-        ? { ...scene, layers: scene.layers.map(row => layoutFor(row, doc)) }
-        : scene) }
+      return { ...doc, scenes: doc.scenes.map(scene => layoutScene(scene, doc)) }
     }),
     validationError: computed(() => draftValidationError.value || validationError.value),
     clearDraftValidation() {

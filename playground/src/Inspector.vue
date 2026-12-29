@@ -7,6 +7,7 @@ import Curve from './Curve.vue'
 import KeyframeEditor from './KeyframeEditor.vue'
 import { useKeyframes } from './keyframes.ts'
 import Effects from './Effects.vue'
+import GroupLayout from './GroupLayout.vue'
 import LayoutScope from './LayoutScope.vue'
 import Field from './Field.vue'
 import JsonField from './JsonField.vue'
@@ -218,6 +219,7 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
       <Field :label="t('Rotación')" type="slider" :min="-180" :max="180" :step="1" :value="layer.rotate" placeholder="0" @input="preview({ rotate: $event })" @change="updateLayer({ rotate: $event })" />
       <Field :label="t('Opacidad')" type="slider" :min="0" :max="1" :step="0.01" :value="layer.opacity" placeholder="1" @input="preview({ opacity: $event })" @change="updateLayer({ opacity: $event })" />
     </details>
+    <GroupLayout :studio="studio" :scene="scene" :layer="layer" />
     <details>
       <summary><h3>{{ t('Tiempo y componente') }}</h3><ChevronDown /></summary>
       <div class="grid">

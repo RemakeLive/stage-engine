@@ -11,7 +11,7 @@ const key = computed(() => layoutKey(document.value))
 const size = computed(() => key.value.replace('x', ' × '))
 const local = computed(() => layer.layouts?.[key.value])
 const labels = computed<Record<keyof LayerLayout, string>>(() => ({
-  x: 'X', y: 'Y', width: t('Ancho'), height: t('Alto'), scale: t('Escala'), rotate: t('Rotación'),
+  stackX: t('Pila X'), stackY: t('Pila Y'), x: 'X', y: 'Y', width: t('Ancho'), height: t('Alto'), scale: t('Escala'), rotate: t('Rotación'),
   opacity: t('Opacidad'), justify: t('Contenido horizontal'), align: t('Contenido vertical'),
 }))
 const fields = computed(() => Object.keys(local.value ?? {}) as (keyof LayerLayout)[])

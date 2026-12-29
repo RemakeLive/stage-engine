@@ -184,6 +184,21 @@ stage-engine edit project.json set_layer_layout '{"scene":"main","layer":"title"
 
 An empty entry activates local editing. While it exists, `update_layer` writes placement fields to the current size. Other fields stay shared. Supplying a whole `layouts` map in `update_layer` replaces the map and applies accompanying placement fields to the base. Files without this map retain their original absolute coordinates. Older readers with strict validation require a newer engine to open files containing `layouts`.
 
+### Groups and stacks
+
+Select a layer and open **Design → Group layers**. Check the other layers in the preferred flow order. Free mode preserves the original boxes. Choose a row or column to pack their explicit sizes with a gap, padding and cross-axis alignment. The stack fits the layer boxes, including their scale. Text and font changes inside those boxes do not alter the flow. Hidden and timed layers keep their slots to avoid jumps. Anchors position the stack against the canvas and set the pivot for rotation and scale. In free mode the anchor is only a pivot.
+
+```sh
+stage-engine edit project.json group_layers '{"scene":"main","group":"header","layers":["title","cta"]}'
+stage-engine edit project.json update_group '{"scene":"main","group":"header","changes":{"flow":"row","gap":24,"padding":48}}'
+stage-engine edit project.json update_document '{"changes":{"width":1080,"height":1920}}'
+stage-engine edit project.json update_group '{"scene":"main","group":"header","local":true,"changes":{"flow":"column","reverse":true}}'
+stage-engine edit project.json update_group '{"scene":"main","group":"header","reset":true}'
+stage-engine edit project.json ungroup_layers '{"scene":"main","group":"header"}'
+```
+
+The optional version 1 scene field `groups` contains disjoint lists of layer IDs. The layer array still defines paint order. Use `layoutScene(scene, document)` for final canvas coordinates. `update_layer` accepts canvas positions and converts them to free coordinates or fine stack offsets (`stackX`, `stackY`). Use the layer format toggle for local child edits and the separate group format toggle for local distribution. Ungrouping preserves the current and authored format poses. Grouped documents need a reader that supports groups.
+
 ## Entry points
 
 | Import | Contents |

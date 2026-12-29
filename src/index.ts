@@ -1,6 +1,6 @@
 export { sampleAudio, synthesize } from './core/audio.ts'
 export * from './core/types.ts'
-export { layoutFor, layoutKey } from './core/layout.ts'
+export { layoutFor, layoutKey, layoutScene, groupFor } from './core/layout.ts'
 export { DocumentError, validateDocument } from './core/validate.ts'
 export { Director, layerClock, type Run, type StageEvent, type StageEventType } from './core/director.ts'
 export { createTracks, exitLength, motionLength, sampleTracks, sceneExitLength, sceneSteps, type LayerClock, type Track } from './core/motion.ts'
