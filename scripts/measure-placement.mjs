@@ -9,8 +9,72 @@ const [, , url, zoom = '100', count = '12'] = process.argv
 assert.ok(url && [50, 100, 150].includes(+zoom) && Number.isInteger(+count) && +count > 0)
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_EXECUTABLE_PATH,
-  args: process.env.SWIFTSHADER ? ['--enable-unsafe-swiftshader'] : [],
+  args: process.env.SWIFTSHADER ? ['--enable-unsafe-swiftshader']
+    : process.env.STAGE_D3D11 ? ['--enable-gpu', '--use-angle=d3d11'] : [],
 })
+
+async function tracePresentation() {
+  const session = await browser.newBrowserCDPSession()
+  const events = []
+  const names = new Set([
+    'stage-pointer', 'stage-ready', 'PipelineReporter', 'SendBeginMainFrameToCommit',
+    'SubmitCompositorFrameToPresentationCompositorFrame',
+  ])
+  session.on('Tracing.dataCollected', ({ value }) => {
+    for (const event of value) if (names.has(event.name)) events.push(event)
+  })
+  await session.send('Tracing.start', { categories: 'benchmark,blink.user_timing', transferMode: 'ReportEvents' })
+  return async trials => {
+    const complete = new Promise(resolve => session.once('Tracing.tracingComplete', resolve))
+    await session.send('Tracing.end')
+    await complete
+    await session.detach()
+
+    // A drag can be acknowledged by Chromium before the iframe receives place.
+    // Match the iframe's next rAF to a fully presented main-frame commit.
+    const frames = []
+    const active = new Map()
+    const pointers = []
+    const ready = []
+    for (const event of events.sort((a, b) => a.ts - b.ts)) {
+      if (event.name === 'stage-pointer') pointers.push(event.ts)
+      if (event.name === 'stage-ready') ready.push(event)
+      if (!event.id2) continue
+      const key = `${event.pid}:${event.tid}:${event.id2.local}`
+      if (event.name === 'PipelineReporter' && event.ph === 'b') {
+        if (event.args.frame_reporter?.state === 'STATE_PRESENTED_ALL') active.set(key, { pid: event.pid })
+        continue
+      }
+      const frame = active.get(key)
+      if (!frame) continue
+      if (event.name === 'SendBeginMainFrameToCommit') {
+        if (event.ph === 'b') frame.start = event.ts
+        if (event.ph === 'e') frame.end = event.ts
+      }
+      if (event.name === 'SubmitCompositorFrameToPresentationCompositorFrame' && event.ph === 'e') {
+        frames.push({ ...frame, presented: event.ts })
+        active.delete(key)
+      }
+    }
+    const times = []
+    let move = 0, call = 0
+    for (const trial of trials) {
+      if (trial.calls === trial.moves) {
+        for (let i = 0; i < trial.calls; i++) {
+          const mark = ready[call + i]
+          const input = pointers[move + i]
+          const frame = frames.find(f => f.pid === mark.pid && f.start <= mark.ts && mark.ts <= f.end)
+          if (frame && input <= mark.ts) times.push((frame.presented - input) / 1000)
+        }
+      }
+      move += trial.moves
+      call += trial.calls
+    }
+    assert.equal(pointers.length, move, 'Incomplete pointer trace')
+    assert.equal(ready.length, call, 'Incomplete placement trace')
+    return times
+  }
+}
 const runs = []
 try {
   for (const playing of [false, true]) {
@@ -27,7 +91,10 @@ try {
       if (playing) await execute('play')
       const time = () => performance.timeOrigin + performance.now()
       document.addEventListener('pointermove', e => {
-        if (e.buttons) window.trace.moves.push(time())
+        if (e.buttons) {
+          performance.mark('stage-pointer', { startTime: e.timeStamp })
+          window.trace.moves.push(time())
+        }
       }, true)
       document.addEventListener('pointerup', () => { window.trace.up = time() }, true)
       window.addEventListener('message', ({ source, data }) => {
@@ -63,10 +130,14 @@ try {
         const index = trace.calls++
         const time = () => performance.timeOrigin + performance.now()
         trace.applied ??= time()
-        requestAnimationFrame(() => requestAnimationFrame(() => { trace.painted[index] = time() }))
+        requestAnimationFrame(() => {
+          performance.mark('stage-ready')
+          requestAnimationFrame(() => { trace.painted[index] = time() })
+        })
       })
     })
     const trials = []
+    let stopTrace
     await page.keyboard.down('Alt')
     for (let i = 0; i < +count + 2; i++) {
       const sign = i % 2 ? -1 : 1
@@ -86,6 +157,7 @@ try {
         requestAnimationFrame(tick)
       })
       await frame.evaluate(() => { window.trace = { calls: 0, painted: [], loads: 0, commits: 0 } })
+      if (i === 2) stopTrace = await tracePresentation()
       await page.mouse.down()
       await page.mouse.move(x + sign * 48, y + sign * 20, { steps: 8 })
       await page.mouse.up()
@@ -105,7 +177,7 @@ try {
       // A merged batch has no reliable one-to-one correspondence beyond its first paint.
       const samples = moves.length === calls ? painted.map((at, j) => at - moves[j]) : []
       trials.push({
-        applyMs: applied - moves[0], paintMs: painted[0] - moves[0], confirmMs: ack - up, calls, missed60Hz, samples,
+        applyMs: applied - moves[0], paintMs: painted[0] - moves[0], confirmMs: ack - up, moves: moves.length, calls, missed60Hz, samples,
       })
     }
     assert.equal(wasm, 0, 'Compiler download during test')
@@ -121,7 +193,12 @@ try {
     }
     const samples = trials.flatMap(item => item.samples)
     if (samples.length) stats.allPaintMs = { ...summarize(samples), samples: samples.length }
-    runs.push({ playing, renderer, wasm, trials, stats })
+    const presentation = await stopTrace(trials)
+    stats.presentationMs = {
+      ...(presentation.length ? summarize([...presentation]) : {}),
+      samples: presentation.length, expected: trials.length * 8,
+    }
+    runs.push({ playing, renderer, wasm, trials, presentation, stats })
     await page.close()
   }
   console.log(JSON.stringify({ browser: browser.version(), zoom: +zoom, runs }, null, 2))
