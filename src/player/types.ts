@@ -63,7 +63,8 @@ export interface StagePlayer {
   previous(): void
   goTo(target: number | string, step?: number): void
   show(scene: string, data?: Json): void
-  hide(scene?: string): void
+  /** Close the specified scene or all non-sequenced scenes. `immediate` skips their exit animations. */
+  hide(scene?: string, options?: { immediate?: boolean }): void
   /** Opens the scenes waiting for this signal. An `id` that was already received is ignored. */
   signal(name: string, data?: Json, id?: string): void
   /** Replaces the document and starts it again. */

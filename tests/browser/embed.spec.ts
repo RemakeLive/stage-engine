@@ -181,6 +181,24 @@ test('the first real signal replaces a playing sample even after the alert is re
   await expect(page.frameLocator('.stage iframe').locator('[data-layer="alert"] h2')).toHaveText('Ada')
 })
 
+test('replacing a playing sample preserves exits of unrelated scenes', async ({ page }) => {
+  await page.goto('/#overlay')
+  await page.waitForFunction(() => 'stageControl' in window)
+  const state = await page.evaluate(async () => {
+    const { execute } = (window as any).stageControl
+    await execute('preview_scene', { scene: 'alert' })
+    // Keep the gift's exit in progress while the real follow replaces the sample.
+    await execute('set_rate', { rate: 0.01 })
+    await execute('play')
+    await execute('show_scene', { scene: 'gift' })
+    await execute('hide_scene', { scene: 'gift' })
+    return (await execute('send_signal', { name: 'follow', data: { name: 'Ada' } })).state
+  })
+  expect(state).toMatchObject({ playing: true, queued: 0 })
+  expect(state.active).toContainEqual(expect.objectContaining({ scene: 'gift' }))
+  await expect(page.frameLocator('.stage iframe').locator('[data-layer="alert"] h2')).toHaveText('Ada')
+})
+
 test('editing preserves active and queued alert data without reviving duplicate or ignored events', async ({ page }) => {
   await page.goto('/#overlay')
   await page.waitForFunction(() => 'stageControl' in window)

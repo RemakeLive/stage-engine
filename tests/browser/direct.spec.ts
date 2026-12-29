@@ -2,6 +2,34 @@ import { expect, test } from '@playwright/test'
 import { build } from 'esbuild'
 import { importTikTools } from '../../src/adapters/tiktools.ts'
 import { createNodeCompiler } from '../../src/compiler/node.ts'
+import type { SceneInput, StageBundle } from '../../src/core/types.ts'
+import type { mountStage } from '../../src/player/stage.ts'
+
+test('direct load refreshes scene inputs even when the new run reuses the same key', async ({ page }) => {
+  const { outputFiles } = await build({ entryPoints: ['src/player/stage.ts'], bundle: true, write: false, format: 'iife', globalName: 'engine', define: { 'process.env.NODE_ENV': '"production"' } })
+  await page.addScriptTag({ content: outputFiles[0]!.text })
+  const snapshots = await page.evaluate(async () => {
+    const { engine } = window as unknown as { engine: { mountStage: typeof mountStage } }
+    const bundle: StageBundle = {
+      version: 1, components: {}, modules: {},
+      document: { version: 1, width: 300, height: 200, scenes: [{ id: 'alert', layers: [] }] },
+    }
+    const player = engine.mountStage(document.body, bundle, { autoplay: false, trackSceneInputs: true })
+    const events: SceneInput[][] = []
+    player.on('sceneInputs', inputs => events.push(inputs))
+    player.show('alert', { name: 'Ada' })
+    player.seek(350)
+    bundle.document.scenes[0]!.start = 'load'
+    await player.load(bundle)
+    player.seek(100)
+    player.dispose()
+    return events
+  })
+  expect(snapshots).toEqual([
+    [{ key: 1, scene: 'alert', data: { name: 'Ada' }, pending: [] }],
+    [{ key: 1, scene: 'alert', data: {}, pending: [] }],
+  ])
+})
 
 test('renders a WebView gift in an imported RemakeLive Studio scene and isolates styles', async ({ page }) => {
   const source = `<script setup>const props = defineProps(['name', 'gift', 'color'])</script>

@@ -97,6 +97,11 @@ export class Director {
     this.runs = this.runs.filter(item => item !== run)
   }
 
+  private discard(run: Run) {
+    if (run.closesAt === null) this.notify('leave', run)
+    this.remove(run)
+  }
+
   private notify(type: StageEventType, run: Run) {
     this.emit({ type, scene: run.scene.id, index: run.sequenced ? this.index : -1 })
   }
@@ -123,15 +128,8 @@ export class Director {
       this.queues.set(id, [...queue, data])
       return true
     }
-    if (overlap === 'replace') open.forEach(run => {
-      if (run.closesAt === null) this.notify('leave', run)
-      this.remove(run)
-    })
-    if (overlap === 'stack' && open.length >= limit) {
-      const oldest = open[0]!
-      if (oldest.closesAt === null) this.notify('leave', oldest)
-      this.remove(oldest)
-    }
+    if (overlap === 'replace') open.forEach(run => this.discard(run))
+    if (overlap === 'stack' && open.length >= limit) this.discard(open[0]!)
     this.open(scene, data)
     return true
   }
@@ -147,10 +145,14 @@ export class Director {
   }
 
   /** Closes one scene, or every scene outside the sequence, and forgets its queue. */
-  hide(id?: string) {
+  hide(id?: string, options?: { immediate?: boolean }) {
     if (id === undefined) this.queues.clear()
     else this.queues.delete(id)
-    for (const run of [...this.runs]) if (!run.sequenced && (id === undefined || run.scene.id === id)) this.close(run)
+    for (const run of [...this.runs]) {
+      if (run.sequenced || (id !== undefined && run.scene.id !== id)) continue
+      if (options?.immediate) this.discard(run)
+      else this.close(run)
+    }
   }
 
   /** Moves to a position of the sequence. */

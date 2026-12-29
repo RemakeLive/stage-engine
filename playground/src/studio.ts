@@ -355,11 +355,8 @@ export function createStudio(inFrame = false) {
       }
       if (samplePreview && matched.includes(samplePreview)) {
         // Discard the placeholder immediately, without queuing behind its exit animation.
-        const resume = state.value?.playing
-        if (resume) player!.pause()
-        player!.hide(samplePreview)
+        player!.hide(samplePreview, { immediate: true })
         samplePreview = undefined
-        if (resume) player!.play()
       }
       player!.signal(name, data, id)
       return { matched }
