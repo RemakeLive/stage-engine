@@ -1,12 +1,9 @@
 .app {
-  --rail: 244px;
-  --inspector: 320px;
-  --drawer: clamp(156px, 21dvh, 290px);
   display: grid;
   grid-template:
     "top top top" 50px
     "left canvas side" minmax(0, 1fr)
-    "dock dock side" auto / var(--rail) minmax(0, 1fr) var(--inspector);
+    "dock dock side" auto / var(--rail, 244px) minmax(0, 1fr) var(--inspector, 320px);
   gap: 1px;
   height: 100dvh;
   background: var(--line);
@@ -17,7 +14,14 @@
 .side { grid-area: side }
 main { grid-area: canvas; container-type: inline-size }
 .places { display: none }
-.app:has(.code) { --inspector: clamp(320px, 34vw, 680px) }
+/* Keep panels mounted. Reclaim the whole column without hiding the timeline names. */
+@media (min-width: 901px) {
+  .app.hide-left .left, .app.hide-side .side { display: none }
+  .app.hide-left { grid-template-columns: 0 minmax(0, 1fr) var(--inspector, 320px) }
+  .app.hide-left .dock { --rail: 212px }
+  .app.hide-side { grid-template-columns: var(--rail, 244px) minmax(0, 1fr) 0 }
+  .app.hide-left.hide-side { grid-template-columns: 0 minmax(0, 1fr) 0 }
+}
 .code { overflow: auto }
 .editor { min-height: 120px }
 
@@ -86,34 +90,32 @@ dd { color: var(--muted) }
 /* Keep the playback controls in the same row as the timeline tabs. */
 .dock {
   grid-area: dock; display: grid;
-  grid-template: "tabs playback actions" auto "panel panel panel" auto / var(--rail) minmax(0, 1fr) auto;
+  grid-template: "tabs playback actions" auto "panel panel panel" auto / var(--rail, 244px) minmax(0, 1fr) auto;
 }
 .dock-tabs { display: contents }
 .dock-tabs nav { grid-area: tabs; border: 0; border-right: 1px solid var(--line) }
 .dock-actions { grid-area: actions; display: flex; align-items: center; gap: 2px; padding-right: 8px }
 .playback { grid-area: playback; container-type: inline-size; min-width: 0 }
-.bottom { grid-area: panel; height: var(--drawer); min-width: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line) }
+.bottom { grid-area: panel; height: var(--drawer, 156px); min-width: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line) }
 .bottom .signals { overflow: auto }
 .transport { align-content: center; height: 100% }
 .transport .play { width: 32px; min-height: 32px }
 .transport select { padding-inline: 5px }
 @media (max-width: 1180px) {
-  .app { --rail: 212px; --inspector: 296px }
   .dock-tabs [role=tab] { gap: 4px; padding-inline: 4px }
   .dock-tabs nav { padding-inline: 4px }
   .bar { gap: 1px; padding: 0 6px }
   .bar .gap { margin-inline: 3px }
 }
 @media (min-width: 901px) and (max-height: 680px) {
-  .app { --drawer: 132px }
   .signals form { min-height: 132px }
 }
 @media (max-width: 900px) {
   .app {
-    --drawer: clamp(130px, 26dvh, 300px);
     grid-template: "top" 48px "canvas" minmax(0, 1fr) "dock" auto "places" 52px / minmax(0, 1fr);
   }
   .app:not(.show-main) { grid-template: "top" 48px "panel" minmax(0, 1fr) "places" 52px / minmax(0, 1fr) }
+  .top .panel-toggle { display: none }
   .left, .side { grid-area: panel; display: none }
   .show-left .left, .show-side .side { display: flex }
   .app:not(.show-main) :where(main, .dock) { display: none }
@@ -162,7 +164,7 @@ dd { color: var(--muted) }
   .app:not(.show-main) main > [role=alert] { grid-area: error }
 }
 @media (max-width: 900px) and (min-height: 700px) {
-  .app:not(.show-main) { grid-template-rows: 48px min(38dvh, 56.25vw + 46px) minmax(0, 1fr) 52px; grid-template-areas: "top" "canvas" "panel" "places" }
+  .app:not(.show-main) { grid-template-rows: 48px var(--preview, 220px) minmax(0, 1fr) 52px; grid-template-areas: "top" "canvas" "panel" "places" }
   .app:not(.show-main) main { display: flex }
   .app:not(.show-main) .bar { display: none }
 }
