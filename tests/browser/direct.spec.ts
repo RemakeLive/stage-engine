@@ -4,6 +4,35 @@ import { importTikTools } from '../../src/adapters/tiktools.ts'
 import { createNodeCompiler } from '../../src/compiler/node.ts'
 import type { SceneInput, StageBundle } from '../../src/core/types.ts'
 import type { mountStage } from '../../src/player/stage.ts'
+import type { createPlayer } from '../../src/player/isolated.ts'
+
+test('the isolated player forwards its current inputs before resolving load, even when empty', async ({ page }) => {
+  const { outputFiles } = await build({ entryPoints: ['src/player/isolated.ts'], bundle: true, write: false, format: 'iife', globalName: 'engine' })
+  await page.addScriptTag({ content: outputFiles[0]!.text })
+  const snapshots = await page.evaluate(async () => {
+    const { engine } = window as unknown as { engine: { createPlayer: typeof createPlayer } }
+    const bundle: StageBundle = {
+      version: 1, components: {}, modules: {},
+      document: { version: 1, width: 300, height: 200, scenes: [{ id: 'alert', layers: [] }] },
+    }
+    const player = await engine.createPlayer(document.body, bundle, { autoplay: false, trackSceneInputs: true })
+    let latest: SceneInput[] | undefined
+    player.on('sceneInputs', inputs => { latest = inputs })
+    const initial = latest
+    await player.load(bundle, [{ method: 'show', args: ['alert', { name: 'Ada' }] }])
+    const shown = latest
+    await player.load(bundle)
+    const empty = latest
+    bundle.document.scenes[0]!.start = 'load'
+    await player.load(bundle)
+    player.dispose()
+    return { initial, shown, empty, automatic: latest }
+  })
+  expect(snapshots).toEqual({
+    initial: [], shown: [{ key: 1, scene: 'alert', data: { name: 'Ada' }, pending: [] }],
+    empty: [], automatic: [{ key: 1, scene: 'alert', data: {}, pending: [] }],
+  })
+})
 
 test('direct load refreshes scene inputs even when the new run reuses the same key', async ({ page }) => {
   const { outputFiles } = await build({ entryPoints: ['src/player/stage.ts'], bundle: true, write: false, format: 'iife', globalName: 'engine', define: { 'process.env.NODE_ENV': '"production"' } })
@@ -26,6 +55,7 @@ test('direct load refreshes scene inputs even when the new run reuses the same k
     return events
   })
   expect(snapshots).toEqual([
+    [],
     [{ key: 1, scene: 'alert', data: { name: 'Ada' }, pending: [] }],
     [{ key: 1, scene: 'alert', data: {}, pending: [] }],
   ])

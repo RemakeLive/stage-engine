@@ -14,7 +14,7 @@ export interface PlayerOptions {
   reducedMotion?: 'auto' | 'reduce' | 'ignore'
   /** Lets components receive the pointer. */
   interactive?: boolean
-  /** Report active scene inputs and queues on changes for live editing. */
+  /** Report active scene inputs and queues on subscription, on load and on changes. */
   trackSceneInputs?: boolean
 }
 
