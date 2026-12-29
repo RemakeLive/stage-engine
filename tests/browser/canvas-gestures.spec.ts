@@ -87,6 +87,99 @@ test('editing the placement of another layer restores the active drag preview', 
   expect(await position(page)).toEqual({ x: 100, y: 105 })
 })
 
+test('pointer bursts preview one position per frame and release commits the final point', async ({ page }) => {
+  const point = await points(page)
+  const stage = page.locator('.stage')
+  const frame = await (await stage.locator('iframe').elementHandle())!.contentFrame()
+  const layer = frame!.locator('[data-layer=box]')
+  const original = await layer.elementHandle()
+  await frame!.evaluate(() => {
+    const requests: string[] = []
+    Object.assign(window, { requests })
+    window.addEventListener('message', ({ data }) => {
+      if (data.kind === 'call' && data.method === 'place') requests.push('preview')
+      if (data.kind === 'placement') requests.push('commit')
+      if (data.kind === 'load') requests.push('load')
+    })
+  })
+  const requests = () => frame!.evaluate(() => (window as unknown as { requests: string[] }).requests)
+  await stage.evaluate(el => {
+    el.addEventListener('pointerdown', event => { el.dataset.testPointer = String((event as PointerEvent).pointerId) }, { once: true })
+  })
+  await page.mouse.move(...point(200, 155))
+  await page.mouse.down()
+  await expect(page.locator('.canvas .box.chosen span')).toHaveText('box')
+
+  const burst = (end?: readonly [number, number]) => stage.evaluate((el, { moves, end }) => {
+    const pointerId = Number(el.dataset.testPointer)
+    for (const [clientX, clientY] of moves) {
+      el.dispatchEvent(new PointerEvent('pointermove', { pointerId, buttons: 1, clientX, clientY, altKey: true }))
+    }
+    if (end) {
+      const [clientX, clientY] = end
+      el.dispatchEvent(new PointerEvent('pointerup', { pointerId, clientX, clientY, altKey: true }))
+    }
+  }, { moves: [point(220, 170), point(235, 170), point(260, 180)], end })
+
+  await burst()
+  await expect.poll(requests).toEqual(['preview'])
+  expect(await position(page)).toEqual({ x: 100, y: 105 })
+  await burst(point(300, 155))
+  await page.mouse.up()
+  await expect.poll(requests).toEqual(['preview', 'preview', 'commit'])
+  const moved = await position(page)
+  expect(Math.abs(moved.x - 200)).toBeLessThanOrEqual(1)
+  expect(moved.y).toBe(105)
+  await expect(layer).toHaveCSS('left', `${moved.x}px`)
+  expect(await original!.evaluate(el => el.isConnected)).toBe(true)
+  await command(page, 'undo')
+  expect(await position(page)).toEqual({ x: 100, y: 105 })
+})
+
+test('Escape cancels a held drag and leaves the project history unchanged', async ({ page }) => {
+  const point = await points(page)
+  const layer = page.frameLocator('.stage iframe').locator('[data-layer=box]')
+  const measure = page.locator('.canvas .measure')
+  const { canUndo, canRedo } = await command(page, 'get_state')
+  await page.mouse.move(...point(200, 155))
+  await page.mouse.down()
+  await page.mouse.move(...point(270, 185))
+  await expect(measure).toBeVisible()
+  await expect(layer).not.toHaveCSS('left', '100px')
+  await page.keyboard.press('Escape')
+  await expect(measure).toHaveCount(0)
+  await expect(layer).toHaveCSS('left', '100px')
+  await page.mouse.move(...point(300, 205))
+  await page.mouse.up()
+  expect(await position(page)).toEqual({ x: 100, y: 105 })
+  expect(await command(page, 'get_state')).toMatchObject({ canUndo, canRedo })
+})
+
+test('resizing a rotated layer at 150% keeps its opposite corner fixed', async ({ page }) => {
+  await command(page, 'update_layer', { scene: 'main', layer: 'box', changes: { rotate: 35, scale: 1.25 } })
+  await command(page, 'select', { scene: 'main', layer: 'box' })
+  const zoom = page.getByRole('button', { name: 'Acercar', exact: true })
+  await zoom.click()
+  await zoom.click()
+  const anchor = page.locator('.canvas .box.chosen .nw')
+  const handle = page.locator('.canvas .box.chosen .se')
+  const center = async (locator: typeof anchor) => {
+    const { x, y, width, height } = (await locator.boundingBox())!
+    return { x: x + width / 2, y: y + height / 2 }
+  }
+  const origin = await center(anchor)
+  const moving = await center(handle)
+  await page.mouse.move(moving.x, moving.y)
+  await page.mouse.down()
+  await page.mouse.move(moving.x + 45, moving.y + 30, { steps: 4 })
+  await page.mouse.up()
+  const { scenes } = await command(page, 'get_document')
+  expect(scenes[0].layers[0].width).toBeGreaterThan(200)
+  expect(scenes[0].layers[0]).toMatchObject({ rotate: 35, scale: 1.25 })
+  const result = await center(anchor)
+  expect(Math.hypot(result.x - origin.x, result.y - origin.y)).toBeLessThan(1.5)
+})
+
 test.describe('touch', () => {
   test.use({ hasTouch: true })
 

@@ -73,8 +73,8 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
       if (data.type === 'state') {
         state = data.detail as StageState
         mixer.sync(state)
-      }
-      if (data.type === 'error') onError?.(data.detail as LayerFailure)
+      } else if (data.type === 'previewLoop') mixer.reset(data.detail as number)
+      else if (data.type === 'error') onError?.(data.detail as LayerFailure)
       events.emit(data.type as keyof PlayerEvents, data.detail as never)
     }
   }
@@ -160,6 +160,7 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
     setPlacement: (scene, layer, placement) => acknowledge({ kind: 'placement', scene, layer, placement: { ...placement } }),
     flush: () => acknowledge({ kind: 'flush' }),
     setRate: call('setRate'),
+    setPreviewRange: call('setPreviewRange'),
     next: call('next'),
     previous: call('previous'),
     goTo: call('goTo'),
