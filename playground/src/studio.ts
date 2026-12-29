@@ -1,16 +1,18 @@
-import { computed, reactive, readonly, ref, shallowRef } from 'vue'
+import { computed, reactive, readonly, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { objectSelection } from './pick.ts'
 import { previewEdit } from './preview-edits.ts'
 import animation from '../../examples/animation/document.ts'
 import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
 import { acceptSignalId } from '../../src/core/data.ts'
+import { layoutFor } from '../../src/core/layout.ts'
 import { DocumentError, validateDocument } from '../../src/core/validate.ts'
-import { matchesSignal, sceneSteps, type Json, type SceneInput, type SignalSample, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
-import { createPlayer, type IsolatedPlayer, type Placement } from '../../src/player/index.ts'
+import { matchesSignal, sceneSteps, type Json, type Layer, type SceneInput, type SignalSample, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
+import { createPlayer, type IsolatedPlayer, type Placement, type PlaybackRange } from '../../src/player/index.ts'
+import { layerControls } from '../../src/control/commands.ts'
 import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, restoreStyles, shortenStyles } from './commands.ts'
 import { blocks, type BlockName } from '../../examples/blocks/index.ts'
 import { loadExample } from './examples.ts'
-import { isTimeline, positionCalls, readPosition, restTime, seekScene } from './position.ts'
+import { isTimeline, positionCalls, readPosition, restTime, seekScene, timelineDuration } from './position.ts'
 
 export interface LogEntry {
   id: number
@@ -25,13 +27,13 @@ type Args = Record<string, any>
 type Edit = { name: string; args: Args }
 type EditGuard = number | (() => boolean)
 type Sample = SignalSample & { data: Json }
-type PlacementEdit = { scene: string; layer: string }
+type LiveLayerEdit = { scene: string; layer: string; kind: 'props' | 'placement' }
 
 const normalizeSamples = (samples: SignalSample[] = []): Sample[] => samples.map(({ signal, data, button }) => ({
   signal, data: data === undefined ? {} : data, ...(button !== undefined && { button }),
 }))
 // Record samples for project switches and explicit edits to the sample list.
-type HistoryEntry = { document: StageDocument; samples?: Sample[]; replaceProject?: true; example?: string; rename?: Edit; placement?: PlacementEdit }
+type HistoryEntry = { document: StageDocument; samples?: Sample[]; replaceProject?: true; example?: string; rename?: Edit; live?: LiveLayerEdit }
 
 function isDocumentDraft(name: string, args: Args, document: StageDocument) {
   // Only the in-editor document.json tab passes through the current component map.
@@ -40,12 +42,13 @@ function isDocumentDraft(name: string, args: Args, document: StageDocument) {
 
 const placementFields = new Set<string>(['x', 'y', 'width', 'height', 'scale', 'rotate', 'opacity'] satisfies (keyof Placement)[])
 
-function placementEdit(edit?: Edit): PlacementEdit | undefined {
+function liveLayerEdit(edit?: Edit): LiveLayerEdit | undefined {
   if (!edit) return
   const { name, args } = edit
+  if (name === 'set_control') return { scene: args.scene, layer: args.layer, kind: 'props' }
   if (name === 'nudge_layer' || (name === 'update_layer' && args.index === undefined &&
     Object.keys(args.changes).every(field => placementFields.has(field)))) {
-    return { scene: args.scene, layer: args.layer }
+    return { scene: args.scene, layer: args.layer, kind: 'placement' }
   }
 }
 
@@ -77,7 +80,9 @@ function editedPreview(preview: Precompiled | undefined, next: StageDocument): P
   for (const [id, { source }] of entries) {
     const result = precompiledComponent(preview, id, source)
     if (!result) return
-    components[id] = result
+    const { controls: _, ...artifact } = result
+    const controls = next.components[id]!.controls
+    components[id] = controls ? { ...artifact, controls } : artifact
   }
   return { components, modules: preview.artifacts.modules }
 }
@@ -135,7 +140,10 @@ export function createStudio(inFrame = false) {
   const log = ref<LogEntry[]>([])
   const objects = objectSelection()
   const selection = reactive<{ scene: string; layer: string | null; motion: number | null }>({ scene: 'main', layer: null, motion: null })
-  const opened = new Map<string, Json>()
+  // Selected point is an editor cursor, never part of the project or export.
+  const keyframe = shallowRef<{ key: string; index: number }>()
+  watch([selection, projectRevision], () => { keyframe.value = undefined }, { flush: 'sync' })
+  const opened = shallowReactive(new Map<string, Json>())
   let inputs: SceneInput[] = []
   // The player is recreated after edits, but deliveries belong to the project.
   const deliveries = new Set<string>()
@@ -153,6 +161,7 @@ export function createStudio(inFrame = false) {
   /** Owned copy of the last previewed artifacts so in-place edits to `bundle` cannot fake a match. */
   let loaded: StageBundle | undefined
   let loadedSources: string | undefined
+  const playbackRange = shallowRef<PlaybackRange | null>(null)
 
   const report = ({ layer, message }: { layer: string; message: string }) => {
     const line = `${layer}: ${message}`
@@ -180,7 +189,7 @@ export function createStudio(inFrame = false) {
     return ids.every(id => {
       const left = current.components[id]
       const right = next.components[id]!
-      return left?.code === right.code && left.css === right.css && left.scopeId === right.scopeId
+      return left?.code === right.code && left.css === right.css && left.scopeId === right.scopeId && JSON.stringify(left.controls) === JSON.stringify(right.controls)
     })
   }
 
@@ -226,6 +235,8 @@ export function createStudio(inFrame = false) {
     const sources = sourceKey(next)
     const result = await compile(next, sources)
     const position = keepPosition && bundle.value && state.value && readPosition(bundle.value.document, state.value, inputs)
+    const range = keepPosition && playbackRange.value
+    const restoredRange = range && range.end <= (timelineDuration(result.document) ?? 0) ? range : null
     // Retry failed previews, and restart when the user explicitly opens a document.
     const unchanged = keepPosition && !!player && !loadFailed && !failures.value.length && sameBundle(result)
     const rename = sceneRename(edit)
@@ -249,9 +260,12 @@ export function createStudio(inFrame = false) {
     } else if (!unchanged) {
       loadFailed = true
       inputs = []
-      await player.load(result, position ? positionCalls(result.document, position) : undefined)
+      const calls = position ? positionCalls(result.document, position) : []
+      if (restoredRange) calls.push({ method: 'setPreviewRange', args: [restoredRange] })
+      await player.load(result, calls.length ? calls : undefined)
       loadFailed = false
     }
+    playbackRange.value = restoredRange
     // load() already acknowledges the restored state. Only a separate play call needs a reply.
     const restart = !position && !unchanged
     if (restart) {
@@ -278,15 +292,18 @@ export function createStudio(inFrame = false) {
     if (restart) await player.flush()
   }
 
-  async function previewPlacement(next: StageDocument, target: PlacementEdit) {
+  async function previewLayerEdit(next: StageDocument, target: LiveLayerEdit) {
     if (!player || !bundle.value || !loaded || loadFailed || failures.value.length) return false
     const layer = structuredClone(findLayer(next, target))
-    const { x, y, width, height, scale, rotate, opacity } = layer
     const scenes = bundle.value.document.scenes.map(scene => scene.id === target.scene ? {
       ...scene, layers: scene.layers.map(item => item.id === target.layer ? layer : item),
     } : scene)
     const result = { ...bundle.value, document: { ...bundle.value.document, scenes } }
-    await player.setPlacement(target.scene, target.layer, { x, y, width, height, scale, rotate, opacity })
+    if (target.kind === 'props') await player.setProps(target.scene, target.layer, layer.props ?? {})
+    else {
+      const { x, y, width, height, scale, rotate, opacity } = layoutFor(layer, next)
+      await player.setPlacement(target.scene, target.layer, { x, y, width, height, scale, rotate, opacity })
+    }
     loaded = { ...loaded, document: { ...result.document } }
     document.value = next
     bundle.value = result
@@ -329,12 +346,12 @@ export function createStudio(inFrame = false) {
 
   async function transition(next: HistoryEntry, edit = next.rename): Promise<HistoryEntry> {
     const replacing = next.replaceProject === true
-    const placement = replacing ? undefined : (next.placement ?? placementEdit(edit))
+    const live = replacing ? undefined : (next.live ?? liveLayerEdit(edit))
     const previous: HistoryEntry = {
       document: document.value,
       ...(next.samples !== undefined && { samples: samples.value }),
       ...(replacing && { replaceProject: true, example: currentExample.value }),
-      ...(placement && { placement }),
+      ...(live && { live }),
     }
     // Record the inverse for both directions of travel. Restore the live playhead,
     // not the time at which the original rename was committed.
@@ -344,7 +361,7 @@ export function createStudio(inFrame = false) {
       const { scene, layer, changes } = edit.args
       if (changes.id && changes.id !== layer) previous.rename = { name: 'update_layer', args: { scene, layer: changes.id, changes: { id: layer } } }
     }
-    if (!placement || !(await previewPlacement(next.document, placement))) {
+    if (!live || !(await previewLayerEdit(next.document, live))) {
       await show(next.document, !replacing, edit)
     }
     if (next.samples !== undefined) samples.value = next.samples
@@ -362,10 +379,12 @@ export function createStudio(inFrame = false) {
     future.value = []
   }
 
+  let historyRevision = 0
   async function travel(from: typeof past, to: typeof past, empty: string) {
     const next = from.value.at(-1)
     if (!next) throw new Error(empty)
     const current = await transition(next)
+    historyRevision++
     from.value = from.value.slice(0, -1)
     to.value = [...to.value, current]
   }
@@ -394,7 +413,10 @@ export function createStudio(inFrame = false) {
     get_document: ({ sources }) => structuredClone(outline(sources)),
     get_component: ({ id }) => {
       if (!Object.hasOwn(document.value.components, id)) throw new Error(`No existe el componente "${id}"`)
-      return { id, source: document.value.components[id]!.source }
+      return structuredClone({ id, ...document.value.components[id]! })
+    },
+    get_controls(args) {
+      return structuredClone(layerControls(document.value, args, sampleFor(args.scene)))
     },
     get_state: summary,
     async load_example({ name }) {
@@ -443,6 +465,17 @@ export function createStudio(inFrame = false) {
     set_rate({ rate }) {
       if (!(rate > 0)) throw new Error('La velocidad debe ser mayor que 0')
       player!.setRate(rate)
+    },
+    set_playback_range({ start, end }) {
+      const limit = timelineDuration(bundle.value!.document)
+      if ((start !== undefined || end !== undefined) &&
+        (limit === null || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end > limit || end <= start)) {
+        throw new Error('El tramo debe quedar dentro de una secuencia finita y tener una duración mayor que cero.')
+      }
+      const range = start === undefined ? null : { start, end }
+      player!.setPreviewRange(range)
+      playbackRange.value = range
+      return range
     },
     next: () => player!.next(),
     previous: () => player!.previous(),
@@ -582,15 +615,35 @@ export function createStudio(inFrame = false) {
         audioEnabled.value = true
       } catch (failure) { error.value = String(failure) }
     },
-    document, bundle, state, past, future, samples, currentExample, busy, loading, projectRevision, failures, error,
+    document, bundle, state, playbackRange: readonly(playbackRange), past, future, samples, currentExample, busy, loading, projectRevision, failures, error,
+    // Canvas and inspector share resolved boxes. Save, undo and export keep the source.
+    layout: computed(() => {
+      const doc = document.value
+      return { ...doc, scenes: doc.scenes.map(scene => scene.layers.some(row => row.layouts)
+        ? { ...scene, layers: scene.layers.map(row => layoutFor(row, doc)) }
+        : scene) }
+    }),
     validationError: computed(() => draftValidationError.value || validationError.value),
     clearDraftValidation() {
       if (draftValidationError.value && error.value === draftValidationError.value) error.value = validationError.value
       draftValidationError.value = ''
     },
-    log, selection: readonly(selection), objects, execute,
+    log, selection: readonly(selection), keyframe, objects, execute, sampleFor,
     /** For the interface: shows the error instead of throwing it. */
     run,
+    /** Build a field edit at the head of the command queue, before logging and validation.
+     * Earlier field edits may commit, but undo, redo and project switches invalidate the cursor. */
+    runFieldEdit(name: string, prepare: () => Args | undefined) {
+      const project = projectRevision.value, history = historyRevision
+      const args: Args = {}
+      return run(name, args, () => {
+        if (project !== projectRevision.value || history !== historyRevision) return false
+        const changes = prepare()
+        if (!changes) return false
+        Object.assign(args, changes)
+        return true
+      })
+    },
     sendSample(name: string, data: Json) {
       // Queue the pair in one turn so a switch cannot split playback and delivery.
       run('send_signal', { name, data })
@@ -601,6 +654,13 @@ export function createStudio(inFrame = false) {
     locked,
     /** Shows a layer in another place while it is dragged, without changing the document. */
     place: (scene: string, layer: string, placement: Placement) => player?.place(scene, layer, placement),
+    previewProps(scene: string, layer: string, props: NonNullable<Layer['props']>) {
+      if (!player || loading.value) return
+      const source = document.value
+      player.setProps(scene, layer, props, true).catch(failure => {
+        if (!loading.value && document.value === source) error.value = failure instanceof Error ? failure.message : String(failure)
+      })
+    },
     mount(element: HTMLElement) { container = element },
     /** Include pending edits without clearing errors or logging another user command. */
     currentDocument: () => queue.then(() => document.value),

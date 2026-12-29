@@ -1,14 +1,22 @@
-import type { Browser } from '@playwright/test'
+import type { Browser, Page } from '@playwright/test'
+import { once } from 'node:events'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Connect, Plugin } from 'vite'
 import type { CaptureRequest } from '../src/capture.ts'
 import { checkArgs, commands } from '../src/commands.ts'
 import { mcp, type Call } from './mcp.ts'
+import { frameSequence } from './frames.ts'
 
 interface Pending {
   page: ServerResponse
   resolve(result: any): void
   reject(error: Error): void
+}
+
+type CapturePage = typeof globalThis & {
+  renderStage(request: unknown): Promise<string[]>
+  stageSeek(time: number): Promise<string[]>
+  stageFailures(): Promise<string[]>
 }
 
 async function readJson(request: IncomingMessage) {
@@ -22,6 +30,52 @@ async function readJson(request: IncomingMessage) {
   return JSON.parse(Buffer.concat(chunks).toString())
 }
 
+async function waitForPaint(page: Page) {
+  const frame = page.frameLocator('iframe')
+  const busy = frame.locator('[aria-busy=true]')
+  const idle = async () => {
+    try {
+      await busy.first().waitFor({ state: 'detached', timeout: 20_000 })
+    } catch (error) {
+      if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error
+      const layers = await busy.evaluateAll(elements => elements.flatMap(element => {
+        const root = element.getRootNode()
+        const layer = (root instanceof ShadowRoot ? root.host : element).closest<HTMLElement>('[data-layer]')
+        const scene = layer?.closest<HTMLElement>('[data-scene]')
+        return layer && scene ? [`${scene.dataset.scene}/${layer.dataset.layer}`] : []
+      }))
+      const names = [...new Set(layers)].join(', ')
+      throw new Error(names ? `El fotograma aún espera a ${names}` : 'El fotograma aún tiene contenido cargando')
+    }
+  }
+  await idle()
+  await frame.locator('body').evaluate(async () => {
+    const roots: (Document | ShadowRoot)[] = [document]
+    const images: HTMLImageElement[] = []
+    for (const root of roots) {
+      for (const element of root.querySelectorAll('*')) {
+        if (element.shadowRoot) roots.push(element.shadowRoot)
+        if (element instanceof HTMLImageElement && element.currentSrc) images.push(element)
+      }
+    }
+    let timer: ReturnType<typeof setTimeout>
+    try {
+      await Promise.race([
+        Promise.all([document.fonts.ready, ...images.map(image => image.decode().catch(() => {}))]),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('El fotograma aún espera fuentes o imágenes')), 20_000) }),
+      ])
+    } finally { clearTimeout(timer!) }
+  })
+  await idle()
+  await frame.locator('body').evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+}
+
+async function prepareCapture(page: Page, origin: string, request: CaptureRequest): Promise<string[]> {
+  await page.goto(`${origin}/capture.html`)
+  await page.waitForFunction('typeof globalThis.renderStage === "function"')
+  return page.evaluate(value => (globalThis as CapturePage).renderStage(value), request as unknown)
+}
+
 /**
  * Serves the commands of the open page as plain JSON: `GET /control` lists them and `POST /control` runs one,
  * `{ name, args }`, or an array of them in order. `/mcp` offers the same through the Model Context Protocol.
@@ -31,6 +85,13 @@ export function controlServer(): Plugin {
   const pending = new Map<number, Pending>()
   let count = 0
   let browser: Promise<Browser> | undefined
+  const openPage = (width: number, height: number) => {
+    browser ??= import('@playwright/test').then(({ chromium }) => chromium.launch())
+    return browser.catch(error => {
+      browser = undefined
+      throw new Error(`Para capturar hace falta Chromium: npx playwright install chromium (${error.message.split('\n')[0]})`)
+    }).then(instance => instance.newPage({ viewport: { width, height } }))
+  }
 
   function ask(name: string, args: unknown = {}): Promise<any> {
     const page = pages.at(-1)
@@ -57,24 +118,66 @@ export function controlServer(): Plugin {
       Object.assign(position, document.sequence?.scenes.includes(args.scene)
         ? { current: { ...target, step: args.step ?? 0 }, open: [] } : { open: [target] })
     } else if (args.time !== undefined || args.step !== undefined || args.data !== undefined) throw new Error('time, step y data necesitan scene')
-    browser ??= import('@playwright/test').then(({ chromium }) => chromium.launch())
     const { width, height } = bundle.document
     const target = Math.min(args.width ?? 960, 1920)
-    const page = await (await browser.catch(error => {
-      browser = undefined
-      throw new Error(`Para capturar hace falta Chromium: npx playwright install chromium (${error.message.split('\n')[0]})`)
-    })).newPage({ viewport: { width: target, height: Math.max(1, Math.round((target * height) / width)) } })
+    const page = await openPage(target, Math.max(1, Math.round((target * height) / width)))
     try {
-      await page.goto(`${origin}/capture.html`)
-      await page.waitForFunction('globalThis.renderStage')
-      const failures = await page.evaluate(request => (globalThis as any).renderStage(request), { bundle, position } as any)
-      // Components that prepare something first say so with aria-busy.
-      await page.frameLocator('iframe').locator('[aria-busy=true]').first().waitFor({ state: 'detached', timeout: 20_000 })
-      await page.frameLocator('iframe').locator('body').evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+      const failures = await prepareCapture(page, origin, { bundle, position })
+      await waitForPaint(page)
+      failures.push(...await page.evaluate(() => (globalThis as CapturePage).stageFailures()))
       const image = await page.screenshot()
       return { image: image.toString('base64'), mimeType: 'image/png', position, failures }
     } finally {
       await page.close()
+    }
+  }
+
+  async function captureFrames(request: IncomingMessage, response: ServerResponse) {
+    const stop = new AbortController()
+    let page: Page | undefined
+    let index = 0
+    response.once('close', () => {
+      stop.abort()
+      void page?.close().catch(() => {})
+    })
+    const send = async (row: object) => {
+      stop.signal.throwIfAborted()
+      if (!response.write(JSON.stringify(row) + '\n')) await once(response, 'drain', { signal: stop.signal })
+    }
+    try {
+      const args = await readJson(request)
+      const { bundle } = await ask('snapshot') as CaptureRequest
+      stop.signal.throwIfAborted()
+      const { timeAt, ...plan } = frameSequence(bundle.document, args)
+      page = await openPage(plan.width, plan.height)
+      stop.signal.throwIfAborted()
+      const initial = await prepareCapture(page, `http://localhost:${request.socket.localPort}`, {
+        bundle, position: { current: null, open: [] }, clockAutomatic: true,
+      })
+      if (initial.length) throw new Error(initial.join('\n'))
+      response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+      await send({ type: 'sequence', ...plan })
+      for (; index < plan.count; index++) {
+        stop.signal.throwIfAborted()
+        const time = timeAt(index)
+        const failures = await page.evaluate(at => (globalThis as CapturePage).stageSeek(at), time)
+        if (failures.length) throw new Error(failures.join('\n'))
+        await waitForPaint(page)
+        const lateFailures = await page.evaluate(() => (globalThis as CapturePage).stageFailures())
+        if (lateFailures.length) throw new Error(lateFailures.join('\n'))
+        const image = await page.screenshot({ omitBackground: true })
+        await send({ type: 'frame', index, time, image: image.toString('base64') })
+      }
+      await send({ type: 'complete', count: index })
+      response.end()
+    } catch (failure) {
+      if (stop.signal.aborted || response.destroyed) return
+      const error = (failure as Error).message
+      if (!response.headersSent) response.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error }))
+      else response.end(JSON.stringify({ type: 'error', index, error }) + '\n')
+    } finally {
+      await page?.close().catch(() => {})
+      page = undefined
     }
   }
 
@@ -119,6 +222,9 @@ export function controlServer(): Plugin {
           return await mcp(request, response, (name, args) => call(name, args, `http://localhost:${request.socket.localPort}`))
         }
         if (pathname === '/control') return await direct(request, response, refuse)
+        if (pathname === '/control/frames' && request.method === 'POST' && request.headers['content-type']?.startsWith('application/json')) {
+          return await captureFrames(request, response)
+        }
         if (pathname === '/control/events' && request.method === 'GET') {
           response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' })
           response.write('event: ready\ndata: {}\n\n')

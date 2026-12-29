@@ -16,8 +16,10 @@ const local = Object.entries(commands).filter(([, command]) => !command.remote).
 const command = computed(() => commands[name.value]!)
 const descriptions: Record<string, string> = {
   get_document: 'Returns the open document. Component sources are omitted unless you request sources.',
-  get_component: 'Returns the Vue source of a component.',
+  get_component: 'Returns the component’s Vue source and declared controls.',
   get_state: 'Returns playback state, selection and layer errors.',
+  get_controls: 'Returns declared controls, layer values and signal links.',
+  set_control: 'Sets a control or its linked fallback. Use null to restore the default without unlinking.',
   new_document: 'Starts an empty document with the main scene.',
   set_document: 'Replaces the entire document with a version 1 StageDocument.',
   update_document: 'Changes the canvas or shared styles. null removes a field.',

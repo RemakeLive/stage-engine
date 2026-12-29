@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t, locale, setLocale, type Locale, type Message } from './i18n.ts'
 import { ChevronDown, Clock3, Download, FilePlus2, FolderOpen, Keyboard, Layers, LibraryBig, Moon, AudioLines, Volume2, VolumeX, Redo2, Save, SlidersHorizontal, Sun, Undo2, X, Zap, Eye } from '@lucide/vue'
-import { ChevronUp, Check, Pencil } from '@lucide/vue'
+import { ChevronUp, Check, Pencil, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { StageDocument } from '../../src/index.ts'
 import { bindKeyboard, type StagePlayer } from '../../src/player/index.ts'
@@ -14,6 +14,7 @@ import Inspector from './Inspector.vue'
 import Library from './Library.vue'
 import LoadingStatus from './LoadingStatus.vue'
 import Outline from './Outline.vue'
+import PanelDividers from './PanelDividers.vue'
 import { isTimeline } from './position.ts'
 import Signals from './Signals.vue'
 import { createStudio } from './studio.ts'
@@ -30,6 +31,10 @@ const tab = ref<'design' | 'motion' | 'code' | 'control'>('design')
 const left = ref<'layers' | 'library'>('layers')
 const bottom = ref<'time' | 'signals' | 'audio'>('time')
 const collapsed = ref(false)
+const hideLeft = ref(false)
+const hideSide = ref(false)
+const leftAction = computed(() => t(hideLeft.value ? 'Mostrar panel de contenido' : 'Ocultar panel de contenido'))
+const sideAction = computed(() => t(hideSide.value ? 'Mostrar inspector' : 'Ocultar inspector'))
 const wide = ref(false)
 const mobile = ref<'left' | 'main' | 'side'>('main')
 const file = ref('')
@@ -104,11 +109,13 @@ function pickFile(name: string) {
   else if (selection.layer) run('select', { scene: selection.scene })
 }
 function openCode(name: string) {
+  hideSide.value = false
   pickFile(name)
   tab.value = 'code'
   mobile.value = 'side'
 }
 function openLibrary() {
+  hideLeft.value = false
   wide.value = false
   left.value = 'library'
   mobile.value = 'left'
@@ -340,7 +347,7 @@ onBeforeUnmount(() => {
 <style src="./workspace.css"></style>
 
 <template>
-  <div class="app" :class="[`show-${wide ? 'main' : mobile}`, { wide, collapsed, starting: loadingProject && !bundle }]" @keydown="navigateTabs">
+  <div class="app" :class="[`show-${wide ? 'main' : mobile}`, { wide, collapsed, 'hide-left': hideLeft, 'hide-side': hideSide, starting: loadingProject && !bundle }]" @keydown="navigateTabs">
     <header class="top">
       <h1><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 8h20v5H2zM6 14.5h24v5H6zM2 21h14v5H2z" /></svg><span>Stage Engine</span></h1>
       <div class="project" @focusout="onProjectBlur">
@@ -368,6 +375,8 @@ onBeforeUnmount(() => {
       <i class="gap" />
       <button class="icon" :aria-label="t('Deshacer')" :title="t('Deshacer (Ctrl Z)')" :disabled="loadingProject || !past.length" @click="run('undo')"><Undo2 /></button>
       <button class="icon" :aria-label="t('Rehacer')" :title="t('Rehacer (Ctrl Mayús Z)')" :disabled="loadingProject || !future.length" @click="run('redo')"><Redo2 /></button>
+      <button class="icon panel-toggle" aria-controls="content-panel" :aria-expanded="!hideLeft" :aria-label="leftAction" :title="leftAction" @click="hideLeft = !hideLeft"><PanelLeftOpen v-if="hideLeft" /><PanelLeftClose v-else /></button>
+      <button class="icon panel-toggle" aria-controls="inspector-panel" :aria-expanded="!hideSide" :aria-label="sideAction" :title="sideAction" @click="hideSide = !hideSide"><PanelRightOpen v-if="hideSide" /><PanelRightClose v-else /></button>
       <label class="project-title"><input :disabled="loadingProject" class="name" :title="t('Nombre del proyecto')" :aria-label="t('Nombre del proyecto')" :value="document.name" @change="run('update_document', { changes: { name: ($event.target as HTMLInputElement).value || null } })"><Pencil /></label>
       <small class="status" role="status">
         <template v-if="hasDrafts && !loadingProject">{{ t('Hay cambios de código sin aplicar') }}</template>
@@ -378,7 +387,7 @@ onBeforeUnmount(() => {
       <button class="primary" :title="t('Exportar HTML')" :aria-label="t('Exportar HTML')" :disabled="!bundle || loadingProject" @click="exportHtml"><Download /><span>{{ t('Exportar HTML') }}</span></button>
     </header>
 
-    <aside class="left">
+    <aside id="content-panel" class="left">
       <nav role="tablist" :aria-label="t('Contenido y biblioteca')">
         <button role="tab" :aria-selected="left === 'layers'" :tabindex="left === 'layers' ? 0 : -1" @click="left = 'layers'"><Layers />{{ t('Capas') }}</button>
         <button role="tab" :aria-selected="left === 'library'" :tabindex="left === 'library' ? 0 : -1" @click="left = 'library'"><LibraryBig />{{ t('Biblioteca') }}</button>
@@ -387,7 +396,7 @@ onBeforeUnmount(() => {
       <Library :inert="loadingProject" v-else :studio="studio" @added="mobile = 'main'" />
     </aside>
 
-    <main :aria-busy="loadingProject || busy">
+    <main id="canvas-panel" :aria-busy="loadingProject || busy">
       <Canvas :inert="loadingProject" v-model:wide="wide" :studio="studio" @library="openLibrary" />
       <p v-if="error || failures.length" role="alert"><span>{{ [error, ...failures].filter(Boolean).join('\n') }}</span><button class="icon" :aria-label="t('Cerrar el aviso')" @click="error = ''; failures = []"><X /></button></p>
     </main>
@@ -405,17 +414,17 @@ onBeforeUnmount(() => {
         </nav>
         <div class="dock-actions">
           <button class="icon" :aria-label="audioLabel" :title="audioLabel" :aria-pressed="studio.audioEnabled.value && !!studio.volume.value" @click="sound"><Volume2 v-if="studio.audioEnabled.value && studio.volume.value" /><VolumeX v-else /></button>
-          <button class="icon" :title="collapsed ? t('Mostrar panel inferior') : t('Ocultar panel inferior')" :aria-label="collapsed ? t('Mostrar panel inferior') : t('Ocultar panel inferior')" :aria-expanded="!collapsed" @click="collapsed = !collapsed"><ChevronUp v-if="collapsed" /><ChevronDown v-else /></button>
+          <button class="icon" :title="collapsed ? t('Mostrar panel inferior') : t('Ocultar panel inferior')" :aria-label="collapsed ? t('Mostrar panel inferior') : t('Ocultar panel inferior')" aria-controls="bottom-panel" :aria-expanded="!collapsed" @click="collapsed = !collapsed"><ChevronUp v-if="collapsed" /><ChevronDown v-else /></button>
         </div>
       </div>
-      <div v-show="!wide && !collapsed" class="bottom">
+      <div v-show="!wide && !collapsed" id="bottom-panel" class="bottom">
         <Timeline v-if="bottom === 'time'" :studio="studio" />
         <Mixer v-else-if="bottom === 'audio'" :key="`audio-${studio.projectRevision.value}`" :studio="studio" />
         <Signals v-else :key="studio.projectRevision.value" :studio="studio" />
       </div>
     </section>
 
-    <aside class="side">
+    <aside id="inspector-panel" class="side">
       <nav role="tablist" :aria-label="t('Panel')"><button v-for="[id, label] in tabs" :key="id" role="tab" :aria-selected="tab === id" :tabindex="tab === id ? 0 : -1" @click="tab = id">{{ t(label) }}</button></nav>
       <Inspector :inert="loadingProject" v-if="tab === 'design' || tab === 'motion'" :studio="studio" :view="tab" />
       <Control :inert="loadingProject" v-else-if="tab === 'control'" :studio="studio" :connected="connected" />
@@ -424,6 +433,8 @@ onBeforeUnmount(() => {
       </KeepAlive>
     </aside>
 
+    <PanelDividers v-if="!wide" :code="tab === 'code'" :main="mobile === 'main'" :bottom="bottom"
+      :collapsed="collapsed" :hide-left="hideLeft" :hide-side="hideSide" />
     <nav class="places" :aria-label="t('Zona visible')">
       <button :aria-pressed="mobile === 'left'" @click="mobile = 'left'"><Layers />{{ t('Contenido') }}</button><button :aria-pressed="mobile === 'main'" @click="mobile = 'main'"><Eye />{{ t('Lienzo') }}</button><button :aria-pressed="mobile === 'side'" @click="mobile = 'side'"><SlidersHorizontal />{{ t('Editar') }}</button>
     </nav>
