@@ -293,7 +293,7 @@ export function createStudio(inFrame = false) {
     const rename = sceneRename(edit)
     if (rename) previous.rename = { name: 'update_scene', args: { scene: rename.to, changes: { id: rename.from } } }
     await show(next.document, !replacing, edit)
-    if (next.samples) samples.value = next.samples
+    if (next.samples) samples.value = edit?.name === 'set_document' ? normalizeSamples(next.document.samples) : next.samples
     currentExample.value = next.example ?? ''
     return previous
   }
@@ -438,7 +438,7 @@ export function createStudio(inFrame = false) {
     const next = editDocument(before, name, name === 'add_block' ? { ...args, design: blocks[args.block as BlockName] } : args)
     // The in-editor document.json tab passes through the current component map.
     const replacing = name === 'new_document' || (name === 'set_document' && args.document.components !== before.components)
-    await commit({ document: next, samples: replacing ? normalizeSamples(next.samples) : undefined }, { name, args })
+    await commit({ document: next, samples: replacing ? [] : undefined }, { name, args })
     const signal = name === 'add_block' && args.scene === undefined ? blocks[args.block as BlockName].signal : undefined
     if (signal && !samples.value.some(sample => sample.signal === signal.name)) samples.value = [...samples.value, { signal: signal.name, data: signal.data }]
     return { ok: true, state: state.value, failures: failures.value }
