@@ -1,4 +1,118 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import type { Layer, StageDocument } from '../../src/index.ts'
+
+const command = (page: Page, name: string, args: object = {}) =>
+  page.evaluate(({ name, args }) => (window as any).stageControl.execute(name, args), { name, args })
+
+async function openProject(page: Page, start: number, delay: number, extraLayers: Layer[] = []) {
+  const document: StageDocument = {
+    version: 1, width: 800, height: 600,
+    components: { Box: { source: '<template><div style="background:red"></div></template>' } },
+    scenes: [{ id: 'main', duration: 5000, layers: [...extraLayers, {
+      id: 'box', component: 'Box', start, end: start + 1500,
+      motions: [{ at: 'start', delay, duration: 500, properties: { opacity: [0, 1] } }],
+    }] }],
+    sequence: { scenes: ['main'] },
+  }
+  await command(page, 'set_document', { document })
+  await command(page, 'pause')
+}
+
+async function holdBar(page: Page, bar: Locator) {
+  const box = (await bar.boundingBox())!
+  const { width } = (await page.locator('.timeline .tracks').boundingBox())!
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + width / 10, y)
+}
+
+async function readLayer(page: Page) {
+  const document: StageDocument = await command(page, 'get_document')
+  return document.scenes[0]!.layers.find(layer => layer.id === 'box')!
+}
+
+test('opening a project with identical IDs invalidates a held clip drag', async ({ page }) => {
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  await openProject(page, 500, 100)
+  const clip = page.locator('[data-bar=box]')
+  await expect(clip).toHaveAttribute('style', /left: 10%/)
+  await holdBar(page, clip)
+  await expect(clip).toHaveAttribute('style', /left: 20%/)
+
+  await openProject(page, 2500, 100)
+  await page.mouse.up()
+  expect(await readLayer(page)).toMatchObject({ start: 2500, end: 4000 })
+  expect((await command(page, 'get_state')).selection).toMatchObject({ layer: null, motion: null })
+  await command(page, 'undo')
+  expect(await readLayer(page)).toMatchObject({ start: 500, end: 2000 })
+})
+
+test('cross-project undo queued before release invalidates a motion drag', async ({ page }) => {
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  await openProject(page, 500, 100)
+  await openProject(page, 2500, 400)
+  await page.locator('.timeline .names').getByRole('button', { name: 'box', exact: true }).click()
+  const motion = page.locator('.track.chosen .motion')
+  await expect(motion).toHaveAttribute('style', /left: 58%/)
+  await holdBar(page, motion)
+  await expect(motion).toHaveAttribute('style', /left: 68%/)
+  await page.evaluate(() => {
+    document.addEventListener('pointerup', () => {
+      void (window as any).stageControl.execute('undo')
+    }, { capture: true, once: true })
+  })
+  await page.mouse.up()
+  expect((await readLayer(page)).motions?.[0]?.delay).toBe(100)
+  expect((await command(page, 'get_state')).canRedo).toBe(true)
+})
+
+test.describe('touch timeline', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('vertical swipes scroll clips while horizontal drags can commit or cancel', async ({ page }) => {
+    await page.goto('/#animation')
+    await page.waitForFunction(() => 'stageControl' in window)
+    const rows = Array.from({ length: 11 }, (_, index) => ({ id: `row-${index}`, component: 'Box' }))
+    await openProject(page, 500, 100, rows)
+    const timeline = page.locator('.timeline')
+    const clip = timeline.locator('[data-bar=box]')
+    await expect(clip).toHaveAttribute('style', /left: 10%/)
+    const { width } = (await timeline.locator('.tracks').boundingBox())!
+    const cdp = await page.context().newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', touchPoints: { x: number; y: number }[] = []) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+    const swipe = async (dx: number, dy: number) => {
+      const box = (await clip.boundingBox())!
+      const x = box.x + box.width / 2
+      const y = box.y + box.height / 2
+      await touch('touchStart', [{ x, y }])
+      for (let step = 1; step <= 10; step++) {
+        await touch('touchMove', [{ x: x + dx * step / 10, y: y + dy * step / 10 }])
+      }
+    }
+
+    await swipe(width / 10, 0)
+    await expect(clip).toHaveAttribute('style', /left: 20%/)
+    await touch('touchCancel')
+    await expect(clip).toHaveAttribute('style', /left: 10%/)
+    expect((await readLayer(page)).start).toBe(500)
+
+    await swipe(width / 10, 0)
+    await touch('touchEnd')
+    expect((await readLayer(page)).start).toBe(1000)
+
+    const scroll = () => timeline.evaluate(element => element.scrollTop)
+    expect(await scroll()).toBe(0)
+    await swipe(14, -100)
+    await touch('touchEnd')
+    await expect.poll(scroll).toBeGreaterThan(50)
+    expect((await readLayer(page)).start).toBe(1000)
+  })
+})
 
 test('scrubbing keeps the final position ahead of the next command', async ({ page }) => {
   await page.goto('/#animation')
