@@ -158,7 +158,7 @@ export class Director {
   }
 
   /** Moves to a position of the sequence. */
-  goTo(target: number | string, step = 0) {
+  goTo(target: number | string, step: number | readonly number[] = 0) {
     const index = typeof target === 'number' ? target : this.order.findIndex(scene => scene.id === target)
     const scene = this.order[index]
     if (!scene) return false
@@ -166,7 +166,9 @@ export class Director {
     if (this.current) this.close(this.current)
     this.index = index
     const run = this.open(scene, {}, 0, true)
-    run.steps = Array(Math.min(step, sceneSteps(scene))).fill(-1e9)
+    const count = sceneSteps(scene)
+    // A direct jump settles the revealed steps. A restored snapshot carries their real triggers.
+    run.steps = typeof step === 'number' ? Array(Math.min(step, count)).fill(-1e9) : step.slice(0, count)
     return true
   }
 
@@ -300,6 +302,7 @@ export class Director {
       index: this.index,
       scene: run?.scene.id ?? null,
       step: run?.steps.length ?? 0,
+      ...(run?.steps.length && { stepTimes: [...run.steps] }),
       steps: run ? sceneSteps(run.scene) : 0,
       active: this.runs.map(({ key, scene, time }) => ({ key, scene: scene.id, time })),
       queued: [...this.queues.values()].reduce((sum, queue) => sum + queue.length, 0),

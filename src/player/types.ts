@@ -61,7 +61,8 @@ export interface StagePlayer {
   setRate(rate: number): void
   next(): void
   previous(): void
-  goTo(target: number | string, step?: number): void
+  /** A count reveals completed steps. Scene-local trigger times restore their animation phase. */
+  goTo(target: number | string, step?: number | readonly number[]): void
   show(scene: string, data?: Json): void
   /** Close the specified scene or all non-sequenced scenes. `immediate` skips their exit animations. */
   hide(scene?: string, options?: { immediate?: boolean }): void
