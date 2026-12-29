@@ -21,6 +21,10 @@ main { grid-area: canvas; container-type: inline-size }
 .code { overflow: auto }
 .editor { min-height: 120px }
 
+/* Hide the temporary empty document while the actual project loads.
+   Preserve layout so the player's first frame has the right dimensions. */
+.starting :is(.project-title, .outline, .panel, .code, .bottom, .canvas-panel) { visibility: hidden }
+
 /* Project controls and identity */
 .top { grid-area: top; display: flex; align-items: center; gap: 4px; padding: 0 14px }
 .top h1 { display: flex; align-items: center; gap: 8px; margin-right: 14px; font-size: 16px; font-weight: 750; letter-spacing: -.035em }
@@ -145,6 +149,16 @@ dd { color: var(--muted) }
   .top .icon { width: 32px }
   .dock-actions { padding-right: 3px }
   .dock-tabs [role=tab] { padding-inline: 8px }
+}
+/* Short phones hide the canvas when editing. Keep its errors above the active panel. */
+@media (max-width: 900px) and (height < 700px) {
+  .app:not(.show-main):has(main > [role=alert]) {
+    grid-template-rows: 48px auto minmax(0, 1fr) 52px;
+    grid-template-areas: "top" "error" "panel" "places";
+  }
+  .app:not(.show-main) main:has(> [role=alert]) { display: contents }
+  .app:not(.show-main) main > .canvas-panel { display: none }
+  .app:not(.show-main) main > [role=alert] { grid-area: error }
 }
 @media (max-width: 900px) and (min-height: 700px) {
   .app:not(.show-main) { grid-template-rows: 48px min(38dvh, 56.25vw + 46px) minmax(0, 1fr) 52px; grid-template-areas: "top" "canvas" "panel" "places" }
