@@ -18,7 +18,8 @@ test('Yoru keeps the selected layer and its source together across panels', asyn
     await expect(page.locator('.canvas .box.chosen span')).toHaveText(name)
     await expect(page.locator('.source-layer span')).toHaveText(name)
     await expect(file).toHaveValue(component)
-    await expect(page.getByLabel('Nombre del componente')).toHaveValue(component)
+    await expect(file.locator('option:checked')).toHaveText(component + '.vue')
+    await expect(page.getByRole('button', { name: 'Renombrar componente' })).toBeEnabled()
   }
   await outline.getByRole('button', { name: 'petals', exact: true }).click()
   await page.getByRole('tab', { name: 'Código' }).click()
@@ -56,6 +57,7 @@ test('renames stay local to their scene and shared components do not select arbi
   await file.selectOption('sheet')
   await expect(selected).toHaveCount(0)
   await expect(page.locator('.source-layer')).toHaveCount(0)
+  await expect(page.locator('.code .shared')).toHaveText('Compartido por 3 capas')
   await page.locator('.names').getByText('Fondo rojo').click()
   await expect(selected).toHaveAttribute('aria-label', 'red')
   await expect(page.locator('.source-layer span')).toHaveText('Fondo rojo')

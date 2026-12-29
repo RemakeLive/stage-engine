@@ -114,6 +114,25 @@ A motion animates any property of the layer (`target: 'root'`, the default) or o
 
 Components can use `useLayer()` (time, duration, data, step), `onFrame()` and `useStage()` from `@remakelive/stage-engine/component`. CSS animations follow pause, seek and rate. Timers and other animation libraries keep their own clock unless you drive them from `onFrame()`.
 
+### Typed layer controls
+
+Declare optional `controls` next to a component's `source`. Keys match its Vue props. The editor reads the JSON declarations without running the SFC. Each layer inherits the defaults and saves its own overrides in `props`.
+
+```ts
+import type { PropertyControl } from '@remakelive/stage-engine'
+
+const controls: Record<string, PropertyControl> = {
+  camera: { type: 'number', label: 'Camera', group: 'View', default: 0, min: -180, max: 180, step: 1, unit: '°' },
+  shellTint: { type: 'color', default: '#ffffff' },
+  finish: { type: 'option', options: ['matte', 'gloss'], default: 'matte' },
+  lit: { type: 'boolean', default: true },
+}
+```
+
+Labels and groups are optional. Numbers accept optional limits and a positive step measured from `min` (or zero). Two limits enable the slider. Colors use `#RRGGBB` and options are distinct nonempty strings. Invalid declarations or overrides reject the edit. A signal value outside the declared type, range or options uses the linked fallback, then the component default.
+
+In **Engine build**, select **Motor** and adjust the camera, part spacing and shell tint while paused. `get_controls {"scene":"engine","layer":"motor"}` returns the declarations, effective values and saved overrides. `set_control {"scene":"engine","layer":"motor","name":"camera","value":30}` edits one instance. On a linked prop it edits the fallback. Pass `null` to reset it while keeping `$from`. Use `update_layer` to explicitly replace a link. `set_component` accepts `controls` and preserves an existing declaration on source-only edits.
+
 ### Native APIs
 
 A component is ordinary browser code: it can use WebGL2, Canvas 2D, Web Workers from a `blob:` URL, WebAssembly, `OfflineAudioContext`, `FontFace` or DOM events. `examples/webgl` uses most of them in a 3D scene. Three rules keep such a component exact:
@@ -182,6 +201,13 @@ A file pipe checks the file's contents before each write. If another tool has ch
 Use `stage-engine call get_document '{"sources":true}' > project.json` to save a complete project including embedded assets. Without `sources`, the editor returns a compact outline. Arrays run in order and stop at the first error; previous changes remain applied. When several tabs are connected, the last connected tab receives commands.
 
 `/mcp` is an optional adapter that offers the same commands to MCP clients.
+
+### Export PNG frames from the local editor
+
+With the local editor open on a finite sequence, run `stage-engine frames ./engine-frames '{"start":0,"end":5400,"fps":60,"width":1920}'`. Install Chromium with `npx playwright install chromium` if it is unavailable. The output directory must be new. Timestamps are milliseconds and the end is exclusive, so this example writes 324 images numbered from zero. When you omit options, the command captures the whole sequence at 60 fps and uses the project width, up to 1920 pixels. Press Ctrl+C to cancel and keep the files already written.
+
+Each PNG is rendered at its Stage timestamp in a separate paused player. The sequence and scenes opened automatically share the same capture clock. Components can signal asynchronous drawing with `aria-busy="true"` until it finishes. Author procedural motion from the Stage clock and use fixed seeds when you need repeatable frames. The capture samples the sequence without replaying external signals, and exports image frames without audio. Use the local development or preview server to access the capture endpoint.
+
 
 The server only controls the editor, on your machine. It has no authentication: do not expose the port to a network that you do not trust.
 

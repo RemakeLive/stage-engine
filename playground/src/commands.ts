@@ -1,5 +1,6 @@
 import { blockNames, catalog, type BlockName } from '../../examples/blocks/catalog.ts'
 import type { Block } from '../../examples/blocks/index.ts'
+import { boundedTime, pointsOf } from './keyframe-sampling.ts'
 import { commands as base, editDocument as edit, findLayer, findScene, free, input, insert, type Args, type Command } from '../../src/control/commands.ts'
 import { layoutKey, type Layer, type StageDocument } from '../../src/index.ts'
 
@@ -46,11 +47,38 @@ function addBlock(document: StageDocument, { block: name, scene, design }: Args)
 /** The commands of the library and the blocks of the editor. */
 export const commands: Record<string, Command> = {
   ...base,
+  set_playback_range: {
+    description: 'Repite un tramo en la vista previa de una secuencia finita. Usa milisegundos o {} para volver a la secuencia completa.',
+    input: input({ start: { type: 'number' }, end: { type: 'number' } }),
+  },
   load_example: { description: 'Abre un ejemplo: engine, impact, music, animation, overlay, presentation, webgl, yoru o nadir.', input: input({ name: { type: 'string', enum: ['engine', 'impact', 'music', 'animation', 'overlay', 'presentation', 'webgl', 'yoru', 'nadir'] } }, 'name') },
   add_block: {
     description: `Añade un bloque ya diseñado y animado, con su componente y su tipografía. Los que responden a una señal crean su propia escena, salvo que indiques scene. ${blockNames.map(id => `${id}: ${catalog[id].title}${signalOf(id)}`).join('; ')}.`,
     input: input({ block: { type: 'string', enum: blockNames }, scene: { type: 'string', description: 'Id de la escena' } }, 'block'),
     edit: addBlock,
+  },
+  nudge_keyframe: {
+    description: 'Desplaza un fotograma una cantidad relativa de milisegundos.',
+    input: input({
+      scene: { type: 'string' }, layer: { type: 'string' }, index: { type: 'integer', description: 'Movimiento desde 0' },
+      key: { type: 'string', description: 'Propiedad' }, point: { type: 'integer', description: 'Fotograma desde 0' },
+      delta: { type: 'number', description: 'Desplazamiento en ms' },
+    }, 'scene', 'layer', 'index', 'key', 'point', 'delta'),
+    edit(document, args) {
+      // Resolve relative changes inside the studio queue so auto-repeat never
+      // computes several destinations from the same uncommitted offset.
+      const motion = findLayer(document, args).motions?.[args.index]
+      if (!motion?.duration || !Object.hasOwn(motion.properties, args.key)) throw new Error('No existe una pista con duración para la propiedad')
+      const points = pointsOf(motion.properties[args.key]!)
+      const index: number = args.point
+      const point = points[index]
+      if (!point) throw new Error('No existe el fotograma')
+      const time = (offset: number) => offset * motion.duration
+      const next = boundedTime(points, index, time, time(point.offset) + args.delta)
+      if (next === time(point.offset)) return
+      point.offset = next / motion.duration
+      motion.properties[args.key] = points
+    },
   },
   nudge_layer: {
     description: 'Desplaza una capa desde su posición actual en píxeles del lienzo.',

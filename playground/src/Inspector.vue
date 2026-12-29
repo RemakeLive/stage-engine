@@ -4,10 +4,13 @@ import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEn
 import { computed, ref } from 'vue'
 import { DEFAULT_MOTION_EASING, easings, type MotionStop, type MotionValue } from '../../src/index.ts'
 import Curve from './Curve.vue'
+import KeyframeEditor from './KeyframeEditor.vue'
+import { useKeyframes } from './keyframes.ts'
 import Effects from './Effects.vue'
 import LayoutScope from './LayoutScope.vue'
 import Field from './Field.vue'
 import JsonField from './JsonField.vue'
+import PropertyControls from './PropertyControls.vue'
 import { labelOf } from './colors.ts'
 import { shortenStyles } from './commands.ts'
 import { fromText, toText } from './json.ts'
@@ -16,9 +19,9 @@ import type { Studio } from './studio.ts'
 const { studio, view } = defineProps<{ studio: Studio; view: 'design' | 'motion' }>()
 const { layout: document, selection, run } = studio
 
-const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
-const layer = computed(() => scene.value?.layers.find(row => row.id === selection.layer))
-const motion = computed(() => (selection.motion === null ? undefined : layer.value?.motions?.[selection.motion]))
+const { scene, layer, motion, point } = useKeyframes(studio)
+const controls = computed(() => document.value.components[layer.value?.component ?? '']?.controls ?? {})
+const extraProps = computed(() => Object.fromEntries(Object.entries(layer.value?.props ?? {}).filter(([name]) => !Object.hasOwn(controls.value, name))))
 const signal = computed(() => (typeof scene.value?.start === 'object' ? scene.value.start : undefined))
 const targets = computed(() => {
   const source = document.value.components[layer.value?.component ?? '']?.source ?? ''
@@ -98,7 +101,7 @@ function addProperty(event: Event) {
   const name = field.value.trim()
   if (!name) return
   const properties = track ? motion.value!.properties : layer.value!.props
-  if (properties && Object.hasOwn(properties, name)) {
+  if ((properties && Object.hasOwn(properties, name)) || (!track && Object.hasOwn(controls.value, name))) {
     const form = event.currentTarget as HTMLFormElement
     const row = form.parentElement!.querySelector(`[data-property="${CSS.escape(name)}"]`)
     row?.querySelector<HTMLElement>(track ? '.stop input:nth-child(2)' : 'input:not([tabindex="-1"]), textarea')?.focus()
@@ -122,7 +125,8 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
       <h2>{{ translated(names[motion.target ?? 'root'], motion.target ?? 'root') }}</h2>
       <button class="icon" :aria-label="t('Eliminar movimiento')" :title="t('Eliminar movimiento')" @click="run('remove_motion', { ...place(), index: selection.motion })"><Trash2 /></button>
     </header>
-    <div class="easing">
+    <KeyframeEditor v-if="point" :studio="studio" />
+    <div v-else class="easing">
       <Curve :ease="motion.ease" />
       <Field :label="t('Curva')" :list="curves" :value="motion.ease" :placeholder="DEFAULT_MOTION_EASING" @change="updateMotion({ ease: $event })" />
       <div class="chips"><button v-for="curve in ['outExpo', 'inOutQuart', 'outBack', 'spring(0.5)', 'linear']" :key="curve" :aria-pressed="motion.ease === curve" :title="curve" :aria-label="t('Curva {curve}', { curve })" @click="updateMotion({ ease: curve })"><Curve :ease="curve" /></button></div>
@@ -174,8 +178,9 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
     </header>
     <details open>
       <summary><h3>{{ t('Contenido') }}</h3><ChevronDown /></summary>
-      <p v-if="!Object.keys(layer.props ?? {}).length" class="hint">{{ t('El componente no recibe propiedades.') }}</p>
-      <div v-for="(value, name) in layer.props" :key="`${propContext}/${name}`" class="prop" :data-property="name" :class="{ linked: binding(value), compact: !binding(value) && (isColor(String(name), value) || isNumber(value)) }">
+      <PropertyControls v-if="Object.keys(controls).length" :key="propContext" :studio="studio" :scene="scene.id" :layer="layer" :controls="controls" />
+      <p v-else-if="!Object.keys(extraProps).length" class="hint">{{ t('El componente no recibe propiedades.') }}</p>
+      <div v-for="(value, name) in extraProps" :key="`${propContext}/${name}`" class="prop" :data-property="name" :class="{ linked: binding(value), compact: !binding(value) && (isColor(String(name), value) || isNumber(value)) }">
         <Field v-if="binding(value)" :label="t('{name}: dato de la señal', { name: nameOf(name) })" :value="binding(value)!.$from" @change="$event && updateLayer({ props: { [name]: { ...binding(value), $from: $event } } })" />
         <template v-if="binding(value)">
           <JsonField v-if="isJsonProp(binding(value)!.default)" :label="t('Si falta')" :value="binding(value)!.default" @change="updateLayer({ props: { [name]: { $from: binding(value)!.$from, default: $event } } })" />

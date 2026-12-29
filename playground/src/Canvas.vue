@@ -49,6 +49,7 @@ function clearHover() {
 }
 watch(panMode, clearHover)
 function inspect(event: PointerEvent) {
+  if (cancelGesture) return
   clearHover()
   if (panMode.value || event.buttons || event.pointerType === 'touch' || state.value?.playing) return
   const request = revision
@@ -92,13 +93,24 @@ function snap(points: number[], axis: 'x' | 'y') {
   const length = axis === 'x' ? 'width' : 'height'
   const others = (scene.value?.layers ?? []).filter(layer => layer.id !== selection.layer && visible(layer)).map(boxOf)
   const lines = [0, document.value[length] / 2, document.value[length], ...others.flatMap(box => [box[axis], box[axis] + box[length] / 2, box[axis] + box[length]])]
-  const near = lines.flatMap(line => points.map(point => ({ line, delta: line - point }))).filter(({ delta }) => Math.abs(delta) * scale.value < 7).sort((a, b) => Math.abs(a.delta) - Math.abs(b.delta))[0]
-  guides.value[axis] = near ? [near.line] : []
-  return near?.delta ?? 0
+  let closest: number | undefined
+  let delta = 0
+  let bestDistance = 7 / scale.value
+  for (const line of lines) {
+    for (const point of points) {
+      const distance = Math.abs(line - point)
+      if (distance >= bestDistance) continue
+      closest = line
+      delta = line - point
+      bestDistance = distance
+    }
+  }
+  guides.value[axis] = closest === undefined ? [] : [closest]
+  return delta
 }
 
 type Gesture = {
-  move(event: PointerEvent): void
+  move(event: PointerEvent): boolean
   commit?(): Promise<boolean>
   restore?(): void
 }
@@ -114,22 +126,63 @@ async function capture(
   const project = projectRevision.value
   const target = stage.value!
   let gesture: Gesture | undefined
-  let released = false
+  let released: PointerEvent | undefined
   let buffered: PointerEvent | undefined
+  let applied = event
+  let frame: number | undefined
+  let starting = true
+  let queued = false
   const valid = () => cancelGesture === cancel
+  function applyMove() {
+    if (!gesture || !buffered) return false
+    applied = buffered
+    buffered = undefined
+    return gesture.move(applied)
+  }
+  function frameMove() {
+    frame = undefined
+    applyMove()
+  }
+  function scheduleMove() {
+    if (!gesture || !buffered || frame !== undefined) return
+    if (!starting) {
+      frame = requestAnimationFrame(frameMove)
+      return
+    }
+    if (queued) return
+    queued = true
+    // Start immediately after the current event batch. Pace subsequent updates with the display.
+    queueMicrotask(() => {
+      queued = false
+      if (!valid() || released || !applyMove()) return
+      starting = false
+      frame = requestAnimationFrame(frameMove)
+    })
+  }
+  function clearMove() {
+    if (frame !== undefined) cancelAnimationFrame(frame)
+    frame = undefined
+    buffered = undefined
+  }
   function onMove(move: PointerEvent) {
     if (move.pointerId !== pointerId || !move.buttons) return
-    if (gesture) gesture.move(move)
-    else buffered = move
+    buffered = move
+    scheduleMove()
   }
   function onUp(up: PointerEvent) {
     if (up.pointerId !== pointerId) return
-    released = true
+    released = up
     release()
-    if (gesture) void finish()
+    if (gesture) void finish(up)
   }
   function onCancel(interrupted: PointerEvent) {
     if (interrupted.pointerId === pointerId) cancel()
+  }
+  function onKey(key: KeyboardEvent) {
+    if (key.key !== 'Escape') return
+    key.preventDefault()
+    key.stopPropagation()
+    cancel()
   }
   function release() {
     target.removeEventListener('pointermove', onMove)
@@ -139,6 +192,8 @@ async function capture(
     if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId)
   }
   function clear() {
+    clearMove()
+    window.removeEventListener('keydown', onKey, true)
     cancelGesture = undefined
     guides.value = { x: [], y: [] }
     moved.value = undefined
@@ -148,7 +203,13 @@ async function capture(
     if (moved.value) gesture?.restore?.()
     clear()
   }
-  async function finish() {
+  async function finish(up: PointerEvent) {
+    // Flush the final position even when the next animation frame has not run yet.
+    clearMove()
+    window.removeEventListener('keydown', onKey, true)
+    if (up.clientX !== applied.clientX || up.clientY !== applied.clientY || up.altKey !== applied.altKey || up.shiftKey !== applied.shiftKey) {
+      gesture?.move(up)
+    }
     guides.value = { x: [], y: [] }
     if (gesture?.commit) {
       const committed = await gesture.commit()
@@ -164,11 +225,12 @@ async function capture(
   target.addEventListener('pointerup', onUp)
   target.addEventListener('pointercancel', onCancel)
   target.addEventListener('lostpointercapture', onCancel)
+  window.addEventListener('keydown', onKey, true)
   gesture = await prepare(valid, project)
   if (!valid()) return
   if (!gesture) return cancel()
-  if (buffered) gesture.move(buffered)
-  if (released) await finish()
+  if (released) await finish(released)
+  else scheduleMove()
 }
 
 function pan(event: PointerEvent, onTap?: () => Promise<boolean>): Gesture {
@@ -179,9 +241,10 @@ function pan(event: PointerEvent, onTap?: () => Promise<boolean>): Gesture {
     move({ clientX, clientY }) {
       const x = event.clientX - clientX
       const y = event.clientY - clientY
-      if (!scrolled && Math.hypot(x, y) < 4) return
+      if (!scrolled && Math.hypot(x, y) < 4) return false
       scrolled = true
       view.scrollTo(scrollLeft + x, scrollTop + y)
+      return true
     },
     async commit() {
       if (!scrolled && onTap) return onTap()
@@ -213,7 +276,13 @@ function drag(event: PointerEvent, direct?: Layer, edges?: [x: number, y: number
 function restorePlacement({ scene, layer }: { scene: string; layer: string }) {
   if (!stage.value?.querySelector('iframe')?.isConnected) return
   const committed = document.value.scenes.find(row => row.id === scene)?.layers.find(item => item.id === layer)
-  if (committed) place(scene, layer, committed)
+  if (!committed) return
+  const current = boxOf(committed)
+  const provisional = moved.value
+  // A successful commit already applied the provisional geometry in the iframe.
+  if (provisional && (Object.keys(current) as (keyof Box)[]).every(key => current[key] === provisional[key])) return
+  const { x, y, width, height, rotate, scale, opacity } = committed
+  place(scene, layer, { x, y, width, height, rotate, scale, opacity })
 }
 
 function layerDrag(event: PointerEvent, layer: Layer, at: { scene: string; layer: string }, project: number, edges?: [x: number, y: number]): Gesture {
@@ -222,7 +291,7 @@ function layerDrag(event: PointerEvent, layer: Layer, at: { scene: string; layer
   const move = ({ clientX, clientY, altKey, shiftKey }: PointerEvent) => {
     let x = (clientX - origin[0]) / scale.value
     let y = (clientY - origin[1]) / scale.value
-    if (!moved.value && Math.hypot(clientX - origin[0], clientY - origin[1]) < 4) return
+    if (!moved.value && Math.hypot(clientX - origin[0], clientY - origin[1]) < 4) return false
     guides.value = { x: [], y: [] }
     const sticky = magnet.value && !altKey
     let next: Box
@@ -251,7 +320,8 @@ function layerDrag(event: PointerEvent, layer: Layer, at: { scene: string; layer
       next.y += (layer.scale ?? 1) * (v * dy * Math.cos(angle) - h * dx * Math.sin(angle)) - dy
     }
     moved.value = { ...next, x: Math.round(next.x), y: Math.round(next.y), width: Math.round(next.width), height: Math.round(next.height) }
-    place(at.scene, at.layer, { ...layer, ...moved.value })
+    place(at.scene, at.layer, { ...moved.value, scale: layer.scale, opacity: layer.opacity })
+    return true
   }
   return {
     move,
@@ -272,13 +342,15 @@ function turn(event: PointerEvent, layer: Layer) {
     const angleAt = (x: number, y: number) => Math.atan2(y - center[1], x - center[0]) * 180 / Math.PI
     const origin = angleAt(event.clientX, event.clientY)
     return {
-      move({ clientX, clientY, shiftKey }) {
+      move({ clientX, clientY, altKey, shiftKey }) {
+        if (!moved.value && Math.hypot(clientX - event.clientX, clientY - event.clientY) < 4) return false
         let rotate = Math.round((layer.rotate ?? 0) + angleAt(clientX, clientY) - origin)
         rotate = ((rotate + 540) % 360 + 360) % 360 - 180
         if (shiftKey) rotate = Math.round(rotate / 15) * 15
-        else if (magnet.value && Math.abs(rotate) < 3) rotate = 0
+        else if (magnet.value && !altKey && Math.abs(rotate) < 3) rotate = 0
         moved.value = { ...boxOf(layer), rotate }
-        place(at.scene, at.layer, { ...layer, rotate })
+        place(at.scene, at.layer, { ...moved.value, scale: layer.scale, opacity: layer.opacity })
+        return true
       },
       async commit() {
         return !moved.value || run('update_layer', { ...at, changes: { rotate: moved.value.rotate || null } }, project)
