@@ -2,10 +2,11 @@
 import { t, type Message } from './i18n.ts'
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowLeft, BringToFront, ChevronDown, Settings2, Eye, EyeOff, Copy, Link, Plus, SendToBack, Trash2, Unlink, X } from '@lucide/vue'
 import { computed, ref } from 'vue'
-import { easings, type MotionStop, type MotionValue } from '../../src/index.ts'
+import { DEFAULT_MOTION_EASING, easings, type MotionStop, type MotionValue } from '../../src/index.ts'
 import Curve from './Curve.vue'
 import Effects from './Effects.vue'
 import Field from './Field.vue'
+import JsonField from './JsonField.vue'
 import { labelOf } from './colors.ts'
 import { shortenStyles } from './commands.ts'
 import { fromText, toText } from './json.ts'
@@ -64,6 +65,8 @@ const propNames: Partial<Record<string, Message>> = {
 const translated = (key: Message | undefined, fallback: string) => key ? t(key) : fallback
 const nameOf = (name: unknown) => translated(propNames[String(name)], String(name))
 const isNumber = (value: unknown) => typeof value === 'number'
+const isJsonProp = (value: unknown) => typeof value === 'boolean' || (value !== null && typeof value === 'object')
+const propContext = computed(() => `${studio.projectRevision.value}/${selection.scene}/${selection.layer}`)
 /** Moves the layer against one side, or the centre, of the canvas. */
 function align(axis: 'x' | 'y', at: number) {
   const size = axis === 'x' ? 'width' : 'height'
@@ -120,7 +123,7 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
     </header>
     <div class="easing">
       <Curve :ease="motion.ease" />
-      <Field :label="t('Curva')" :list="curves" :value="motion.ease" placeholder="linear" @change="updateMotion({ ease: $event })" />
+      <Field :label="t('Curva')" :list="curves" :value="motion.ease" :placeholder="DEFAULT_MOTION_EASING" @change="updateMotion({ ease: $event })" />
       <div class="chips"><button v-for="curve in ['outExpo', 'inOutQuart', 'outBack', 'spring(0.5)', 'linear']" :key="curve" :aria-pressed="motion.ease === curve" :title="curve" :aria-label="t('Curva {curve}', { curve })" @click="updateMotion({ ease: curve })"><Curve :ease="curve" /></button></div>
     </div>
     <div class="grid">
@@ -171,10 +174,14 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
     <details open>
       <summary><h3>{{ t('Contenido') }}</h3><ChevronDown /></summary>
       <p v-if="!Object.keys(layer.props ?? {}).length" class="hint">{{ t('El componente no recibe propiedades.') }}</p>
-      <div v-for="(value, name) in layer.props" :key="name" class="prop" :data-property="name" :class="{ linked: binding(value), compact: !binding(value) && (isColor(String(name), value) || isNumber(value)) }">
+      <div v-for="(value, name) in layer.props" :key="`${propContext}/${name}`" class="prop" :data-property="name" :class="{ linked: binding(value), compact: !binding(value) && (isColor(String(name), value) || isNumber(value)) }">
         <Field v-if="binding(value)" :label="t('{name}: dato de la señal', { name: nameOf(name) })" :value="binding(value)!.$from" @change="$event && updateLayer({ props: { [name]: { ...binding(value), $from: $event } } })" />
-        <Field v-if="binding(value)" :label="t('Si falta')" :value="toText(binding(value)!.default)" @change="updateLayer({ props: { [name]: { $from: binding(value)!.$from, default: fromText($event ?? '') } } })" />
-        <Field v-else :label="nameOf(name)" :type="isColor(String(name), value) ? 'color' : isNumber(value) ? 'number' : typeof value === 'object' && value ? 'area' : 'text'" :value="toText(value)" @change="updateLayer({ props: { [name]: typeof value === 'string' ? String($event ?? '') : typeof value === 'number' ? ($event ?? 0) : fromText(String($event ?? '')) } })" />
+        <template v-if="binding(value)">
+          <JsonField v-if="isJsonProp(binding(value)!.default)" :label="t('Si falta')" :value="binding(value)!.default" @change="updateLayer({ props: { [name]: { $from: binding(value)!.$from, default: $event } } })" />
+          <Field v-else :label="t('Si falta')" :value="toText(binding(value)!.default)" @change="updateLayer({ props: { [name]: { $from: binding(value)!.$from, default: fromText($event ?? '') } } })" />
+        </template>
+        <JsonField v-else-if="isJsonProp(value)" :label="nameOf(name)" :value="value" @change="updateLayer({ props: { [name]: $event } })" />
+        <Field v-else :label="nameOf(name)" :type="isColor(String(name), value) ? 'color' : isNumber(value) ? 'number' : 'text'" :value="toText(value)" @change="updateLayer({ props: { [name]: typeof value === 'string' ? String($event ?? '') : typeof value === 'number' ? ($event ?? 0) : fromText(String($event ?? '')) } })" />
         <span class="tools">
           <button class="icon" :aria-pressed="!!binding(value)" :aria-label="t(binding(value) ? 'Usar un valor fijo en {name}' : 'Enlazar {name}', { name: String(name) })" :title="binding(value) ? t('Usar un valor fijo') : t('Leer el dato de la señal')" @click="linkProp(String(name), value, !binding(value))"><Unlink v-if="binding(value)" /><Link v-else /></button>
           <button class="icon" :aria-label="t('Eliminar la propiedad {name}', { name: String(name) })" :title="t('Eliminar propiedad')" @click="updateLayer({ props: { [name]: null } })"><X /></button>
