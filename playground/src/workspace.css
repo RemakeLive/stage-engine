@@ -43,6 +43,7 @@ main { grid-area: canvas; container-type: inline-size }
   .status { margin-left: auto }
 }
 @media (max-width: 1180px) { .status { display: none } }
+.notice.save-conflict { width: max-content; max-width: min(460px, calc(100vw - 32px)); pointer-events: none }
 .project { position: relative }
 .project > button { background: none }
 .project > button[aria-expanded=true] { background: var(--raised) }
