@@ -141,7 +141,11 @@ async function openFile(event: Event) {
 async function exportHtml() {
   // A change can be queued by the field that just lost focus to the export button.
   await studio.currentDocument()
-  if (!error.value && await run('export_html')) say('Se solicitó la descarga del HTML.')
+  if (studio.validationError.value) {
+    error.value = studio.validationError.value
+    return
+  }
+  if (await run('export_html')) say('Se solicitó la descarga del HTML.')
 }
 function flushSave() { if (pendingSave) store(pendingSave.file, pendingSave.source) }
 function store(project: StageDocument, source: StageDocument) {
