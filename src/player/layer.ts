@@ -75,9 +75,16 @@ export class LayerView {
         if (!Number.isInteger(index) || index < 0 || index >= count) return
         // A paused previous() can change step anchors without changing layer time.
         const current = this.channelClock!.value
-        const sample = time === undefined || time === current.time ? current : { ...current, time }
+        if (time === undefined) return sampleTracks(tracks, current, index, count, this.context.reducedMotion)
         // Explicit poses select an exact still, including a component's reduced-motion poster.
-        return sampleTracks(tracks, sample, index, count, time === undefined && this.context.reducedMotion)
+        // Step and exit times are elapsed intervals relative to the live clock.
+        if (time === current.time) return sampleTracks(tracks, current, index, count)
+        const delta = time - current.time
+        return sampleTracks(tracks, {
+          time,
+          leaving: current.leaving === null ? null : current.leaving + delta,
+          steps: current.steps.length ? current.steps.map(elapsed => elapsed + delta) : current.steps,
+        }, index, count)
       },
       time: clock.time, duration: this.duration(), data: run.data, step: run.steps.length,
       playing: playback.playing, reducedMotion: playback.reduced, width, height,

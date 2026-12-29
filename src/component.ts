@@ -44,11 +44,12 @@ function required<T>(key: InjectionKey<T>): T {
 export const useLayer = () => required(layerKey)
 export const useStage = () => required(stageKey)
 
-/** Runs once mounted and on every change of time. Use it to draw on a canvas or drive another animation library. */
+/** Runs once mounted and whenever time, step, duration or the motion preference changes. Use it to draw on a canvas or drive another animation library. */
 export function onFrame(draw: (time: number, layer: LayerContext) => void) {
   const layer = useLayer()
   onMounted(() => draw(layer.time, layer))
-  watch(() => layer.time, time => draw(time, layer), { flush: 'post' })
+  watch([() => layer.time, () => layer.step, () => layer.duration, () => layer.reducedMotion],
+    () => draw(layer.time, layer), { flush: 'post' })
 }
 
 /** Register a renderer's optional object picker for the lifetime of a Vue canvas ref. */
