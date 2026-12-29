@@ -73,3 +73,8 @@ export interface StagePlayer {
   on<K extends keyof PlayerEvents>(type: K, listener: (detail: PlayerEvents[K]) => void): () => void
   dispose(): void
 }
+
+export interface PlacementPlayer extends StagePlayer {
+  /** Replaces the geometry for current and future instances until the next `load()`. Omitted fields use their defaults. */
+  setPlacement(scene: string, layer: string, placement: Placement): Promise<void>
+}

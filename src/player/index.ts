@@ -1,4 +1,4 @@
 export { createPlayer, type IsolatedOptions } from './isolated.ts'
 export { mountStage, type StageOptions } from './stage.ts'
 export { bindKeyboard } from './keyboard.ts'
-export type { Fit, LayerFailure, LayerMessage, Placement, PlayerCall, PlayerEvents, PlayerMethod, PlayerOptions, StagePlayer } from './types.ts'
+export type { Fit, LayerFailure, LayerMessage, Placement, PlacementPlayer, PlayerCall, PlayerEvents, PlayerMethod, PlayerOptions, StagePlayer } from './types.ts'

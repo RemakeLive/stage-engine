@@ -5,7 +5,7 @@ import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/cl
 import { acceptSignalId } from '../../src/core/data.ts'
 import { validateDocument } from '../../src/core/validate.ts'
 import { matchesSignal, sceneSteps, type Json, type SceneInput, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
-import { createPlayer, type Placement, type StagePlayer } from '../../src/player/index.ts'
+import { createPlayer, type Placement, type PlacementPlayer } from '../../src/player/index.ts'
 import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, shortenStyles } from './commands.ts'
 import { blocks, type BlockName } from '../../examples/blocks/index.ts'
 import { loadExample } from './examples.ts'
@@ -23,8 +23,20 @@ export interface LogEntry {
 type Args = Record<string, any>
 type Edit = { name: string; args: Args }
 type Sample = { signal: string; data: Json; button?: string }
+type PlacementEdit = { scene: string; layer: string }
 // Only a change of project swaps signal samples. Ordinary edits keep the live session.
-type HistoryEntry = { document: StageDocument; samples?: Sample[]; example?: string; rename?: Edit }
+type HistoryEntry = { document: StageDocument; samples?: Sample[]; example?: string; rename?: Edit; placement?: PlacementEdit }
+
+const placementFields = new Set<string>(['x', 'y', 'width', 'height', 'scale', 'rotate', 'opacity'] satisfies (keyof Placement)[])
+
+function placementEdit(edit?: Edit): PlacementEdit | undefined {
+  if (!edit) return
+  const { name, args } = edit
+  if (name === 'nudge_layer' || (name === 'update_layer' && args.index === undefined &&
+    Object.keys(args.changes).every(field => placementFields.has(field)))) {
+    return { scene: args.scene, layer: args.layer }
+  }
+}
 
 function sceneRename(edit?: Edit): { from: string; to: string } | undefined {
   if (edit?.name !== 'update_scene') return
@@ -116,7 +128,7 @@ export function createStudio(inFrame = false) {
   const locked = reactive(new Set<string>())
   const audioEnabled = ref(false)
   const volume = ref(1)
-  let player: StagePlayer | undefined
+  let player: PlacementPlayer | undefined
   let loadFailed = false
   let container: HTMLElement
   let queue: Promise<unknown> = Promise.resolve()
@@ -244,6 +256,21 @@ export function createStudio(inFrame = false) {
     if (restart) await settle()
   }
 
+  async function previewPlacement(next: StageDocument, target: PlacementEdit) {
+    if (!player || !bundle.value || !loaded || loadFailed || failures.value.length) return false
+    const layer = structuredClone(findLayer(next, target))
+    const { x, y, width, height, scale, rotate, opacity } = layer
+    const scenes = bundle.value.document.scenes.map(scene => scene.id === target.scene ? {
+      ...scene, layers: scene.layers.map(item => item.id === target.layer ? layer : item),
+    } : scene)
+    const result = { ...bundle.value, document: { ...bundle.value.document, scenes } }
+    await player.setPlacement(target.scene, target.layer, { x, y, width, height, scale, rotate, opacity })
+    loaded = { ...loaded, document: { ...result.document } }
+    document.value = next
+    bundle.value = result
+    return true
+  }
+
   /** Only change the selection and locks once the player has accepted the edit. */
   function reconcileSelection(next: StageDocument, edit?: Edit) {
     const { name, args } = edit ?? {}
@@ -280,15 +307,19 @@ export function createStudio(inFrame = false) {
 
   async function transition(next: HistoryEntry, edit = next.rename): Promise<HistoryEntry> {
     const replacing = next.samples !== undefined
+    const placement = replacing ? undefined : (next.placement ?? placementEdit(edit))
     const previous: HistoryEntry = {
       document: document.value,
       ...(replacing && { samples: samples.value, example: currentExample.value }),
+      ...(placement && { placement }),
     }
     // Record the inverse for both directions of travel. Restore the live playhead,
     // not the time at which the original rename was committed.
     const rename = sceneRename(edit)
     if (rename) previous.rename = { name: 'update_scene', args: { scene: rename.to, changes: { id: rename.from } } }
-    await show(next.document, !replacing, edit)
+    if (!placement || !(await previewPlacement(next.document, placement))) {
+      await show(next.document, !replacing, edit)
+    }
     if (next.samples) samples.value = next.samples
     currentExample.value = next.example ?? ''
     return previous

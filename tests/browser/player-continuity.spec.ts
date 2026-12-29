@@ -5,7 +5,7 @@ import { createNodeCompiler } from '../../src/compiler/node.ts'
 import { synthesize } from '../../src/core/audio.ts'
 import type { Scene } from '../../src/core/types.ts'
 import { exportHtml, type ExportOptions } from '../../src/export.ts'
-import type { StagePlayer } from '../../src/player/types.ts'
+import type { PlacementPlayer, StagePlayer } from '../../src/player/types.ts'
 
 const card = { id: 'card', component: 'card' }
 const clock = `<script setup>
@@ -57,6 +57,40 @@ test('only the latest load can publish events or settle its promise', async ({ p
     first: replaced, scene: 'second', time: 890, invalid: [replaced, 'The rate must be greater than 0'],
     triple: [replaced, replaced, undefined], scenes: ['second', 'c'], closed: 'The player was closed',
   })
+})
+
+test('placements are acknowledged independently and cleared on load', async ({ page }, info) => {
+  const main = await openStage(page, info, { layers: [{ ...card, x: 10 }, { ...card, id: 'second' }] })
+  const result = await page.evaluate(async () => {
+    const stage: PlacementPlayer = (window as any).stage
+    const { bundle } = stageExport
+    const interrupted = stage.setPlacement('main', 'card', { x: 35 }).catch(error => error.message)
+    await stage.load(bundle)
+    const updated = await Promise.all([
+      stage.setPlacement('main', 'card', { x: 45 }),
+      stage.setPlacement('main', 'second', { x: 55 }),
+      stage.setPlacement('main', 'missing', { x: 65 }).catch(error => error.message),
+    ])
+    return { interrupted: await interrupted, updated, original: bundle.document.scenes[0]!.layers[0]!.x }
+  })
+  expect(result).toEqual({
+    interrupted: 'Replaced by another document',
+    updated: [undefined, undefined, 'There is no layer "missing" in scene "main"'],
+    original: 10,
+  })
+  await expect(main.locator('[data-layer=card]')).toHaveCSS('left', '45px')
+  await expect(main.locator('[data-layer=second]')).toHaveCSS('left', '55px')
+  await page.evaluate(() => (window as any).stage.load(stageExport.bundle))
+  await expect(main.locator('[data-layer=card]')).toHaveCSS('left', '10px')
+  await expect(main.locator('[data-layer=second]')).toHaveCSS('left', '0px')
+  const disconnected = await page.evaluate(async () => {
+    const stage: PlacementPlayer = (window as any).stage
+    stage.element.remove()
+    const result = await stage.setPlacement('main', 'card', { x: 20 }).catch(error => error.message)
+    stage.dispose()
+    return result
+  })
+  expect(disconnected).toBe('The player iframe is disconnected')
 })
 
 test('paused captures pose inserted Vue targets on the first seek and reuse stable groups', async ({ page }, info) => {
