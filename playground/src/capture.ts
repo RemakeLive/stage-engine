@@ -1,23 +1,54 @@
 import { createWorkerCompiler } from '../../src/compiler/client.ts'
-import type { Json, StageBundle, StageDocument } from '../../src/index.ts'
-import { createPlayer, type StagePlayer } from '../../src/player/index.ts'
+import type { Scene, StageBundle, StageDocument } from '../../src/index.ts'
+import { createPlayer, type IsolatedPlayer } from '../../src/player/index.ts'
 import { restorePosition, restTime, type Position } from './position.ts'
 
 export interface CaptureRequest {
   bundle: StageBundle
   position: Position
+  /** Sequence sampling also moves scenes that opened when playback started. */
+  clockAutomatic?: true
 }
 
-let player: StagePlayer | undefined
+let player: IsolatedPlayer | undefined
+let failures: string[] = []
+let automatic: Scene[] = []
+let openAutomatic = new Set<string>()
 
-async function renderStage({ bundle, position }: CaptureRequest) {
-  const failures: string[] = []
+async function stageFailures() {
+  await player?.flush()
+  return failures.splice(0)
+}
+
+async function renderStage({ bundle, position, clockAutomatic }: CaptureRequest) {
+  failures = []
+  automatic = clockAutomatic ? bundle.document.scenes.filter(scene => scene.start === 'load') : []
+  openAutomatic = new Set(automatic.map(scene => scene.id))
   player?.dispose()
-  player = await createPlayer(document.body, { ...bundle, document: { ...bundle.document } }, { autoplay: false })
-  player.on('error', ({ layer, message }) => failures.push(`${layer}: ${message}`))
+  player = await createPlayer(document.body, { ...bundle, document: { ...bundle.document } }, {
+    autoplay: false,
+    onError: ({ scene, layer, message }) => failures.push(`${scene}/${layer}: ${message}`),
+  })
   restorePosition(player, bundle.document, position)
-  await new Promise(resolve => setTimeout(resolve, 200))
-  return failures as Json
+  return stageFailures()
+}
+
+async function stageSeek(time: number) {
+  if (!player) throw new Error('The capture player has not been initialized')
+  player.seek(time)
+  for (const scene of automatic) {
+    const duration = scene.duration
+    if (!scene.loop && duration != null && time >= duration) {
+      if (openAutomatic.delete(scene.id)) player.hide(scene.id, { immediate: true })
+      continue
+    }
+    if (!openAutomatic.has(scene.id)) {
+      player.show(scene.id)
+      openAutomatic.add(scene.id)
+    }
+    player.seek(scene.loop && duration ? time % duration : time, scene.id)
+  }
+  return stageFailures()
 }
 
 /** Pictures of the playground: every block on its own and the most telling instant of every example. */
@@ -65,6 +96,7 @@ let ready: ReturnType<typeof thumbnails> | undefined
 const prepared = () => (ready ??= thumbnails())
 Object.assign(globalThis, {
   renderStage,
-  stageSeek: (time: number) => player?.seek(time),
+  stageSeek,
+  stageFailures,
   ...(import.meta.env.DEV && { listThumbnails: async () => (await prepared()).names, renderThumbnail: async (name: string) => (await prepared()).render(name) }),
 })

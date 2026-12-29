@@ -6,11 +6,13 @@ import { fitElement } from './fit.ts'
 import { LayerView, type Playback } from './layer.ts'
 import { createModules } from './modules.ts'
 import { createStyles } from './styles.ts'
-import type { Placement, PlacementPlayer, PlaybackRange, PlayerOptions } from './types.ts'
+import type { LayerFailure, Placement, PlacementPlayer, PlaybackRange, PlayerOptions } from './types.ts'
 
 export interface StageOptions extends PlayerOptions {
   /** CSP nonce for the compiled scripts and styles. */
   nonce?: string
+  /** Report errors even while the first set of layers is mounting. */
+  onError?: (failure: LayerFailure) => void
 }
 
 interface RunView {
@@ -25,6 +27,7 @@ interface RunView {
 export function mountStage(container: HTMLElement, bundle: StageBundle, options: StageOptions = {}): PlacementPlayer {
   const { autoplay = true, fit = 'contain', reducedMotion = 'auto', interactive = false, nonce } = options
   const events = new Events()
+  if (options.onError) events.on('error', options.onError)
   const mixer = audioMixer(events, options.audioOrigins)
   const media = matchMedia('(prefers-reduced-motion: reduce)')
   const element = document.createElement('div')
