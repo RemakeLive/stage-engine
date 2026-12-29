@@ -5,6 +5,15 @@ export interface Draft { base: string; text: string }
 type Row = Record<string, Json>
 const record = (value: Json | undefined): value is Row => value !== null && typeof value === 'object' && !Array.isArray(value)
 
+function byId(rows: Json[]) {
+  const index = new Map<string, Row>()
+  for (const row of rows) {
+    if (!record(row) || typeof row.id !== 'string' || index.has(row.id)) return
+    index.set(row.id, row)
+  }
+  return index
+}
+
 /** Rebase the user's field edits onto the latest document. A conflicting draft wins only after confirmation. */
 export function mergeDraft(base: Json, draft: Json, current: Json) {
   const conflicts: string[] = []
@@ -22,14 +31,17 @@ export function mergeDraft(base: Json, draft: Json, current: Json) {
       return result
     }
     if (Array.isArray(before) && Array.isArray(local) && Array.isArray(latest)) {
-      // Scenes and layers have stable IDs. Reorders, deletions and anonymous arrays
-      // need a decision instead of guessing which element the user meant.
-      const aligned = (rows: Json[]) => rows.length === before.length && rows.every((item, i) => {
-        const original = before[i]
-        return record(item) && record(original) && typeof original.id === 'string' && original.id === item.id
-      })
-      if (aligned(local) && aligned(latest)) {
-        return before.map((item, i) => merge(item, local[i], latest[i], path + '[' + i + ']')!)
+      // Keep a single reorder and merge fields by identity. Ambiguous membership
+      // or competing orders still require an explicit choice.
+      const original = byId(before), mine = byId(local), theirs = byId(latest)
+      if (original && mine && theirs && original.size === mine.size && original.size === theirs.size &&
+        [...original.keys()].every(id => mine.has(id) && theirs.has(id))) {
+        const ids = [...original.keys()], localIds = [...mine.keys()], currentIds = [...theirs.keys()]
+        const order = sameJson(ids, localIds) ? currentIds : localIds
+        if (!sameJson(ids, localIds) && !sameJson(ids, currentIds) && !sameJson(localIds, currentIds)) {
+          conflicts.push(path || 'document.json')
+        }
+        return order.map((id, i) => merge(original.get(id), mine.get(id), theirs.get(id), path + '[' + i + ']')!)
       }
     }
     conflicts.push(path || 'document.json')
