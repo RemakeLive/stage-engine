@@ -104,6 +104,12 @@ export interface ComponentSource {
   source: string
 }
 
+export interface SignalSample {
+  signal: string
+  data?: Json
+  button?: string
+}
+
 export interface StageDocument {
   version: 1
   name?: string
@@ -116,6 +122,8 @@ export interface StageDocument {
   theme?: string
   components: Record<string, ComponentSource>
   scenes: Scene[]
+  /** Sample signals saved with the project for demos and standalone controls. */
+  samples?: SignalSample[]
   /** Ordered scenes: slides, or the chapters of an animation. */
   sequence?: { scenes: string[]; loop?: boolean }
 }

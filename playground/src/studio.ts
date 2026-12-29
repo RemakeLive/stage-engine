@@ -1,12 +1,12 @@
-import { reactive, readonly, ref, shallowRef } from 'vue'
+import { computed, reactive, readonly, ref, shallowRef } from 'vue'
 import { previewEdit } from './preview-edits.ts'
 import animation from '../../examples/animation/document.ts'
 import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
 import { acceptSignalId } from '../../src/core/data.ts'
-import { validateDocument } from '../../src/core/validate.ts'
-import { matchesSignal, sceneSteps, type Json, type SceneInput, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
+import { DocumentError, validateDocument } from '../../src/core/validate.ts'
+import { matchesSignal, sceneSteps, type Json, type SceneInput, type SignalSample, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
 import { createPlayer, type Placement, type StagePlayer } from '../../src/player/index.ts'
-import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, shortenStyles } from './commands.ts'
+import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, restoreStyles, shortenStyles } from './commands.ts'
 import { blocks, type BlockName } from '../../examples/blocks/index.ts'
 import { loadExample } from './examples.ts'
 import { isTimeline, positionCalls, readPosition, restTime, seekScene } from './position.ts'
@@ -22,9 +22,18 @@ export interface LogEntry {
 
 type Args = Record<string, any>
 type Edit = { name: string; args: Args }
-type Sample = { signal: string; data: Json; button?: string }
-// Only a change of project swaps signal samples. Ordinary edits keep the live session.
-type HistoryEntry = { document: StageDocument; samples?: Sample[]; example?: string; rename?: Edit }
+type Sample = SignalSample & { data: Json }
+
+const normalizeSamples = (samples: SignalSample[] = []): Sample[] => samples.map(({ signal, data, button }) => ({
+  signal, data: data === undefined ? {} : data, ...(button !== undefined && { button }),
+}))
+// Record samples for project switches and explicit edits to the sample list.
+type HistoryEntry = { document: StageDocument; samples?: Sample[]; replaceProject?: true; example?: string; rename?: Edit }
+
+function isDocumentDraft(name: string, args: Args, document: StageDocument) {
+  // Only the in-editor document.json tab passes through the current component map.
+  return name === 'set_document' && args.document?.components === document.components
+}
 
 function sceneRename(edit?: Edit): { from: string; to: string } | undefined {
   if (edit?.name !== 'update_scene') return
@@ -105,6 +114,8 @@ export function createStudio(inFrame = false) {
   const projectRevision = ref(0)
   const failures = ref<string[]>([])
   const error = ref('')
+  const validationError = ref('')
+  const draftValidationError = ref('')
   const log = ref<LogEntry[]>([])
   const selection = reactive<{ scene: string; layer: string | null; motion: number | null }>({ scene: 'main', layer: null, motion: null })
   const opened = new Map<string, Json>()
@@ -280,18 +291,25 @@ export function createStudio(inFrame = false) {
   }
 
   async function transition(next: HistoryEntry, edit = next.rename): Promise<HistoryEntry> {
-    const replacing = next.samples !== undefined
+    const replacing = next.replaceProject === true
     const previous: HistoryEntry = {
       document: document.value,
-      ...(replacing && { samples: samples.value, example: currentExample.value }),
+      ...(next.samples !== undefined && { samples: samples.value }),
+      ...(replacing && { replaceProject: true, example: currentExample.value }),
     }
     // Record the inverse for both directions of travel. Restore the live playhead,
     // not the time at which the original rename was committed.
     const rename = sceneRename(edit)
     if (rename) previous.rename = { name: 'update_scene', args: { scene: rename.to, changes: { id: rename.from } } }
+    if (edit?.name === 'update_layer') {
+      const { scene, layer, changes } = edit.args
+      if (changes.id && changes.id !== layer) previous.rename = { name: 'update_layer', args: { scene, layer: changes.id, changes: { id: layer } } }
+    }
     await show(next.document, !replacing, edit)
-    if (next.samples) samples.value = next.samples
+    if (next.samples !== undefined) samples.value = next.samples
     currentExample.value = next.example ?? ''
+    validationError.value = ''
+    draftValidationError.value = ''
     return previous
   }
 
@@ -324,6 +342,13 @@ export function createStudio(inFrame = false) {
 
   const summary = () => ({ audioEnabled: audioEnabled.value, volume: volume.value, state: state.value, selection: { ...selection }, failures: failures.value, canUndo: past.value.length > 0, canRedo: future.value.length > 0 })
 
+  const signalScenes = (name: string, data: Json) => document.value.scenes
+    .filter(({ start }) => typeof start === 'object' && matchesSignal(start, name, data))
+  const projectFile = (): StageDocument => {
+    const { samples: _, ...project } = document.value
+    return samples.value.length ? { ...project, samples: samples.value } : project
+  }
+
   const actions: Record<string, (args: Args) => unknown> = {
     get_document: ({ sources }) => structuredClone(outline(sources)),
     get_component: ({ id }) => {
@@ -335,8 +360,9 @@ export function createStudio(inFrame = false) {
       const example = await loadExample(name)
       await commit({
         document: example.document,
+        replaceProject: true,
         example: name,
-        samples: example.samples.map(({ signal, data = {}, button }) => ({ signal, data, button })),
+        samples: normalizeSamples(example.samples),
       })
     },
     undo: () => travel(past, future, 'No hay cambios que deshacer'),
@@ -394,9 +420,14 @@ export function createStudio(inFrame = false) {
     },
     send_signal({ name, data = {}, id }) {
       if (!acceptSignalId(deliveries, id)) return { matched: [] }
-      const matched = document.value.scenes.filter(({ start }) => typeof start === 'object' && matchesSignal(start, name, data)).map(scene => scene.id)
-      if (!samples.value.some(sample => sample.signal === name && JSON.stringify(sample.data) === JSON.stringify(data))) {
-        samples.value = [...samples.value, { signal: name, data }].slice(-12)
+      const matched = signalScenes(name, data).map(scene => scene.id)
+      if (name && !samples.value.some(sample => sample.signal === name && JSON.stringify(sample.data) === JSON.stringify(data))) {
+        // Preserve authored buttons and cap matched and unmatched history separately.
+        const next: Sample[] = [...samples.value, { signal: name, data }]
+        const sameGroup = new Set(next.filter(sample => !sample.button &&
+          Boolean(signalScenes(sample.signal, sample.data).length) === Boolean(matched.length)))
+        let overflow = sameGroup.size - 12
+        samples.value = next.filter(sample => !sameGroup.has(sample) || overflow-- <= 0)
       }
       if (samplePreview && matched.includes(samplePreview)) {
         // Discard the placeholder immediately, without queuing behind its exit animation.
@@ -430,9 +461,15 @@ export function createStudio(inFrame = false) {
     }
     const before = document.value
     const next = editDocument(before, name, name === 'add_block' ? { ...args, design: blocks[args.block as BlockName] } : args)
-    // The in-editor document.json tab passes through the current component map.
-    const replacing = name === 'new_document' || (name === 'set_document' && args.document.components !== before.components)
-    await commit({ document: next, samples: replacing ? [] : undefined }, { name, args })
+    const applyingDraft = isDocumentDraft(name, args, before)
+    if (applyingDraft && next.styles) next.styles = restoreStyles(next.styles, before.styles)
+    const replacing = name === 'new_document' || (name === 'set_document' && !applyingDraft)
+    const changesSamples = applyingDraft && JSON.stringify(next.samples) !== JSON.stringify(before.samples)
+    await commit({
+      document: next,
+      ...(replacing && { replaceProject: true }),
+      samples: replacing || changesSamples ? normalizeSamples(next.samples) : undefined,
+    }, { name, args })
     const signal = name === 'add_block' && args.scene === undefined ? blocks[args.block as BlockName].signal : undefined
     if (signal && !samples.value.some(sample => sample.signal === signal.name)) samples.value = [...samples.value, { signal: signal.name, data: signal.data }]
     return { ok: true, state: state.value, failures: failures.value }
@@ -476,7 +513,13 @@ export function createStudio(inFrame = false) {
       return result
     }, failure => {
       entry.error = failure instanceof Error ? failure.message : String(failure)
-      if (source === 'user') error.value = entry.error
+      if (source === 'user') {
+        error.value = entry.error
+        if (failure instanceof DocumentError) {
+          if (isDocumentDraft(name, args, document.value)) draftValidationError.value = entry.error
+          else if (name !== 'set_document') validationError.value = entry.error
+        }
+      }
       throw failure
     }).finally(() => { entry.done = true })
   }
@@ -497,7 +540,13 @@ export function createStudio(inFrame = false) {
         audioEnabled.value = true
       } catch (failure) { error.value = String(failure) }
     },
-    document, bundle, state, past, future, samples, currentExample, busy, loading, projectRevision, failures, error, log, selection: readonly(selection), execute,
+    document, bundle, state, past, future, samples, currentExample, busy, loading, projectRevision, failures, error,
+    validationError: computed(() => draftValidationError.value || validationError.value),
+    clearDraftValidation() {
+      if (draftValidationError.value && error.value === draftValidationError.value) error.value = validationError.value
+      draftValidationError.value = ''
+    },
+    log, selection: readonly(selection), execute,
     /** For the interface: shows the error instead of throwing it. */
     run,
     sendSample(name: string, data: Json) {
@@ -513,6 +562,8 @@ export function createStudio(inFrame = false) {
     mount(element: HTMLElement) { container = element },
     /** Include pending edits without clearing errors or logging another user command. */
     currentDocument: () => queue.then(() => document.value),
+    projectFile,
+    currentProject: () => queue.then(projectFile),
     /** Everything another player needs to show the same instant. */
     snapshot: async () => {
       await queue

@@ -49,3 +49,18 @@ test('a JSON draft cannot silently overwrite concurrent inspector edits', async 
   await expect(source).toHaveValue(/Otro nombre/)
   await expect(page.getByRole('button', { name: 'Aplicar' })).toBeDisabled()
 })
+
+test('applying an in-editor JSON draft restores its own embedded CSS assets', async ({ page }) => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg"><desc>${'Embedded SVG '.repeat(12)}</desc></svg>`
+  const css = `.image { background-image: url("data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}") }`
+  await page.evaluate(styles => (window as any).stageControl.execute('update_document', { changes: { styles } }), css)
+  await page.getByLabel('Archivo', { exact: true }).selectOption('document.json')
+  const source = page.getByLabel('Código fuente')
+  const original = await source.inputValue()
+  expect(JSON.parse(original).styles).toBe('.image { background-image: url("embedded-1") }')
+  await source.fill(original.replace('Onda Corta', 'Edited project'))
+  await page.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(page.getByLabel('Nombre del proyecto')).toHaveValue('Edited project')
+  expect(await page.evaluate(() => (window as any).stageControl.execute('get_document', { sources: true })))
+    .toMatchObject({ name: 'Edited project', styles: css })
+})

@@ -120,11 +120,18 @@ function unique(rows: unknown[], path: string) {
 
 /** Checks a document that may come from a file or the network. Throws `DocumentError` with the exact path. */
 export function validateDocument(input: unknown): StageDocument {
-  const doc = fields(input, 'document', ['version', 'name', 'width', 'height', 'background', 'styles', 'theme', 'components', 'scenes', 'sequence'])
+  const doc = fields(input, 'document', ['version', 'name', 'width', 'height', 'background', 'styles', 'theme', 'components', 'scenes', 'sequence', 'samples'])
   if (doc.version !== 1) fail('document.version', 'expected 1')
   optional(doc, 'document', ['name', 'background', 'styles', 'theme'], text)
   range(1, 16384)(doc.width, 'document.width')
   range(1, 16384)(doc.height, 'document.height')
+  if (doc.samples !== undefined) list(doc.samples, 'document.samples').forEach((item, i) => {
+    const path = `document.samples[${i}]`
+    const sample = fields(item, path, ['signal', 'data', 'button'])
+    if (!text(sample.signal, `${path}.signal`)) fail(`${path}.signal`, 'cannot be empty')
+    optional(sample, path, ['button'], text)
+    if (sample.data !== undefined) json(sample.data, `${path}.data`)
+  })
   const components = fields(doc.components, 'document.components')
   for (const [id, component] of Object.entries(components)) {
     identifier(id, `document.components.${id}`)
