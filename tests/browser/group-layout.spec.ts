@@ -80,3 +80,40 @@ test('group members stay editable in a rotated stack and preserve portrait order
   await size.selectOption('0')
   await expect(cta).toHaveCSS('left', '320px')
 })
+
+test('a fast distribution edit follows the queued group scope, including a reset', async ({ page }) => {
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  await call(page, 'set_document', { document: {
+    version: 1, width: 1080, height: 1920,
+    components: { Card: { source: '<template><b>Card</b></template>' } },
+    scenes: [{ id: 'main', start: 'load', layers: [
+      { id: 'title', component: 'Card', width: 300, height: 100 },
+      { id: 'cta', component: 'Card', width: 100, height: 80 },
+    ], groups: [{ id: 'pair', layers: ['title', 'cta'], flow: 'row', gap: 20 }] }],
+  } })
+  await call(page, 'select', { scene: 'main', layer: 'title' })
+  await page.getByRole('tab', { name: 'Diseño' }).click()
+  const panel = page.locator('.group-layout')
+  await panel.locator('summary').click()
+  const change = async (value: string, square = false) => {
+    // Both events arrive before the iframe can acknowledge the first command.
+    await panel.evaluate((el, { value, square }) => {
+      if (square) {
+        const size = document.querySelector<HTMLSelectElement>('.canvas-format select')!
+        size.value = '2'
+        size.dispatchEvent(new Event('change', { bubbles: true }))
+      }
+      const scope = el.querySelector<HTMLButtonElement>('.scope')!
+      scope.click()
+      if (square) scope.click() // Same label, same intent, even on double-click.
+      const flow = el.querySelector('select')!
+      flow.value = value
+      flow.dispatchEvent(new Event('change', { bubbles: true }))
+    }, { value, square })
+    return (await call(page, 'get_document')).scenes[0].groups[0]
+  }
+  expect(await change('column')).toMatchObject({ flow: 'row', layouts: { '1080x1920': { flow: 'column' } } })
+  expect(await change('free')).toEqual({ id: 'pair', layers: ['title', 'cta'], flow: 'free', gap: 20 })
+  expect(await change('row', true)).toMatchObject({ flow: 'free', layouts: { '1080x1080': { flow: 'row' } } })
+})
