@@ -81,7 +81,7 @@ export class Director {
   }
 
   get idle() {
-    return this.runs.every(run => this.ended && run.sequenced)
+    return this.runs.every(run => this.ended && run.sequenced && run.closesAt === null)
   }
 
   private get current() {
@@ -198,7 +198,7 @@ export class Director {
     const pending = this.runs.map(run => ({ run, elapsed }))
     for (const item of pending) {
       const { run } = item
-      if (run.sequenced && this.ended) continue
+      if (run.sequenced && this.ended && run.closesAt === null) continue
       run.time += item.elapsed
       const end = sceneEnd(run)
       if (end === null || run.time < end) continue
@@ -269,7 +269,12 @@ export class Director {
       return
     }
     const run = this.current ?? this.runs.at(-1)
-    if (run) this.move(run, time)
+    if (!run) return
+    this.move(run, time)
+    if (run.sequenced) {
+      this.ended = !this.loops && !run.scene.loop &&
+        this.index === this.order.length - 1 && run.time >= (run.scene.duration ?? Infinity)
+    }
   }
 
   private move(run: Run, time: number) {
