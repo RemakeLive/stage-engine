@@ -159,8 +159,9 @@ test('offline render waits identify stuck layers, support cancellation and recov
   await page.goto('/#animation')
   await page.waitForFunction(() => 'stageControl' in window)
   const source = `<script setup>
-    import { useLayer } from '@remakelive/stage-engine/component'
+    import { onFrame, useLayer } from '@remakelive/stage-engine/component'
     const layer = useLayer()
+    onFrame(time => { if (time === 200) throw new Error('bad sample') })
   </script><template>
     <canvas :aria-busy="layer.time > 500" />
     <img v-if="layer.time === 100" src="data:image/png;base64,YQ==" />
@@ -185,11 +186,16 @@ test('offline render waits identify stuck layers, support cancellation and recov
     const abort = new AbortController()
     const cancelled = player.whenRendered({ signal: abort.signal }).catch((e: Error) => e.name)
     abort.abort()
+    player.seek(200)
+    await player.flush()
+    const failed = await player.whenRendered().catch((e: Error) => e.message)
+    const retry = await player.whenRendered().catch((e: Error) => e.message)
     player.seek(100)
     const image = await player.whenRendered().catch((e: Error) => e.message)
     player.seek(0)
     await player.whenRendered()
-    return [timeout, await cancelled, image, player.state.time]
+    return [timeout, await cancelled, failed, retry, image, player.state.time]
   })
-  expect(result).toEqual([expect.stringContaining('opening/logo'), 'AbortError', expect.stringContaining('opening/logo: image'), 0])
+  expect(result).toEqual([expect.stringContaining('opening/logo'), 'AbortError',
+    'opening/logo: bad sample', 'opening/logo: bad sample', expect.stringContaining('opening/logo: image'), 0])
 })
