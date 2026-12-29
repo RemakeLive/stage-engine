@@ -34,6 +34,30 @@ test('the isolated player forwards its current inputs before resolving load, eve
   })
 })
 
+test('flush acknowledges earlier calls and rejects acknowledgments from replaced frames', async ({ page }) => {
+  const { outputFiles } = await build({ entryPoints: ['src/player/isolated.ts'], bundle: true, write: false, format: 'iife', globalName: 'engine' })
+  await page.addScriptTag({ content: outputFiles[0]!.text })
+  const observed = await page.evaluate(async () => {
+    const { engine } = window as unknown as { engine: { createPlayer: typeof createPlayer } }
+    const bundle: StageBundle = {
+      version: 1, components: {}, modules: {},
+      document: { version: 1, width: 300, height: 200, scenes: [{ id: 'scene', duration: 2000, layers: [] }], sequence: { scenes: ['scene'] } },
+    }
+    const player = await engine.createPlayer(document.body, bundle, { autoplay: false })
+    player.seek(350)
+    await player.flush()
+    const time = player.state.time
+    const flushed = player.flush().catch(error => error.message)
+    await player.load(bundle, [{ method: 'seek', args: [1275] }])
+    await player.flush()
+    const restored = player.state.time
+    const closed = player.flush().catch(error => error.message)
+    player.dispose()
+    return { time, restored, replaced: await flushed, closed: await closed }
+  })
+  expect(observed).toEqual({ time: 350, restored: 1275, replaced: 'Replaced by another document', closed: 'The player was closed' })
+})
+
 test('direct load refreshes scene inputs even when the new run reuses the same key', async ({ page }) => {
   const { outputFiles } = await build({ entryPoints: ['src/player/stage.ts'], bundle: true, write: false, format: 'iife', globalName: 'engine', define: { 'process.env.NODE_ENV': '"production"' } })
   await page.addScriptTag({ content: outputFiles[0]!.text })
