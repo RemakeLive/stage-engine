@@ -208,3 +208,34 @@ test('an intervening undo or selection change invalidates queued inspector edits
     expect((await stops(page))[1]).toEqual({ offset: .5, value: .5 })
   }
 })
+
+test('selecting another motion during insertion keeps its cursor clear and the playhead in place', async ({ page }) => {
+  await command(page, 'add_motion', { ...title, motion: { duration: 1800, properties: { opacity: [1, 0] } } })
+  // Queue both keyboard actions before the preview can acknowledge the insertion.
+  await page.locator('.track.chosen').evaluate(track => {
+    track.querySelector('.add-point')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Insert', bubbles: true, cancelable: true }))
+    track.querySelectorAll('.motion')[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  })
+  expect((await stops(page))[1]).toEqual({ value: .5, offset: .5 })
+  const { selection, state } = await command(page, 'get_state')
+  expect(selection.motion).toBe(1)
+  expect(state.time).toBe(2700)
+  await expect(page.locator('.lane .diamond[aria-pressed=true]')).toHaveCount(0)
+  await expect(page.locator('.keyframe-editor')).toHaveCount(0)
+})
+
+test('changing a curve or value does not override a later seek while the preview updates', async ({ page }) => {
+  await page.locator('.lane .diamond').last().click()
+  const editor = page.locator('.keyframe-editor')
+  await editor.getByText('Bézier').evaluate(button => {
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    return (window as any).stageControl.execute('seek', { time: 450 })
+  })
+  await expect(editor.locator('svg[aria-label]')).toHaveAttribute('aria-label', 'cubic-bezier(0.25, 0.1, 0.25, 1)')
+  expect((await command(page, 'get_state')).state.time).toBe(450)
+  const value = editor.getByLabel('Valor del fotograma')
+  await value.fill('0.7')
+  await value.press('Enter')
+  expect((await stops(page))[1]).toMatchObject({ value: .7 })
+  expect((await command(page, 'get_state')).state.time).toBe(450)
+})

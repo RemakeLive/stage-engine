@@ -37,15 +37,24 @@ export function useKeyframes(studio: Studio) {
     run('seek', { scene: selection.scene, time: Math.max(0, Math.min(end.value, ms) - Number(cut)) })
   }
 
-  // A single guard covers release after a document switch, lock, or undo
-  // and commands already queued before the pointer was released.
+  // Committing an edit replaces the document. A selection queued while the
+  // preview was updating may also have run before we're ready to seek.
+  function editTarget() {
+    const revision = studio.projectRevision.value
+    const args = { scene: selection.scene, layer: selection.layer, index: selection.motion }
+    const current = () => !fixed.value && studio.projectRevision.value === revision &&
+      selection.scene === args.scene && selection.layer === args.layer && selection.motion === args.index
+    return { args, current }
+  }
+
   async function write(key: string, index: number, points: Point[]) {
     const source = document.value, m = motion.value
     if (!m || fixed.value) return
-    const valid = () => !fixed.value && motion.value === m && document.value === source
+    const { args, current } = editTarget()
+    const valid = () => current() && motion.value === m && document.value === source
     const changes = { properties: { ...m.properties, [key]: points } }
-    const ok = await run('update_motion', { scene: selection.scene, layer: selection.layer, index: selection.motion, changes }, valid)
-    if (ok && motion.value && points[index]) visit(key, index, points[index].offset)
+    const ok = await run('update_motion', { ...args, changes }, valid)
+    if (ok && current() && motion.value && points[index]) visit(key, index, points[index].offset)
   }
 
   function insert(key: string, ms = now.value) {
@@ -71,6 +80,7 @@ export function useKeyframes(studio: Studio) {
     if (!cursor || fixed.value) return
     const { key, index } = cursor
     const count = active.value?.points.length
+    let retimed = false
     const ok = await studio.runFieldEdit('update_motion', () => {
       const m = motion.value, points = active.value?.points.slice()
       // Selection and project changes clear the cursor. Structural edits can
@@ -80,31 +90,31 @@ export function useKeyframes(studio: Studio) {
       const next = { ...current, ...patch(current) }
       if (next.ease === undefined) delete next.ease
       next.offset = Math.max(points[index - 1]?.offset ?? 0, Math.min(points[index + 1]?.offset ?? 1, next.offset))
-      if (current.offset === next.offset && current.value === next.value && current.ease === next.ease) return
+      retimed = current.offset !== next.offset
+      if (!retimed && current.value === next.value && current.ease === next.ease) return
       points[index] = next
       return { scene: selection.scene, layer: selection.layer, index: selection.motion,
         changes: { properties: { ...m.properties, [key]: points } } }
     })
-    if (ok && keyframe.value === cursor && point.value) visit(key, index, point.value.offset)
+    // Only a time edit should move the playhead. A late curve or value
+    // update must not override a seek queued while the preview was busy.
+    if (ok && retimed && keyframe.value === cursor && point.value) visit(key, index, point.value.offset)
   }
   async function nudge(key: string, index: number, delta: number) {
-    const revision = studio.projectRevision.value
-    const args = { scene: selection.scene, layer: selection.layer, index: selection.motion, key, point: index, delta }
+    const { args, current } = editTarget()
     const lane = () => lanes.value.find(row => row.key === key)?.points
     const count = lane()?.length
     // A preceding nudge replaces the document, but not the addressed point.
-    const valid = () => !fixed.value && studio.projectRevision.value === revision &&
-      selection.scene === args.scene && selection.layer === args.layer && selection.motion === args.index &&
-      lane()?.length === count
+    const valid = () => current() && lane()?.length === count
     const canMove = () => {
       const points = lane()
       if (!valid() || !points?.[index]) return false
       const from = time(points[index].offset)
       return boundedTime(points, index, time, from + delta) !== from
     }
-    if (!await run('nudge_keyframe', args, canMove) || !valid()) return
-    const current = lane()?.[index]
-    if (current) visit(key, index, current.offset)
+    if (!await run('nudge_keyframe', { ...args, key, point: index, delta }, canMove) || !valid()) return
+    const stop = lane()?.[index]
+    if (stop) visit(key, index, stop.offset)
   }
   function duplicate(key: string, index: number) {
     const points = lanes.value.find(lane => lane.key === key)!.points.slice()
