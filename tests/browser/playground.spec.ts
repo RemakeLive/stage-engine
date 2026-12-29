@@ -21,6 +21,25 @@ async function scrub(page: Page, time: number) {
   }, time)
 }
 
+test('the initial project plays before the editor needs a compiler', async ({ page }) => {
+  const binaries: string[] = []
+  page.on('request', request => {
+    if (request.url().endsWith('.wasm')) binaries.push(request.url())
+  })
+  await page.goto('/')
+  await expect(stage(page).locator('h1')).toHaveText('OndaCorta')
+  await page.waitForFunction(() => 'stageControl' in window)
+  expect(binaries).toEqual([])
+
+  await page.evaluate(async () => {
+    const { execute } = (window as any).stageControl
+    const { source } = await execute('get_component', { id: 'station' })
+    await execute('set_component', { id: 'station', source: source.replace('<h1', '<h1 data-edited="yes"') })
+    await execute('seek', { time: 700 })
+  })
+  await expect(stage(page).locator('h1[data-edited=yes]')).toHaveText('OndaCorta')
+})
+
 test('an animation can be paused and scrubbed to the same frame', async ({ page }) => {
   const problems = await open(page, 'animation')
   await page.getByRole('button', { name: 'Pausar' }).click()

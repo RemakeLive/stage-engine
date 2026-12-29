@@ -63,9 +63,10 @@ function utilities(wind: WindRust, candidates: string[]) {
 }
 
 export async function createCompiler({ wasm = {} }: CompilerOptions = {}): Promise<StageCompiler> {
-  await initVize(wasm.vize)
-  const probe = await createBundledWasmCompiler({ moduleSource: wasm.windrust })
-  probe.free()
+  await Promise.all([
+    initVize(wasm.vize),
+    createBundledWasmCompiler({ moduleSource: wasm.windrust }).then(probe => probe.free()),
+  ])
   const cache = new Map<string, Compiled>()
   const linked = new Map<string, { source: string; module: LinkedModule }>()
 

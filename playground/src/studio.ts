@@ -1,7 +1,7 @@
 import { reactive, readonly, ref, shallowRef } from 'vue'
 import anime from '../../node_modules/animejs/dist/bundles/anime.esm.min.js?raw'
 import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
-import { exportHtml } from '../../src/export.ts'
+import { validateDocument } from '../../src/core/validate.ts'
 import { matchesSignal, sceneSteps, type Json, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
 import { createPlayer, type Placement, type StagePlayer } from '../../src/player/index.ts'
 import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, shortenStyles } from './commands.ts'
@@ -27,7 +27,8 @@ function createFrameCompiler(): WorkerCompiler {
 }
 
 export function createStudio(inFrame = false) {
-  const compiler = inFrame ? createFrameCompiler() : createWorkerCompiler(new Worker(new URL('../../src/compiler/worker.ts', import.meta.url), { type: 'module' }))
+  let compiler: WorkerCompiler | undefined
+  const getCompiler = () => compiler ??= inFrame ? createFrameCompiler() : createWorkerCompiler(new Worker(new URL('../../src/compiler/worker.ts', import.meta.url), { type: 'module' }))
   const document = shallowRef<StageDocument>(emptyDocument())
   const bundle = shallowRef<StageBundle>()
   const state = shallowRef<StageState>()
@@ -83,9 +84,19 @@ export function createStudio(inFrame = false) {
     })
   }
 
-  async function show(next: StageDocument, keepPosition: boolean) {
+  async function compile(next: StageDocument, example?: string): Promise<StageBundle> {
+    // Only use build artifacts for the bundled example, never a user document with the same name.
+    if (example === 'animation' && import.meta.env.PROD) {
+      const { components, theme, ...scene } = validateDocument(next)
+      const { default: artifacts } = await import('./animation.generated.ts')
+      return { version: 1, document: scene, ...artifacts }
+    }
+    return getCompiler().compile(next, { modules: { animejs: anime } })
+  }
+
+  async function show(next: StageDocument, keepPosition: boolean, example?: string) {
     busy.value = true
-    const result = await compiler.compile(next, { modules: { animejs: anime } }).finally(() => { busy.value = false })
+    const result = await compile(next, example).finally(() => { busy.value = false })
     const position = keepPosition && bundle.value && state.value && readPosition(bundle.value.document, state.value, opened)
     // Retry failed previews, and restart when the user explicitly opens a document.
     const unchanged = keepPosition && !!player && !loadFailed && !failures.value.length && sameBundle(result)
@@ -148,7 +159,7 @@ export function createStudio(inFrame = false) {
     async load_example({ name }) {
       const example = await loadExample(name)
       const before = document.value
-      await show(example.document, false)
+      await show(example.document, false, name)
       if (bundle.value && before.scenes.some(scene => scene.layers.length)) past.value = [...past.value, before].slice(-100)
       future.value = []
       samples.value = example.samples.map(({ signal, data = {}, button }) => ({ signal, data, button }))
@@ -214,7 +225,8 @@ export function createStudio(inFrame = false) {
       player!.signal(name, data, id)
       return { matched }
     },
-    export_html() {
+    async export_html() {
+      const { exportHtml } = await import('../../src/export.ts')
       const html = exportHtml(bundle.value!, { keyboard: true, samples: samples.value })
       const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
       const file = `${(document.value.name ?? 'stage').toLowerCase().replace(/[^\p{L}\d]+/gu, '-')}.html`
@@ -295,7 +307,7 @@ export function createStudio(inFrame = false) {
     },
     dispose() {
       player?.dispose()
-      compiler.dispose()
+      compiler?.dispose()
     },
   }
 }

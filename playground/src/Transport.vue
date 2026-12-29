@@ -1,11 +1,34 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { t } from './i18n.ts'
 import { Pause, Play, SkipBack, SkipForward, StepBack, Zap } from '@lucide/vue'
 import type { Studio } from './studio.ts'
 const { studio, playing } = defineProps<{ studio: Studio; playing: boolean }>()
 const emit = defineEmits<{ restart: []; toggle: [] }>()
 const { state, samples, run } = studio
+const pendingTime = ref<number>()
+const displayedTime = computed(() => pendingTime.value ?? state.value?.time ?? 0)
+let activeSeek: { time: number } | undefined
+
+// Keep only the latest position while the previous seek settles.
+function scrub(event: Event) {
+  pendingTime.value = (event.target as HTMLInputElement).valueAsNumber
+  if (!activeSeek) flushSeek()
+}
+
+// Enqueue the final position on release, before subsequent commands.
+async function flushSeek() {
+  const time = pendingTime.value
+  if (time === undefined || time === activeSeek?.time) return
+  const request = { time }
+  activeSeek = request
+  await run('seek', request)
+  if (activeSeek !== request) return
+  activeSeek = undefined
+  if (pendingTime.value === time) pendingTime.value = undefined
+  else flushSeek()
+}
+
 const triggers = computed(() => samples.value.map((sample, i) => {
   const repeated = samples.value.some((other, j) => i !== j && sample.signal === other.signal)
   const label = sample.button ?? (repeated ? `${sample.signal} ${i + 1}` : sample.signal)
@@ -24,8 +47,8 @@ const seconds = (time: number) => `${(time / 1000).toFixed(1)} s`
     <button class="play" :aria-label="playing ? t('Pausar') : t('Reproducir')" :title="playing ? t('Pausar') : t('Reproducir')" @click="emit('toggle')"><Pause v-if="playing" /><Play v-else /></button>
     <button v-if="state.index >= 0" class="icon" :aria-label="t('Siguiente')" :title="t('Siguiente')" @click="run('next')"><SkipForward /></button>
     <template v-if="state.duration">
-      <input type="range" :aria-label="t('Tiempo')" min="0" :max="state.duration" :value="state.time" :style="{ '--filled': `${(state.time / state.duration) * 100}%` }" @input="run('seek', { time: Number(($event.target as HTMLInputElement).value) })">
-      <output>{{ seconds(state.time) }} / {{ seconds(state.duration) }}</output>
+      <input type="range" :aria-label="t('Tiempo')" min="0" :max="state.duration" :value="displayedTime" :style="{ '--filled': `${(displayedTime / state.duration) * 100}%` }" @input="scrub" @change="flushSeek">
+      <output>{{ seconds(displayedTime) }} / {{ seconds(state.duration) }}</output>
     </template>
     <output v-else-if="state.steps">{{ t('Paso {step} de {steps}', { step: state.step, steps: state.steps }) }}</output>
     <div v-if="triggers.length" class="triggers">
