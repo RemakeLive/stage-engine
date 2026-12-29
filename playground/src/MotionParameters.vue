@@ -50,6 +50,11 @@ const tracks = computed(() => {
   const progress: Motion = { ...current, target: 'clock', ease: 'linear', properties: { offset: [0, 1] } }
   return createTracks([current, progress])
 })
+// A non-alternating repeat wraps to zero at exactly one duration. Stay
+// inside the first cycle, within the inspector's keyframe tolerance.
+const frameTolerance = 1e-6
+const endOffset = computed(() => !motion.value?.alternate && (motion.value?.repeat ?? 1) !== 1
+  ? 1 - frameTolerance / 10 : 1)
 const clock = computed(() => {
   const active = state.value?.active.findLast(row => row.scene === selection.scene)
   const end = scene.value?.duration
@@ -57,18 +62,22 @@ const clock = computed(() => {
   // seekScene reserves the exact chapter boundary for the next scene.
   if (end && time === end - 1 && start.value !== undefined && motion.value
     && start.value + motion.value.duration === end && isTimeline(document.value)
-    && document.value.sequence!.scenes.at(-1) !== selection.scene) time = end
+    && document.value.sequence!.scenes.at(-1) !== selection.scene) {
+    time = start.value + endOffset.value * motion.value.duration
+  }
   return { time: time - (start.value ?? 0), leaving: null, steps: [] }
 })
 const progress = computed(() => Number(sampleTracks(tracks.value?.get('clock')?.get('offset') ?? [], clock.value) ?? 0))
 const round = (n: number) => Number(n.toFixed(4))
 const rows = computed(() => Object.entries(motion.value?.properties ?? {}).map(([key, stops]) => {
-  const value = sampleTracks(tracks.value?.get('values')?.get(key) ?? [], clock.value) ?? ''
   const frames = stops.map((stop, i): MotionStop & { offset: number } => ({
     ...(typeof stop === 'object' ? stop : { value: stop }),
     offset: typeof stop === 'object' && stop.offset !== undefined ? stop.offset : i / (stops.length - 1),
   }))
-  const here = frames.findIndex(f => Math.abs(f.offset - progress.value) < 1e-6)
+  const here = frames.findIndex(f => Math.abs(f.offset - progress.value) < frameTolerance)
+  // Use the actual stop value even when a stepped curve hasn't jumped yet.
+  const value = endOffset.value < 1 && frames[here]?.offset === 1
+    ? frames[here].value : sampleTracks(tracks.value?.get('values')?.get(key) ?? [], clock.value) ?? ''
   return { key, value: typeof value === 'number' ? round(value) : value, frames, here }
 }))
 type Row = (typeof rows.value)[number]
@@ -89,7 +98,7 @@ function editFrame(row: Row, value?: MotionValue) {
 function seek(offset: number) {
   if (start.value === undefined || !motion.value) return
   paused()
-  const time = start.value + offset * motion.value.duration
+  const time = start.value + (offset === 1 ? endOffset.value : offset) * motion.value.duration
   run('seek', { scene: selection.scene, time: Math.min(Math.max(0, time), scene.value?.duration ?? Infinity) })
 }
 const framesOpen = ref(false)

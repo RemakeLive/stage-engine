@@ -49,7 +49,8 @@ watch([time, playing, loop, start, end, active], async () => {
 })
 async function toggle() {
   if (playing.value) return run('pause')
-  if (!active.value || time.value >= (end.value ?? duration.value)) await seek(start.value)
+  const limit = end.value ?? scene.value?.duration
+  if (!active.value || (limit != null && time.value >= limit)) await seek(start.value)
   await run('play')
 }
 async function openScene(id: string) {

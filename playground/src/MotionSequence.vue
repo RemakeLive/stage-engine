@@ -137,7 +137,9 @@ function pick(row: Row) {
     run('seek', { scene: selection.scene, time: row.marker })
     return
   }
-  if (current.value !== row) run('select', { scene: selection.scene, layer: row.layer.id, ...(row.motion && { motion: row.index }) })
+  if (selection.layer !== row.layer.id || selection.motion !== row.index) {
+    run('select', { scene: selection.scene, layer: row.layer.id, ...(row.motion && { motion: row.index }) })
+  }
   if (row.motion) emit('inspect')
   else emit('design')
 }
