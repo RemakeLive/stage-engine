@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t, locale, setLocale, type Locale, type Message } from './i18n.ts'
 import { ChevronDown, Clock3, Download, FilePlus2, FolderOpen, Keyboard, Layers, LibraryBig, Moon, AudioLines, Volume2, VolumeX, Redo2, Save, SlidersHorizontal, Sun, Undo2, X, Zap, Eye } from '@lucide/vue'
-import { ChevronUp, Check, LoaderCircle, Pencil } from '@lucide/vue'
+import { ChevronUp, Check, Pencil } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { StageDocument } from '../../src/index.ts'
 import { bindKeyboard, type StagePlayer } from '../../src/player/index.ts'
@@ -12,6 +12,7 @@ import Code from './Code.vue'
 import { examples } from './examples.ts'
 import Inspector from './Inspector.vue'
 import Library from './Library.vue'
+import LoadingStatus from './LoadingStatus.vue'
 import Outline from './Outline.vue'
 import Signals from './Signals.vue'
 import { createStudio } from './studio.ts'
@@ -63,6 +64,8 @@ function storedValue(key: string) {
 }
 const light = ref(storedValue('stage-engine:theme') === 'light')
 const upload = ref<HTMLInputElement>()
+const readingFile = ref(false)
+const loadingProject = computed(() => studio.loading.value || readingFile.value)
 const exampleCategories = { impact: 'Física 3D', music: 'Audiovisual', animation: 'Animación', overlay: 'Overlay', presentation: 'Presentación', webgl: 'Escena 3D', yoru: 'Escena 3D', nadir: 'Overlay' } as const satisfies Record<keyof typeof examples, Message>
 const tabs = [['design', 'Diseño'], ['motion', 'Movimiento'], ['code', 'Código'], ['control', 'Control']] as const
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
@@ -79,8 +82,20 @@ function say(text: Message) {
   clearTimeout(noticeTimer)
   noticeTimer = setTimeout(() => { notice.value = '' }, 2600)
 }
-function openCode(name: string) {
+// Keep the source in sync even before the Code tab mounts.
+watch(() => scene.value?.layers.find(row => row.id === selection.layer)?.component, component => {
+  if (component) file.value = component
+})
+function pickFile(name: string) {
   file.value = name
+  const rows = scene.value?.layers.filter(row => row.component === name) ?? []
+  if (rows.some(row => row.id === selection.layer)) return
+  // A shared component has no unique owner. Never guess which instance to edit.
+  if (rows.length === 1) run('select', { scene: selection.scene, layer: rows[0]!.id })
+  else if (selection.layer) run('select', { scene: selection.scene })
+}
+function openCode(name: string) {
+  pickFile(name)
   tab.value = 'code'
   mobile.value = 'side'
 }
@@ -114,11 +129,13 @@ async function openFile(event: Event) {
   if (!source) return
   closeProject()
   mobile.value = 'main'
+  readingFile.value = true
   try {
     await run('set_document', { document: JSON.parse(await source.text()) as StageDocument })
   } catch (failure) {
     error.value = (failure as Error).message
   } finally {
+    readingFile.value = false
     input.value = ''
   }
 }
@@ -301,10 +318,10 @@ onBeforeUnmount(() => {
       <button class="icon" :aria-label="t('Deshacer')" :title="t('Deshacer (Ctrl Z)')" :disabled="!past.length" @click="run('undo')"><Undo2 /></button>
       <button class="icon" :aria-label="t('Rehacer')" :title="t('Rehacer (Ctrl Mayús Z)')" :disabled="!future.length" @click="run('redo')"><Redo2 /></button>
       <label class="project-title"><input class="name" :title="t('Nombre del proyecto')" :aria-label="t('Nombre del proyecto')" :value="document.name" @change="run('update_document', { changes: { name: ($event.target as HTMLInputElement).value || null } })"><Pencil /></label>
-      <small class="status" role="status"><LoaderCircle v-if="busy" /><Check v-else-if="saved" />{{ busy ? t('Compilando…') : saved ? t('Guardado en este navegador') : '' }}</small>
+      <small class="status" role="status"><template v-if="saved && !loadingProject && !busy"><Check />{{ t('Guardado en este navegador') }}</template></small>
       <select :aria-label="t('Idioma')" :title="t('Idioma')" :value="locale" @change="setLocale(($event.target as HTMLSelectElement).value as Locale)"><option value="es">ES</option><option value="en">EN</option></select>
       <button class="icon" :aria-label="light ? t('Tema oscuro') : t('Tema claro')" :title="light ? t('Tema oscuro') : t('Tema claro')" @click="light = !light"><Moon v-if="light" /><Sun v-else /></button>
-      <button class="primary" :title="t('Exportar HTML')" :aria-label="t('Exportar HTML')" :disabled="!bundle" @click="exportHtml"><Download /><span>{{ t('Exportar HTML') }}</span></button>
+      <button class="primary" :title="t('Exportar HTML')" :aria-label="t('Exportar HTML')" :disabled="!bundle || loadingProject" @click="exportHtml"><Download /><span>{{ t('Exportar HTML') }}</span></button>
     </header>
 
     <aside class="left">
@@ -316,10 +333,11 @@ onBeforeUnmount(() => {
       <Library v-else :studio="studio" @added="mobile = 'main'" />
     </aside>
 
-    <main>
+    <main :aria-busy="loadingProject || busy">
       <Canvas v-model:wide="wide" :studio="studio" @library="openLibrary" />
       <p v-if="error || failures.length" role="alert"><span>{{ [error, ...failures].filter(Boolean).join('\n') }}</span><button class="icon" :aria-label="t('Cerrar el aviso')" @click="error = ''; failures = []"><X /></button></p>
     </main>
+    <LoadingStatus :project="loadingProject" :compiling="busy" :initial="!bundle" />
 
     <section class="dock">
       <div class="playback">
@@ -348,7 +366,7 @@ onBeforeUnmount(() => {
       <Inspector v-if="tab === 'design' || tab === 'motion'" :studio="studio" :view="tab" />
       <Control v-else-if="tab === 'control'" :studio="studio" :connected="connected" />
       <KeepAlive>
-        <Code v-if="tab === 'code'" v-model="file" :studio="studio" />
+        <Code v-if="tab === 'code'" v-model="file" :studio="studio" @pick="pickFile" />
       </KeepAlive>
     </aside>
 

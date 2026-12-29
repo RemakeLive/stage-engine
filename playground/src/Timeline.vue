@@ -8,6 +8,11 @@ import type { Studio } from './studio.ts'
 const { studio } = defineProps<{ studio: Studio }>()
 const { document, selection, run, state, locked } = studio
 const tracks = ref<HTMLElement>()
+watch([tracks, () => selection.scene, () => selection.layer, () => selection.motion], () => {
+  const row = tracks.value?.querySelector('.track.chosen')
+  const target = row?.querySelector('.motion.selected') ?? row?.querySelector('.clip')
+  target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}, { flush: 'post' })
 const drag = ref<{ layer: string; motion: number | null; edge: 'move' | 'start' | 'end'; delta: number }>()
 
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
@@ -68,7 +73,8 @@ function motionBounds(layer: Layer, motion: Motion, index: number) {
 }
 
 function grab(event: PointerEvent, layer: Layer, motion: number | null, edge: 'move' | 'start' | 'end') {
-  if (event.button) return
+  if (event.button || !event.isPrimary) return
+  const place = { scene: selection.scene, layer: layer.id }
   const origin = event.clientX
   const fixed = locked.has(`${selection.scene}/${layer.id}`)
   const scale = length.value / tracks.value!.clientWidth
@@ -78,11 +84,16 @@ function grab(event: PointerEvent, layer: Layer, motion: number | null, edge: 'm
     if (!fixed && (drag.value || Math.abs(clientX - origin) > 3)) drag.value = { layer: layer.id, motion, edge, delta: Math.round(((clientX - origin) * scale) / 50) * 50 }
   }
   const finish = async () => {
+    target.removeEventListener('pointercancel', cancel)
     target.removeEventListener('pointermove', move)
-    const place = { scene: scene.value!.id, layer: layer.id }
+    if (!target.isConnected || scene.value?.id !== place.scene) {
+      drag.value = undefined
+      return
+    }
     const { delta = 0 } = drag.value ?? {}
-    if (!drag.value) await run('select', { ...place, ...(motion !== null && { motion }) })
-    else if (delta && motion !== null) {
+    // Expanding a motion row on pointerdown would move the clip during the drag.
+    if (selection.layer !== layer.id || selection.motion !== motion) run('select', { ...place, ...(motion !== null && { motion }) })
+    if (delta && motion !== null) {
       const row = layer.motions![motion]!
       await run('update_motion', { ...place, index: motion, changes: edge === 'move' ? { delay: Math.max(0, (row.delay ?? 0) + delta) } : { duration: Math.max(50, row.duration + delta) } })
     } else if (delta) {
@@ -92,6 +103,12 @@ function grab(event: PointerEvent, layer: Layer, motion: number | null, edge: 'm
     }
     drag.value = undefined
   }
+  function cancel() {
+    target.removeEventListener('pointermove', move)
+    target.removeEventListener('lostpointercapture', finish)
+    drag.value = undefined
+  }
+  target.addEventListener('pointercancel', cancel, { once: true })
   target.addEventListener('pointermove', move)
   target.addEventListener('lostpointercapture', finish, { once: true })
 }
@@ -189,7 +206,7 @@ const targetOf = (motion: Motion) => motion.target ?? t('capa')
 .seekable input::-moz-range-thumb { width: 1px }
 .seekable:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px }
 .track { position: relative; border-top: 1px solid var(--line) }
-.clip, .motion { position: absolute; overflow: hidden; border-radius: 3px; cursor: grab; touch-action: none; white-space: nowrap }
+.clip, .motion { scroll-margin-top: 30px; position: absolute; overflow: hidden; border-radius: 3px; cursor: grab; touch-action: none; white-space: nowrap }
 .clip {
   top: 5px;
   height: 25px;

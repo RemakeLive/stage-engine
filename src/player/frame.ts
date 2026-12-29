@@ -1,9 +1,11 @@
 import type { StageBundle } from '../core/types.ts'
+import { hitLayer } from './hit.ts'
 import { mountStage } from './stage.ts'
 import type { PlayerCall, PlayerOptions, StagePlayer } from './types.ts'
 
 export type FrameRequest =
   | { kind: 'load'; bundle: StageBundle; options: PlayerOptions; then?: PlayerCall[] }
+  | { kind: 'hit'; x: number; y: number }
   | ({ kind: 'call' } & PlayerCall)
 
 export type FrameReply =
@@ -16,7 +18,7 @@ const types = ['enter', 'leave', 'loop', 'step', 'end', 'state', 'message', 'err
 const post = (reply: FrameReply) => parent.postMessage(reply, '*')
 let player: StagePlayer | undefined
 
-addEventListener('message', ({ source, data }: MessageEvent<FrameRequest>) => {
+addEventListener('message', ({ source, data, ports }: MessageEvent<FrameRequest>) => {
   if (source !== parent) return
   if (data.kind === 'load') {
     let error: string | undefined
@@ -30,6 +32,12 @@ addEventListener('message', ({ source, data }: MessageEvent<FrameRequest>) => {
       error = failure instanceof Error ? failure.message : String(failure)
     }
     post({ kind: 'loaded', error })
+  } else if (data.kind === 'hit' && ports[0]) {
+    try {
+      ports[0].postMessage(player && hitLayer(player.element, data.x, data.y))
+    } catch {
+      ports[0].postMessage(undefined)
+    }
   } else if (data.kind === 'call') {
     try {
       (player?.[data.method] as ((...args: unknown[]) => void) | undefined)?.(...data.args)

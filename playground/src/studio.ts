@@ -20,6 +20,7 @@ export interface LogEntry {
 }
 
 type Args = Record<string, any>
+type Edit = { name: string; args: Args }
 
 // These are the inputs that determine component code, scoped styles and linked modules.
 const sourceKey = (doc: StageDocument) => JSON.stringify([doc.components, doc.theme])
@@ -54,17 +55,30 @@ function createFrameCompiler(): WorkerCompiler {
 
 export function createStudio(inFrame = false) {
   let compiler: WorkerCompiler | undefined
-  const getCompiler = () => compiler ??= inFrame ? createFrameCompiler() : createWorkerCompiler(new Worker(new URL('../../src/compiler/worker.ts', import.meta.url), { type: 'module' }))
+  function getCompiler(): WorkerCompiler {
+    if (compiler) return compiler
+    if (inFrame) return compiler = createFrameCompiler()
+    const worker = new Worker(new URL('../../src/compiler/worker.ts', import.meta.url), { type: 'module' })
+    const active = createWorkerCompiler(worker)
+    worker.addEventListener('error', () => discard(active), { once: true })
+    return compiler = active
+  }
+  function discard(active: WorkerCompiler) {
+    if (compiler !== active) return
+    active.dispose()
+    compiler = undefined
+  }
   let warming: Promise<void> | undefined
 
   async function warmup() {
     // An empty compile observes both worker startup and WASM failures before Apply.
+    let active: WorkerCompiler | undefined
     try {
-      await getCompiler().compile(emptyDocument())
+      active = getCompiler()
+      await active.compile(emptyDocument())
     } catch {
       // Discard a failed speculative instance so the real edit can retry.
-      compiler?.dispose()
-      compiler = undefined
+      if (active) discard(active)
     }
   }
 
@@ -75,6 +89,8 @@ export function createStudio(inFrame = false) {
   const future = shallowRef<StageDocument[]>([])
   const samples = shallowRef<Array<{ signal: string; data: Json; button?: string }>>([])
   const busy = ref(false)
+  const loading = ref(false)
+  const projectRevision = ref(0)
   const failures = ref<string[]>([])
   const error = ref('')
   const log = ref<LogEntry[]>([])
@@ -141,10 +157,18 @@ export function createStudio(inFrame = false) {
     return active.compile(next, { modules: { animejs: anime } })
   }
 
-  async function show(next: StageDocument, keepPosition: boolean) {
-    const sources = sourceKey(next)
+  async function show(next: StageDocument, keepPosition: boolean, edit?: Edit) {
     busy.value = true
-    const result = await compile(next, sources).finally(() => { busy.value = false })
+    try {
+      await preview(next, keepPosition, edit)
+    } finally {
+      busy.value = false
+    }
+  }
+
+  async function preview(next: StageDocument, keepPosition: boolean, edit?: Edit) {
+    const sources = sourceKey(next)
+    const result = await compile(next, sources)
     const position = keepPosition && bundle.value && state.value && readPosition(bundle.value.document, state.value, opened)
     // Retry failed previews, and restart when the user explicitly opens a document.
     const unchanged = keepPosition && !!player && !loadFailed && !failures.value.length && sameBundle(result)
@@ -169,13 +193,46 @@ export function createStudio(inFrame = false) {
     bundle.value = result
     loaded = snapshotBundle(result)
     loadedSources = sources
-    const scene = next.scenes.find(row => row.id === selection.scene) ?? (keepPosition && !selection.scene ? undefined : next.scenes[0])
-    const layer = scene?.layers.find(row => row.id === selection.layer)
-    Object.assign(selection, {
-      scene: scene?.id ?? '', layer: layer?.id ?? null,
-      motion: selection.motion !== null && layer?.motions?.[selection.motion] ? selection.motion : null,
-    })
+    if (keepPosition) reconcileSelection(next, edit)
+    else {
+      projectRevision.value++
+      locked.clear()
+      Object.assign(selection, { scene: next.scenes[0]?.id ?? '', layer: null, motion: null })
+    }
     if (restart) await settle()
+  }
+
+  /** Only change the selection and locks once the player has accepted the edit. */
+  function reconcileSelection(next: StageDocument, edit?: Edit) {
+    const { name, args } = edit ?? {}
+    if (args && name === 'update_scene' && args.changes.id) {
+      if (args.scene === selection.scene) selection.scene = args.changes.id
+      for (const key of [...locked]) {
+        if (key.startsWith(args.scene + '/')) {
+          locked.delete(key)
+          locked.add(args.changes.id + key.slice(args.scene.length))
+        }
+      }
+    }
+    if (args && name === 'update_layer' && args.changes.id) {
+      if (locked.delete(`${args.scene}/${args.layer}`)) locked.add(`${args.scene}/${args.changes.id}`)
+      if (args.scene === selection.scene && args.layer === selection.layer) selection.layer = args.changes.id
+    }
+    if (args && args.scene === selection.scene && args.layer === selection.layer && selection.motion !== null) {
+      if (name === 'remove_motion') {
+        if (selection.motion === args.index) selection.motion = null
+        else if (selection.motion > args.index) selection.motion--
+      } else if (name === 'add_motion' && args.index <= selection.motion) selection.motion++
+    }
+    const scene = next.scenes.find(row => row.id === selection.scene)
+    const layer = scene?.layers.find(row => row.id === selection.layer)
+    if (!scene && selection.scene) selection.scene = next.scenes[0]?.id ?? ''
+    if (!layer) selection.layer = null
+    if (selection.motion !== null && !layer?.motions?.[selection.motion]) selection.motion = null
+    if (locked.size) {
+      const valid = new Set(next.scenes.flatMap(row => row.layers.map(item => `${row.id}/${item.id}`)))
+      for (const key of locked) if (!valid.has(key)) locked.delete(key)
+    }
   }
 
   async function travel(from: typeof past, to: typeof past, empty: string) {
@@ -219,7 +276,8 @@ export function createStudio(inFrame = false) {
     redo: () => travel(future, past, 'No hay cambios que rehacer'),
     select({ scene = '', layer = null, motion = null }) {
       if (scene) findScene(document.value, scene)
-      if (layer !== null) findLayer(document.value, { scene, layer })
+      const row = layer !== null && findLayer(document.value, { scene, layer })
+      if (motion !== null && (!row || !row.motions?.[motion])) throw new Error(`No existe el movimiento ${motion} en la capa "${layer}"`)
       Object.assign(selection, { scene, layer, motion: layer === null ? null : motion })
     },
     play: () => player!.play(),
@@ -300,12 +358,12 @@ export function createStudio(inFrame = false) {
     }
     const before = document.value
     const next = editDocument(before, name, name === 'add_block' ? { ...args, design: blocks[args.block as BlockName] } : args)
-    if (args.scene === selection.scene && args.changes?.id && !args.layer) selection.scene = args.changes.id
-    if (args.layer && args.layer === selection.layer && args.changes?.id) selection.layer = args.changes.id
-    await show(next, name !== 'new_document' && name !== 'set_document')
+    // The in-editor document.json tab passes through the current component map.
+    const replacing = name === 'new_document' || (name === 'set_document' && args.document.components !== before.components)
+    await show(next, !replacing, { name, args })
     past.value = [...past.value, before].slice(-100)
     future.value = []
-    if (name === 'new_document' || name === 'set_document') samples.value = []
+    if (replacing) samples.value = []
     const signal = name === 'add_block' && args.scene === undefined ? blocks[args.block as BlockName].signal : undefined
     if (signal && !samples.value.some(sample => sample.signal === signal.name)) samples.value = [...samples.value, { signal: signal.name, data: signal.data }]
     return { ok: true, state: state.value, failures: failures.value }
@@ -317,7 +375,15 @@ export function createStudio(inFrame = false) {
     const entry = reactive<LogEntry>({ id: ++count, source, name, args, done: false })
     const repeated = last && last.name === name && last.source === source && ['seek', 'get_state'].includes(name)
     log.value = [...(repeated ? log.value.slice(0, -1) : log.value), entry].slice(-200)
-    const task = queue.then(() => perform(name, args))
+    const task = queue.then(async () => {
+      const openingProject = ['load_example', 'new_document', 'set_document'].includes(name)
+      if (openingProject) loading.value = true
+      try {
+        return await perform(name, args)
+      } finally {
+        if (openingProject) loading.value = false
+      }
+    })
     queue = task.catch(() => {})
     return task.then(result => {
       if (source === 'user') error.value = ''
@@ -341,7 +407,7 @@ export function createStudio(inFrame = false) {
         audioEnabled.value = true
       } catch (failure) { error.value = String(failure) }
     },
-    document, bundle, state, past, future, samples, busy, failures, error, log, selection: readonly(selection), execute,
+    document, bundle, state, past, future, samples, busy, loading, projectRevision, failures, error, log, selection: readonly(selection), execute,
     /** For the interface: shows the error instead of throwing it. */
     run: (name: string, args: Args = {}) => execute(name, args, 'user').then(() => true, failure => {
       error.value = failure instanceof Error ? failure.message : String(failure)

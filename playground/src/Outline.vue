@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from './i18n.ts'
 import { ChevronRight, Copy, Eye, EyeOff, FileCode2, GripVertical, ListOrdered, Lock, LockOpen, Plus, Trash2, Zap } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { Scene } from '../../src/index.ts'
 import { labelOf } from './colors.ts'
 import type { Studio } from './studio.ts'
@@ -9,6 +9,10 @@ import type { Studio } from './studio.ts'
 const { studio } = defineProps<{ studio: Studio }>()
 const emit = defineEmits<{ code: [component: string]; library: [] }>()
 const { document, selection, run, state, locked } = studio
+const outline = ref<HTMLElement>()
+watch([outline, () => selection.scene, () => selection.layer], () => {
+  outline.value?.querySelector('.layer.chosen')?.scrollIntoView({ block: 'nearest' })
+}, { flush: 'post' })
 const component = ref('')
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
 const layers = computed(() => scene.value?.layers ?? [])
@@ -64,7 +68,7 @@ function toggleLock(id: string) {
 </script>
 
 <template>
-  <div class="outline" :aria-label="t('Contenido')" role="region">
+  <div ref="outline" class="outline" :aria-label="t('Contenido')" role="region">
     <section>
       <header><h2>{{ t('Escenas') }}</h2><button class="icon" :aria-label="t('Añadir escena')" :title="t('Añadir escena')" @click="addScene"><Plus /></button></header>
       <template v-for="row in document.scenes" :key="row.id">

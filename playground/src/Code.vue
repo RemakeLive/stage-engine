@@ -1,30 +1,64 @@
 <script setup lang="ts">
 import { t } from './i18n.ts'
-import { Check } from '@lucide/vue'
-import { computed, ref, watch } from 'vue'
+import { Check, Undo2 } from '@lucide/vue'
+import { computed, ref, shallowReactive, watch } from 'vue'
+import type { StageDocument } from '../../src/index.ts'
+import { labelOf } from './colors.ts'
 import { shortenStyles } from './commands.ts'
 import { highlight } from './highlight.ts'
 import type { Studio } from './studio.ts'
 
 const { studio } = defineProps<{ studio: Studio }>()
+const emit = defineEmits<{ pick: [name: string] }>()
 const file = defineModel<string>({ required: true })
-const { document, bundle, run } = studio
-const text = ref('')
+const { document, bundle, selection, run } = studio
+const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
+const layer = computed(() => scene.value?.layers.find(row => row.id === selection.layer && row.component === file.value))
+const drafts = shallowReactive(new Map<string, { base: string; text: string }>())
+const pending = ref('')
 const view = ref<'source' | 'code' | 'css'>('source')
 const input = ref<HTMLTextAreaElement>()
 const files = computed(() => [...Object.keys(document.value.components), 'document.json'])
 const isDocument = computed(() => file.value === 'document.json')
-const saved = computed(() => {
-  const { components, ...rest } = document.value
-  if (!isDocument.value) return components[file.value]?.source ?? ''
+function source(doc: StageDocument, id: string) {
+  if (id !== 'document.json') return doc.components[id]?.source
+  const { components, ...rest } = doc
   return JSON.stringify({ ...rest, ...(rest.styles && { styles: shortenStyles(rest.styles) }) }, null, 2)
+}
+const saved = computed(() => source(document.value, file.value) ?? '')
+const draft = computed(() => drafts.get(file.value))
+const conflict = computed(() => draft.value && draft.value.base !== saved.value)
+const text = computed({
+  get: () => draft.value?.text ?? saved.value,
+  set(value: string) {
+    if (value === saved.value) drafts.delete(file.value)
+    else drafts.set(file.value, { base: draft.value?.base ?? saved.value, text: value })
+  },
 })
 const compiled = computed(() => (view.value === 'source' ? '' : (bundle.value?.components[file.value]?.[view.value] ?? '')))
 const shown = computed(() => (view.value === 'source' ? text.value : compiled.value))
 const colored = computed(() => `${highlight(shown.value)}\n`)
-const changed = computed(() => text.value !== saved.value)
-watch(files, list => { if (!list.includes(file.value)) file.value = list[0]! }, { immediate: true })
-watch(saved, value => { text.value = value }, { immediate: true })
+// Selection changes never overwrite pending edits, even when two files are identical.
+watch(studio.projectRevision, () => drafts.clear())
+watch(document, (next, previous) => {
+  // rename_component keeps the same source and position, including on undo/redo.
+  function renamed(id: string) {
+    if (!previous || next.components[id]) return
+    const names = Object.keys(previous.components)
+    const updated = Object.keys(next.components)
+    if (names.length !== updated.length) return
+    const to = updated[names.indexOf(id)]
+    if (to && !previous.components[to] && next.components[to]?.source === previous.components[id]?.source) return to
+  }
+  for (const [id, item] of drafts) {
+    const current = source(next, id)
+    if (current !== undefined && current !== item.text) continue
+    const to = renamed(id)
+    if (to) drafts.set(to, item)
+    drafts.delete(id)
+  }
+  if (!files.value.includes(file.value)) file.value = renamed(file.value) ?? files.value[0]!
+}, { immediate: true })
 watch(file, () => { view.value = 'source' })
 
 function edited() {
@@ -32,44 +66,97 @@ function edited() {
 }
 
 async function apply() {
-  if (!isDocument.value) return run('set_component', { id: file.value, source: text.value })
+  const id = file.value
+  if (pending.value || !draft.value) return
+  pending.value = id
   try {
-    await run('set_document', { document: { ...JSON.parse(text.value), components: document.value.components } })
+    // Clicking Apply can also commit another focused field. Check its result first.
+    await studio.currentDocument()
+    if (file.value !== id || !draft.value) return
+    if (conflict.value && !window.confirm(t('El archivo cambió. ¿Sobrescribir los cambios con este borrador?'))) return
+    const done = isDocument.value
+      ? await run('set_document', { document: { ...JSON.parse(text.value), components: document.value.components } })
+      : await run('set_component', { id, source: text.value })
+    if (done) drafts.delete(id)
   } catch (failure) {
     studio.error.value = `document.json: ${(failure as Error).message}`
+  } finally {
+    pending.value = ''
   }
 }
 function indent() {
+  if (pending.value === file.value) return
   const { selectionStart, selectionEnd } = input.value!
   input.value!.setRangeText('  ', selectionStart, selectionEnd, 'end')
   text.value = input.value!.value
   edited()
 }
-function rename(event: Event) {
-  const to = (event.target as HTMLInputElement).value
+async function rename(event: Event) {
+  const field = event.target as HTMLInputElement
+  const to = field.value.trim()
   const id = file.value
-  if (to && to !== id) run('rename_component', { id, to }).then(done => { if (done) file.value = to })
+  field.value = id
+  if (!to || to === id || pending.value) return
+  pending.value = id
+  await run('rename_component', { id, to })
+  pending.value = ''
 }
 </script>
 
 <template>
   <section class="code" :aria-label="t('Código')">
     <div class="files">
-      <select v-model="file" :aria-label="t('Archivo')"><option v-for="name in files" :key="name" :value="name">{{ name === 'document.json' ? name : `${name}.vue` }}</option></select>
-      <input v-if="!isDocument" :key="file" :aria-label="t('Nombre del componente')" :title="t('Nombre del componente')" :value="file" @change="rename">
+      <div v-if="layer" class="source-layer">
+        <small>{{ t('Capa') }}</small>
+        <span :title="layer.name ?? layer.id"><i class="label" :style="{ '--label': labelOf(scene, layer.id) }" />{{ layer.name ?? layer.id }}</span>
+      </div>
+      <label>
+        <small>{{ t('Archivo') }}</small>
+        <select :value="file" :aria-label="t('Archivo')" @change="emit('pick', ($event.target as HTMLSelectElement).value)">
+          <option v-for="name in files" :key="name" :value="name">{{ name === 'document.json' ? name : `${name}.vue` }}{{ drafts.has(name) ? ' •' : '' }}</option>
+        </select>
+      </label>
+      <label v-if="!isDocument">
+        <small>{{ t('Nombre del componente') }}</small>
+        <input :key="file" :aria-label="t('Nombre del componente')" :value="file" :disabled="!!pending" @change="rename">
+      </label>
     </div>
     <div v-if="!isDocument" class="switch" role="group" :aria-label="t('Vista del archivo')">
       <button :aria-pressed="view === 'source'" @click="view = 'source'">Vue</button><button :aria-pressed="view === 'code'" @click="view = 'code'">Vize · JS</button><button :aria-pressed="view === 'css'" @click="view = 'css'">WindRust · CSS</button>
     </div>
-    <div class="editor">
+    <div :key="file" class="editor">
       <div class="lines">
         <ol aria-hidden="true"><li v-for="n in shown.split('\n').length" :key="n">{{ n }}</li></ol>
         <div class="text">
           <pre aria-hidden="true" v-html="colored" />
-          <textarea v-if="view === 'source'" ref="input" v-model="text" :aria-label="t('Código fuente')" wrap="off" spellcheck="false" @input="edited" @keydown.tab.exact.prevent="indent" @keydown.ctrl.enter.prevent="apply" @keydown.meta.enter.prevent="apply" />
+          <textarea v-if="view === 'source'" ref="input" v-model="text" :readonly="pending === file" :aria-label="t('Código fuente')" wrap="off" spellcheck="false" @input="edited" @keydown.tab.exact.prevent="indent" @keydown.ctrl.enter.prevent="apply" @keydown.meta.enter.prevent="apply" />
         </div>
       </div>
     </div>
-    <footer><small>{{ t('{count} líneas', { count: shown.split('\n').length }) }}</small><button class="primary" :disabled="!changed" title="Ctrl + Enter" @click="apply"><Check />{{ t('Aplicar') }}</button></footer>
+    <footer>
+      <small>{{ t('{count} líneas', { count: shown.split('\n').length }) }}</small>
+      <small v-if="draft" class="draft">
+        • {{ t(conflict ? 'El archivo cambió' : 'Sin aplicar') }}
+        <button v-if="conflict" class="icon" :disabled="!!pending" :aria-label="t('Descartar borrador')" :title="t('Descartar borrador')" @click="drafts.delete(file)"><Undo2 /></button>
+      </small>
+      <button class="primary" :disabled="!!pending || !draft" title="Ctrl + Enter" @click="apply"><Check />{{ t('Aplicar') }}</button>
+    </footer>
   </section>
 </template>
+
+<style scoped>
+.code { container-type: inline-size }
+.files { grid-auto-columns: minmax(0, 1fr) }
+.files > * { display: grid; min-width: 0; gap: 3px }
+.files small, .source-layer span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.source-layer span { line-height: 30px; font-weight: 650 }
+.source-layer i { display: inline-block; margin-right: 7px }
+.editor { min-height: 86px }
+.draft { display: flex; align-items: center; color: var(--accent-text) }
+@container (max-width: 465px) {
+  .files { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .files > :only-child, .source-layer { grid-column: 1 / -1 }
+  .files .source-layer { display: flex; align-items: center; gap: 8px }
+  .source-layer span { line-height: inherit }
+}
+</style>

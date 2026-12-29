@@ -1,5 +1,6 @@
 import { beforeAll, expect, test } from 'vitest'
 import { createNodeCompiler } from '../../src/compiler/node.ts'
+import { createWorkerCompiler } from '../../src/compiler/client.ts'
 import type { StageCompiler } from '../../src/compiler/index.ts'
 
 let compiler: StageCompiler
@@ -8,6 +9,13 @@ beforeAll(async () => { compiler = await createNodeCompiler() })
 const doc = (source: string, theme?: string) => ({
   version: 1, width: 100, height: 100, theme, components: { card: { source } },
   scenes: [{ id: 'main', layers: [{ id: 'card', component: 'card' }] }],
+})
+
+test('a worker that fails before the first compile rejects later calls', async () => {
+  const worker = new EventTarget() as Worker
+  const client = createWorkerCompiler(worker)
+  worker.dispatchEvent(new Event('error'))
+  await expect(client.compile({})).rejects.toThrow('The compiler worker failed to load')
 })
 
 test('compiles Vue and only the utilities in use', async () => {

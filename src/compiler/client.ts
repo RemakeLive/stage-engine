@@ -15,8 +15,11 @@ export interface CompilerReply {
 export function createWorkerCompiler(worker: Worker): WorkerCompiler {
   const pending = new Map<number, { resolve: (bundle: StageBundle) => void; reject: (error: Error) => void }>()
   let last = 0
+  let fatal: Error | undefined
   const rejectAll = (message: string) => {
-    for (const { reject } of pending.values()) reject(new Error(message))
+    // A worker can fail before the first compile call reaches it.
+    fatal ??= new Error(message)
+    for (const { reject } of pending.values()) reject(fatal)
     pending.clear()
   }
   worker.addEventListener('message', ({ data }: MessageEvent<CompilerReply>) => {
@@ -28,6 +31,7 @@ export function createWorkerCompiler(worker: Worker): WorkerCompiler {
   worker.addEventListener('error', event => rejectAll(event.message || 'The compiler worker failed to load'))
   return {
     compile(document, options) {
+      if (fatal) return Promise.reject(fatal)
       return new Promise((resolve, reject) => {
         const id = ++last
         pending.set(id, { resolve, reject })
