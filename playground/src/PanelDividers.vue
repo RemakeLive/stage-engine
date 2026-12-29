@@ -30,6 +30,7 @@ function size(panel: Panel, fallback: number, min: number, max: number) {
 const layout = computed(() => {
   const { width, height } = viewport.value
   const mobile = width <= 900
+  const shortLandscape = mobile && width > height && height <= 500
   const compact = width <= 1180
   // Reserve the canvas and both grid gaps. Shrinking the window must not
   // overwrite preferred widths, including the separate one for source code.
@@ -46,7 +47,7 @@ const layout = computed(() => {
     ? size(`phone-${props.bottom}`, clamp(height * .26, 130, 300), 112, Math.max(112, height - 398))
     : size(`drawer-${props.bottom}`, height <= 680 ? 132 : clamp(height * .21, 156, 290), 112, Math.max(112, height - 346))
   const preview = size('preview', Math.min(height * .38, width * .5625 + 46), 150, Math.max(150, height - 360))
-  return { rail, side, drawer, preview, mobile, height }
+  return { rail, side, drawer, preview, mobile, shortLandscape, height }
 })
 
 // Keep the per-frame resize work local to the separators and the CSS grid.
@@ -66,12 +67,12 @@ const labels = {
 } as const satisfies Record<string, Message>
 type Edge = keyof typeof labels
 const edges = computed(() => {
-  const { mobile, height, drawer } = layout.value
+  const { mobile, shortLandscape, height, drawer } = layout.value
   const result: Edge[] = []
   if (!mobile && !props.hideLeft) result.push('rail')
   if (!mobile && !props.hideSide) result.push('side')
   if (mobile && !props.main) return height >= 700 ? ['preview'] as const : result
-  if (!props.collapsed && drawer.max > drawer.min) result.push('drawer')
+  if (!props.collapsed && !shortLandscape && drawer.max > drawer.min) result.push('drawer')
   return result
 })
 const targets = { rail: 'content-panel', side: 'inspector-panel', drawer: 'bottom-panel', preview: 'canvas-panel' }
