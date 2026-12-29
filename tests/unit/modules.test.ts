@@ -152,3 +152,39 @@ test('generated identifiers do not capture local names, imports or parameter def
   expect(result.Object).toBeNull()
   expect(result.lookup()).toEqual([7, 9, 8])
 })
+
+test('an imported __proto__ shorthand creates an enumerable own property', () => {
+  const extra = { value: { id: 7 } }
+  const { object } = evaluate(`
+    import { value as __proto__ } from 'extra'
+    export const object = { __proto__ }
+  `, { extra })
+  expect(Object.getPrototypeOf(object)).toBe(Object.prototype)
+  expect(Object.keys(object)).toEqual(['__proto__'])
+  expect(object.__proto__).toBe(extra.value)
+  expect(JSON.stringify(object)).toBe('{"__proto__":{"id":7}}')
+})
+
+test('escaped generated names cannot collide with module or nested bindings', () => {
+  const result = evaluate(String.raw`
+    import { value } from 'extra'
+    const __st\u0061ge0 = 4
+    export const total = value + __st\u0061ge0
+    export const read = (__sta\u{67}e_0) => value + __sta\u{67}e_0
+  `, { extra: { value: 7 } })
+  expect(result.total).toBe(11)
+  expect(result.read(8)).toBe(15)
+})
+
+test('direct eval with imported bindings fails at link time, indirect calls and methods still work', () => {
+  for (const call of ["eval('value')", "((eval))('value')"]) {
+    expect(() => linkModule(`import { value } from 'extra'; export const read = () => ${call}`)).toThrow(/direct eval.*import/)
+  }
+  const { result } = evaluate(`
+    import { value } from 'extra'
+    const reader = { eval() { return value } }
+    export const result = [reader.eval(), (0, eval)('2 + 1'), eval?.('2 + 2')]
+  `, { extra: { value: 7 } })
+  expect(result).toEqual([7, 3, 4])
+  expect(evaluate("const value = 5; export const local = eval('value')").local).toBe(5)
+})

@@ -15,9 +15,14 @@ const nameOf = (node: Identifier | StringLiteral) => (node.type === 'Identifier'
  * import maps, bundlers or URLs, so it travels inside a JSON document.
  */
 export function linkModule(source: string): LinkedModule {
-  const { program, comments } = parse(source, { sourceType: 'module', createImportExpressions: true, createParenthesizedExpressions: true })
+  // Babel decodes escaped identifier names in tokens at every scope. Collect
+  // them only when a Unicode escape could hide a collision from the raw scan.
+  const { program, comments, tokens } = parse(source, {
+    sourceType: 'module', createImportExpressions: true, createParenthesizedExpressions: true,
+    tokens: source.includes('\\u'),
+  })
   let prefix = '__stage'
-  while (source.includes(prefix)) prefix += '_'
+  while (source.includes(prefix) || tokens?.some(token => token.type.label === 'name' && token.value.startsWith(prefix))) prefix += '_'
   const imports = new Map<string, string>()
   const bindings = new Map<string, string>()
   const exports: string[] = []

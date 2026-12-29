@@ -33,6 +33,15 @@ export function importReferences(program: Program, bindings: Map<string, string>
     switch (node.type) {
       case 'ImportDeclaration': case 'ExportSpecifier': case 'ExportNamespaceSpecifier': case 'PrivateName': return
       case 'ImportExpression': throw new Error('dynamic import() is not supported inside stage components; use a static import')
+      case 'CallExpression': {
+        // Direct eval can read local imports by name, outside the AST we rewrite.
+        let callee = node.callee
+        while (callee.type === 'ParenthesizedExpression') callee = callee.expression
+        if (bindings.size && callee.type === 'Identifier' && callee.name === 'eval') {
+          throw new Error('direct eval is not supported in modules with imported bindings')
+        }
+        break
+      }
       case 'MetaProperty':
         if (node.meta.name === 'import') throw new Error('import.meta is not supported inside stage components')
         return
@@ -44,7 +53,9 @@ export function importReferences(program: Program, bindings: Map<string, string>
           if (write) throw new Error(`cannot assign to import "${node.name}"`)
           // A bare call gets no namespace receiver. Starting it with "(" could
           // accidentally continue a previous statement that relies on ASI.
-          const text = (shorthand ? `${node.name}: ` : '') + (unbound ? `${prefix}read(${value})` : value)
+          // A literal __proto__: value would set the prototype instead of an own property.
+          const key = node.name === '__proto__' ? '["__proto__"]' : node.name
+          const text = (shorthand ? `${key}: ` : '') + (unbound ? `${prefix}read(${value})` : value)
           edits.push({ start: node.start!, end: node.end!, text })
         })
         return
