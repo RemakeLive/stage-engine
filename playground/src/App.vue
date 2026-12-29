@@ -117,7 +117,7 @@ async function create() {
 }
 async function save() {
   closeProject()
-  const project = await studio.currentDocument()
+  const project = await studio.currentProject()
   const url = URL.createObjectURL(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' }))
   Object.assign(globalThis.document.createElement('a'), { href: url, download: 'stage.json' }).click()
   URL.revokeObjectURL(url)
@@ -139,7 +139,9 @@ async function openFile(event: Event) {
   }
 }
 async function exportHtml() {
-  if (await run('export_html')) say('Se solicitó la descarga del HTML.')
+  // A change can be queued by the field that just lost focus to the export button.
+  await studio.currentDocument()
+  if (!error.value && await run('export_html')) say('Se solicitó la descarga del HTML.')
 }
 function flushSave() { if (pendingSave) store(pendingSave) }
 function store(project: StageDocument) {

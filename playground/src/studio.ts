@@ -4,7 +4,7 @@ import animation from '../../examples/animation/document.ts'
 import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
 import { acceptSignalId } from '../../src/core/data.ts'
 import { validateDocument } from '../../src/core/validate.ts'
-import { matchesSignal, sceneSteps, type Json, type SceneInput, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
+import { matchesSignal, sceneSteps, type Json, type SceneInput, type SignalSample, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
 import { createPlayer, type Placement, type StagePlayer } from '../../src/player/index.ts'
 import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, shortenStyles } from './commands.ts'
 import { blocks, type BlockName } from '../../examples/blocks/index.ts'
@@ -22,7 +22,11 @@ export interface LogEntry {
 
 type Args = Record<string, any>
 type Edit = { name: string; args: Args }
-type Sample = { signal: string; data: Json; button?: string }
+type Sample = SignalSample & { data: Json }
+
+const normalizeSamples = (samples: SignalSample[] = []): Sample[] => samples.map(({ signal, data, button }) => ({
+  signal, data: data === undefined ? {} : data, ...(button !== undefined && { button }),
+}))
 // Only a change of project swaps signal samples. Ordinary edits keep the live session.
 type HistoryEntry = { document: StageDocument; samples?: Sample[]; example?: string; rename?: Edit }
 
@@ -335,7 +339,7 @@ export function createStudio(inFrame = false) {
       await commit({
         document: example.document,
         example: name,
-        samples: example.samples.map(({ signal, data = {}, button }) => ({ signal, data, button })),
+        samples: normalizeSamples(example.samples),
       })
     },
     undo: () => travel(past, future, 'No hay cambios que deshacer'),
@@ -394,8 +398,11 @@ export function createStudio(inFrame = false) {
     send_signal({ name, data = {}, id }) {
       if (!acceptSignalId(deliveries, id)) return { matched: [] }
       const matched = document.value.scenes.filter(({ start }) => typeof start === 'object' && matchesSignal(start, name, data)).map(scene => scene.id)
-      if (!samples.value.some(sample => sample.signal === name && JSON.stringify(sample.data) === JSON.stringify(data))) {
-        samples.value = [...samples.value, { signal: name, data }].slice(-12)
+      if (name && !samples.value.some(sample => sample.signal === name && JSON.stringify(sample.data) === JSON.stringify(data))) {
+        // Keep the controls the project exposes. Only recent, unlabeled samples share the limit.
+        const next = [...samples.value, { signal: name, data }]
+        let overflow = next.filter(sample => !sample.button).length - 12
+        samples.value = next.filter(sample => sample.button || overflow-- <= 0)
       }
       if (samplePreview && matched.includes(samplePreview)) {
         // Discard the placeholder immediately, without queuing behind its exit animation.
@@ -431,7 +438,7 @@ export function createStudio(inFrame = false) {
     const next = editDocument(before, name, name === 'add_block' ? { ...args, design: blocks[args.block as BlockName] } : args)
     // The in-editor document.json tab passes through the current component map.
     const replacing = name === 'new_document' || (name === 'set_document' && args.document.components !== before.components)
-    await commit({ document: next, samples: replacing ? [] : undefined }, { name, args })
+    await commit({ document: next, samples: replacing ? normalizeSamples(next.samples) : undefined }, { name, args })
     const signal = name === 'add_block' && args.scene === undefined ? blocks[args.block as BlockName].signal : undefined
     if (signal && !samples.value.some(sample => sample.signal === signal.name)) samples.value = [...samples.value, { signal: signal.name, data: signal.data }]
     return { ok: true, state: state.value, failures: failures.value }
@@ -503,6 +510,10 @@ export function createStudio(inFrame = false) {
     mount(element: HTMLElement) { container = element },
     /** Include pending edits without clearing errors or logging another user command. */
     currentDocument: () => queue.then(() => document.value),
+    currentProject: () => queue.then((): StageDocument => {
+      const { samples: _, ...project } = document.value
+      return samples.value.length ? { ...project, samples: samples.value } : project
+    }),
     /** Everything another player needs to show the same instant. */
     snapshot: async () => {
       await queue
