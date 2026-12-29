@@ -2,7 +2,7 @@ import type { Anchor, Layer, LayerGroup, LayerLayout, Scene, StageDocument } fro
 
 type Canvas = Pick<StageDocument, 'width' | 'height'>
 
-export const layoutFields = ['x', 'y', 'stackX', 'stackY', 'width', 'height', 'justify', 'align', 'scale', 'rotate', 'opacity'] as const satisfies readonly (keyof LayerLayout)[]
+export const layoutFields = ['x', 'y', 'stackX', 'stackY', 'fitContent', 'width', 'height', 'justify', 'align', 'scale', 'rotate', 'opacity'] as const satisfies readonly (keyof LayerLayout)[]
 export const layoutKey = (canvas: Canvas) => canvas.width + 'x' + canvas.height
 
 /** Resolve at the document size, independent of the viewport, zoom or pixel ratio. */
@@ -27,10 +27,16 @@ export function groupVector(dx: number, dy: number, group: LayerGroup, inverse =
   return [dx * c - dy * s, dx * s + dy * c] as const
 }
 
-/** Resolve once per document change. Never measure a live DOM box during playback. */
-export function layoutScene(scene: Scene, canvas: Canvas): Scene {
-  if (!scene.groups?.length && !scene.layers.some(row => row.layouts)) return scene
-  const layers = scene.layers.map(row => layoutFor(row, canvas))
+export type ContentSizes = ReadonlyMap<string, { width: number; height: number }>
+
+/** Share the same projection in the editor and player. Measurements are per run, never authored. */
+export function layoutScene(scene: Scene, canvas: Canvas, sizes?: ContentSizes): Scene {
+  if (!sizes?.size && !scene.groups?.length && !scene.layers.some(row => row.layouts)) return scene
+  const layers = scene.layers.map(row => {
+    const layer = layoutFor(row, canvas)
+    const size = layer.fitContent && sizes?.get(layer.id)
+    return size ? { ...layer, width: size.width, height: size.height } : layer
+  })
   if (scene.groups?.length) {
     const indices = new Map(layers.map((item, i) => [item.id, i]))
     for (const source of scene.groups) {

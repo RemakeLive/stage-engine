@@ -1,7 +1,7 @@
-import { layoutScene } from '../core/layout.ts'
+import { layoutFor, layoutScene } from '../core/layout.ts'
 import { Director, layerClock } from '../core/director.ts'
 import { audioMixer } from './audio.ts'
-import type { Json, Layer, StageBundle, StageState } from '../core/types.ts'
+import type { Json, Layer, Scene, StageBundle, StageState } from '../core/types.ts'
 import { Events } from './events.ts'
 import { fitElement } from './fit.ts'
 import { LayerView, type Playback } from './layer.ts'
@@ -19,6 +19,8 @@ export interface StageOptions extends PlayerOptions {
 interface RunView {
   element: HTMLElement
   layers: Map<string, LayerView | null>
+  observer?: ResizeObserver
+  sizes?: Map<string, { width: number; height: number }>
 }
 
 /**
@@ -38,6 +40,7 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
   const frame = fitElement(container, element, fit)
 
   let views = new Map<number, RunView>()
+  const observed = new WeakMap<Element, string>()
   const placements = new Map<string, Map<string, Placement>>()
   const overrides = new Map<string, Map<string, NonNullable<Layer['props']>>>()
   let director: Director
@@ -57,6 +60,36 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
       element.remove()
     }
     views = new Map()
+  }
+
+  // Resolve a fresh layout only when an intrinsic box changes. Concurrent
+  // instances of the same scene can have different signal text and sizes.
+  function reflow(view: RunView, scene: Scene) {
+    const placed = placements.get(scene.id)
+    const layers = scene.layers.map(layer => {
+      const basis = placed?.get(layer.id)?.basis
+      return basis ? { ...layoutFor(layer, bundle.document), ...basis, layouts: undefined } : layer
+    })
+    const projected = layoutScene({ ...scene, layers }, bundle.document, view.sizes)
+    for (const row of projected.layers) {
+      const saved = placed?.get(row.id)
+      view.layers.get(row.id)?.place(saved && !saved.basis ? saved : { ...row, basis: saved?.basis })
+    }
+  }
+
+  // One observer per run batches changes across labels, e.g. a late font.
+  function observeContent(view: RunView, scene: Scene, key: number) {
+    return new ResizeObserver(entries => {
+      if (views.get(key) !== view) return
+      const sizes = view.sizes ??= new Map()
+      for (const entry of entries) {
+        const id = observed.get(entry.target)!
+        const box = entry.borderBoxSize[0]!
+        sizes.set(id, { width: box.inlineSize, height: box.blockSize })
+      }
+      reflow(view, scene)
+      if (options.trackSceneInputs) events.emit('contentSizes', { scene: scene.id, key, sizes: new Map(sizes) })
+    })
   }
 
   function render(jumped = false, resetInputs = false, previewInstance?: number) {
@@ -81,12 +114,14 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
         views.set(run.key, view)
       }
       const placed = placements.get(run.scene.id)
+      let needsReflow = false
       run.scene.layers.forEach((layer, order) => {
         const clock = layerClock(run, layer)
         const current = view.layers.get(layer.id)
         if (!clock) {
           current?.dispose()
           view.layers.delete(layer.id)
+          // Keep the last measured slot for timed layers until this run ends.
           return
         }
         // `null` marks a layer that failed, so that it is not tried again on every frame.
@@ -107,11 +142,18 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
               },
             }, clock, playback)
             const placement = placed?.get(layer.id)
-            if (placement) mounted.place(placement)
+            if (placement && !placement.basis) mounted.place(placement)
             mounted.element.style.zIndex = String(order)
             view.element.append(mounted.element)
             view.layers.set(layer.id, mounted)
             mounted.mount()
+            if (layer.fitContent) {
+              const source = bundle.document.scenes.find(row => row.id === run.scene.id)!
+              const width = placement?.basis ? placement.basis.width : layoutFor(source.layers[order]!, bundle.document).width
+              view.observer ??= observeContent(view, source, run.key)
+              observed.set(mounted.fitContent(width ?? bundle.document.width, view.observer), layer.id)
+            }
+            needsReflow = true
             mounted.update(clock, { ...playback, jumped: jumped || clock.time > 50 })
           } else mounted.update(clock, playback)
         } catch (error) {
@@ -120,6 +162,9 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
           fail(error)
         }
       })
+      if (needsReflow && (view.sizes?.size || (placed && [...placed.values()].some(row => row.basis)))) {
+        reflow(view, bundle.document.scenes.find(row => row.id === run.scene.id)!)
+      }
     }
     // Instance keys are only unique within a single Director.
     const previous = resetInputs ? undefined : state
@@ -279,10 +324,17 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
       const layer = bundle.document.scenes.find(item => item.id === scene)?.layers.find(item => item.id === id)
       if (!layer) throw new Error(`There is no layer "${id}" in scene "${scene}"`)
       const saved = { ...placement }
-      player.place(scene, id, saved)
+      if (!saved.basis) player.place(scene, id, saved)
       const layers = placements.get(scene) ?? new Map<string, Placement>()
       layers.set(id, saved)
       placements.set(scene, layers)
+      if (placement.basis) {
+        const source = bundle.document.scenes.find(row => row.id === scene)!
+        for (const run of director.runs) {
+          const view = views.get(run.key)
+          if (view && run.scene.id === scene) reflow(view, source)
+        }
+      }
     },
     setRate: value => change(() => {
       if (!(value > 0)) throw new RangeError('The rate must be greater than 0')
