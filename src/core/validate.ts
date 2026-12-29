@@ -91,7 +91,7 @@ function motion(value: unknown, path: string) {
 }
 
 function validateControls(value: unknown, path: string) {
-  const attributes = ['type', 'label', 'default', 'group']
+  const attributes = ['type', 'label', 'default', 'group', 'object']
   for (const [name, item] of Object.entries(fields(value, path))) {
     const at = path + '.' + name
     identifier(name, at)
@@ -101,6 +101,10 @@ function validateControls(value: unknown, path: string) {
     const extras = row.type === 'number' ? ['min', 'max', 'step', 'unit'] : row.type === 'option' ? ['options'] : []
     fields(item, at, [...attributes, ...extras])
     optional(row, at, ['label', 'group', 'unit'], (value, path) => text(value, path).trim() || fail(path, 'expected non-empty text'))
+    if (row.object !== undefined) {
+      const id = text(row.object, at + '.object')
+      if (!id.trim() || id.length > 256) fail(at + '.object', 'expected a non-empty object ID up to 256 characters')
+    }
     if (row.type === 'number') {
       optional(row, at, ['min', 'max', 'step'], finite)
       if (row.min !== undefined && row.max !== undefined && Number(row.min) >= Number(row.max)) fail(at + '.max', 'expected max above min')

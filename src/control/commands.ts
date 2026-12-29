@@ -38,6 +38,7 @@ export const input = (properties: Record<string, Schema> = {}, ...required: stri
 
 const scene = text('Id de la escena')
 const layer = text('Id de la capa')
+const controlObject = text('ID del objeto dentro de la capa. Si se omite, se admiten todas las propiedades.')
 const motionIndex = integer('Posición del movimiento en la capa, desde 0')
 const data = object('Datos JSON que leen las propiedades enlazadas con $from')
 
@@ -57,7 +58,7 @@ export function layerControls(document: StageDocument, args: Args, data: Json = 
   const row = findLayer(document, args)
   const controls = document.components[row.component]!.controls ?? {}
   const values = resolveProps(row.props, data, controls)
-  return Object.fromEntries(Object.entries(controls).map(([name, control]) => [
+  return Object.fromEntries(Object.entries(controls).filter(([, control]) => args.object === undefined || control.object === args.object).map(([name, control]) => [
     name, { ...control, value: values[name], ...(row.props && Object.hasOwn(row.props, name) && { override: row.props[name] }) },
   ]))
 }
@@ -164,7 +165,7 @@ export const commands: Record<string, Command> = {
     description: 'Crea o reemplaza un componente Vue (SFC). Admite clases de Tailwind, <style scoped>, defineProps y, desde "@remakelive/stage-engine/component", useLayer, useStage y onFrame. Marca con data-motion="nombre" lo que quieras animar.',
     input: input({
       id: text('Id: letra seguida de letras, números, "-" o "_"'), source: text('Código del archivo .vue'),
-      controls: object('Mapa de props con type (number, color, option o boolean), default, label, group y, según el tipo, min, max, step, unit u options. {} elimina las declaraciones.'),
+      controls: object('Mapa de props con type (number, color, option o boolean), default, label, group, object y, según el tipo, min, max, step, unit u options. {} elimina las declaraciones.'),
     }, 'id', 'source'),
     edit(document, { id, source, controls = document.components[id]?.controls }) {
       document.components[id] = { source, ...(controls !== undefined && { controls }) }
@@ -247,15 +248,16 @@ export const commands: Record<string, Command> = {
   },
   get_controls: {
     description: 'Devuelve los controles declarados, los valores de la capa y sus enlaces con datos.',
-    input: input({ scene, layer }, 'scene', 'layer'), readOnly: true,
+    input: input({ scene, layer, object: controlObject }, 'scene', 'layer'), readOnly: true,
   },
   set_control: {
     description: 'Edita una propiedad declarada o su valor de reserva si está enlazada. null restablece el valor inicial y conserva el enlace.',
-    input: input({ scene, layer, name: text('Propiedad declarada'), value: { description: 'Número, color #RRGGBB, opción, booleano o null' } }, 'scene', 'layer', 'name', 'value'),
+    input: input({ scene, layer, object: controlObject, name: text('Propiedad declarada'), value: { description: 'Número, color #RRGGBB, opción, booleano o null' } }, 'scene', 'layer', 'name', 'value'),
     edit(document, args) {
       const row = findLayer(document, args)
       const controls = document.components[row.component]!.controls
       if (!controls || !Object.hasOwn(controls, args.name)) throw new Error('No existe el control ' + args.name)
+      if (args.object !== undefined && args.object !== controls[args.name]!.object) throw new Error('El control no pertenece al objeto ' + args.object)
       if (args.value !== null && !acceptsControl(controls[args.name]!, args.value)) throw new Error('Valor inválido para ' + args.name)
       const next = controlOverride(row.props?.[args.name], args.value)
       if (next === null) {
