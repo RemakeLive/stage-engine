@@ -21,6 +21,77 @@ async function scrub(page: Page, time: number) {
   }, time)
 }
 
+test('the initial project plays before the editor needs a compiler', async ({ page }) => {
+  const binaries: string[] = []
+  page.on('request', request => {
+    if (request.url().endsWith('.wasm')) binaries.push(request.url())
+  })
+  await page.goto('/')
+  await expect(stage(page).locator('h1')).toHaveText('OndaCorta')
+  await page.waitForFunction(() => 'stageControl' in window)
+  await page.evaluate(async () => {
+    const { execute } = (window as any).stageControl
+    await execute('pause')
+    await execute('update_layer', { scene: 'name', layer: 'title', changes: { x: 95, props: { lines: ['Radio', 'Local'] } } })
+    await execute('seek', { time: 700 })
+  })
+  await expect(stage(page).locator('h1')).toHaveText('RadioLocal')
+  await page.waitForFunction(() => localStorage.getItem('stage-engine:document')?.includes('Radio'))
+  await page.reload()
+  await expect(stage(page).locator('h1')).toHaveText('RadioLocal')
+  await page.waitForFunction(() => 'stageControl' in window)
+  expect(binaries).toEqual([])
+
+  await page.evaluate(async () => {
+    const { execute } = (window as any).stageControl
+    const { source } = await execute('get_component', { id: 'station' })
+    await execute('set_component', { id: 'station', source: source.replace('<h1', '<h1 data-edited="yes"') })
+    await execute('seek', { time: 700 })
+  })
+  await expect(stage(page).locator('h1[data-edited=yes]')).toHaveText('RadioLocal')
+})
+
+test('only typing Vue starts the compiler and Apply reuses it', async ({ page }) => {
+  const binaries: string[] = []
+  page.on('request', request => {
+    if (request.url().endsWith('.wasm')) binaries.push(request.url())
+  })
+  await open(page, 'animation')
+  await page.getByRole('button', { name: 'Pausar' }).click()
+  await page.getByRole('tab', { name: 'Código' }).click()
+  const file = page.getByLabel('Archivo', { exact: true })
+  const source = page.getByLabel('Código fuente')
+  await file.selectOption('document.json')
+  await source.fill((await source.inputValue()).replace('Onda Corta', 'Radio Local'))
+  await page.getByRole('button', { name: 'Aplicar' }).click()
+  await file.selectOption('station')
+  expect(binaries).toEqual([])
+
+  await source.fill((await source.inputValue()).replace('<h1', '<h1 data-warmed="yes"'))
+  await expect.poll(() => binaries.length).toBe(2)
+  await page.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(stage(page).locator('h1[data-warmed=yes]')).toHaveText('OndaCorta')
+  expect(binaries).toHaveLength(2)
+})
+
+test('Apply retries a failed compiler warmup', async ({ page }) => {
+  const attempts: string[] = []
+  await page.route('**/worker-*.js', route => {
+    attempts.push(route.request().url())
+    return attempts.length === 1 ? route.abort() : route.continue()
+  })
+  await open(page, 'animation')
+  await page.getByRole('button', { name: 'Pausar' }).click()
+  await page.getByRole('tab', { name: 'Código' }).click()
+  await page.getByLabel('Archivo', { exact: true }).selectOption('station')
+  const source = page.getByLabel('Código fuente')
+  await source.fill((await source.inputValue()).replace('<h1', '<h1 data-retry="yes"'))
+  await expect.poll(() => attempts.length).toBe(1)
+  await page.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(stage(page).locator('h1[data-retry=yes]')).toHaveText('OndaCorta')
+  expect(attempts).toHaveLength(2)
+})
+
 test('an animation can be paused and scrubbed to the same frame', async ({ page }) => {
   const problems = await open(page, 'animation')
   await page.getByRole('button', { name: 'Pausar' }).click()

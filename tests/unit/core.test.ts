@@ -119,7 +119,7 @@ describe('director', () => {
   })
 
   test('closing a scene plays its exit', () => {
-    const { director } = direct([scene('a', { layers: [{ id: 'a', component: 'a', motions: [exit('fade', { duration: 200 })] }] })])
+    const { director } = direct([scene('a', { layers: [{ id: 'a', component: 'a', motions: [enter('fade', { duration: 400 }), exit('fade', { duration: 200 }), exit('rise', { duration: 100 })] }] })])
     director.show('a')
     director.advance(1000)
     director.hide()
@@ -138,6 +138,13 @@ describe('director', () => {
     director.seek(20)
     expect(director.state()).toMatchObject({ scene: 'a', time: 20, ended: false })
     expect(events.map(event => event.type)).toContain('end')
+  })
+
+  test('repeated scenes have a distinct start for each position', () => {
+    const { director } = direct([scene('a', { duration: 100 }), scene('b', { duration: 200 })], { scenes: ['a', 'b', 'a'] })
+    director.goTo(2)
+    director.advance(10)
+    expect(director.state()).toMatchObject({ scene: 'a', index: 2, time: 310 })
   })
 
   test('a looping timeline seek wraps past the end but keeps the final frame', () => {

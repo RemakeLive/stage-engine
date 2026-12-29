@@ -1,5 +1,20 @@
 import { expect, test } from '@playwright/test'
 
+test('scrubbing keeps the final position ahead of the next command', async ({ page }) => {
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  await page.getByRole('button', { name: 'Pausar' }).click()
+  const result = await page.getByLabel('Tiempo', { exact: true }).evaluate(async (slider: HTMLInputElement) => {
+    for (let time = 10; time <= 500; time += 10) {
+      slider.valueAsNumber = time
+      slider.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    slider.dispatchEvent(new Event('change', { bubbles: true }))
+    return (window as any).stageControl.execute('get_state')
+  })
+  expect(result.state.time).toBe(500)
+})
+
 test('the scene ruler seeks independently and tracks stay aligned on narrow screens', async ({ page }) => {
   await page.goto('/#animation')
   await page.getByRole('button', { name: 'Pausar' }).click()

@@ -18,10 +18,20 @@ for (const name of names.filter(name => name.endsWith('.d.ts'))) {
   const map = JSON.parse(await readFile(path.join(installed, name + '.map'), 'utf8'))
   for (const source of map.sources) assert(names.includes(path.posix.join(path.posix.dirname(name), source)), source)
 }
-const { exports } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
+const { exports, bin } = JSON.parse(await readFile(path.join(installed, 'package.json'), 'utf8'))
 for (const entry of Object.values(exports)) for (const file of Object.values(entry)) assert(names.includes(file.slice(2)), `${file} is missing`)
 
 await writeFile(path.join(consumer, 'package.json'), '{"type":"module"}\n')
+// Run the published executable from a consumer's directory, including its lazy build imports.
+const cli = path.join(installed, bin['stage-engine'])
+assert.match(await readFile(cli, 'utf8'), /^#!\/usr\/bin\/env node/)
+const runCli = (...args) => execFileSync(process.execPath, [cli, ...args], { cwd: consumer, encoding: 'utf8' })
+assert.equal(runCli('--version').trim(), version)
+runCli('new', 'scene.json')
+assert.deepEqual(JSON.parse(runCli('validate', 'scene.json')), { ok: true, scenes: 1 })
+const output = JSON.parse(runCli('build', 'scene.json', 'scene.html'))
+assert.equal(output.bytes, (await readFile(path.join(consumer, 'scene.html'))).length)
+
 await writeFile(path.join(consumer, 'index.mts'), `
 import { enter, type StageDocument } from '@remakelive/stage-engine'
 import { createNodeCompiler } from '@remakelive/stage-engine/compiler/node'

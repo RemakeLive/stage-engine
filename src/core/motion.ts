@@ -33,7 +33,11 @@ export function motionLength(motion: Motion) {
 }
 
 export function exitLength(layer: Layer) {
-  return Math.max(0, ...(layer.motions ?? []).filter(motion => motion.at === 'end').map(motionLength))
+  let length = 0
+  for (const motion of layer.motions ?? []) {
+    if (motion.at === 'end') length = Math.max(length, motionLength(motion))
+  }
+  return length
 }
 
 export function sceneExitLength(scene: Scene) {

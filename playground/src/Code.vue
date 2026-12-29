@@ -27,6 +27,10 @@ watch(files, list => { if (!list.includes(file.value)) file.value = list[0]! }, 
 watch(saved, value => { text.value = value }, { immediate: true })
 watch(file, () => { view.value = 'source' })
 
+function edited() {
+  if (!isDocument.value) studio.prepareCompiler()
+}
+
 async function apply() {
   if (!isDocument.value) return run('set_component', { id: file.value, source: text.value })
   try {
@@ -39,6 +43,7 @@ function indent() {
   const { selectionStart, selectionEnd } = input.value!
   input.value!.setRangeText('  ', selectionStart, selectionEnd, 'end')
   text.value = input.value!.value
+  edited()
 }
 function rename(event: Event) {
   const to = (event.target as HTMLInputElement).value
@@ -61,7 +66,7 @@ function rename(event: Event) {
         <ol aria-hidden="true"><li v-for="n in shown.split('\n').length" :key="n">{{ n }}</li></ol>
         <div class="text">
           <pre aria-hidden="true" v-html="colored" />
-          <textarea v-if="view === 'source'" ref="input" v-model="text" :aria-label="t('Código fuente')" wrap="off" spellcheck="false" @keydown.tab.exact.prevent="indent" @keydown.ctrl.enter.prevent="apply" @keydown.meta.enter.prevent="apply" />
+          <textarea v-if="view === 'source'" ref="input" v-model="text" :aria-label="t('Código fuente')" wrap="off" spellcheck="false" @input="edited" @keydown.tab.exact.prevent="indent" @keydown.ctrl.enter.prevent="apply" @keydown.meta.enter.prevent="apply" />
         </div>
       </div>
     </div>
