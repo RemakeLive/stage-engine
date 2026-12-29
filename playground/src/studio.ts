@@ -1,4 +1,4 @@
-import { computed, reactive, readonly, ref, shallowRef } from 'vue'
+import { computed, reactive, readonly, ref, shallowRef, watch } from 'vue'
 import { previewEdit } from './preview-edits.ts'
 import animation from '../../examples/animation/document.ts'
 import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
@@ -133,6 +133,9 @@ export function createStudio(inFrame = false) {
   const draftValidationError = ref('')
   const log = ref<LogEntry[]>([])
   const selection = reactive<{ scene: string; layer: string | null; motion: number | null }>({ scene: 'main', layer: null, motion: null })
+  // Selected point is an editor cursor, never part of the project or export.
+  const keyframe = shallowRef<{ key: string; index: number }>()
+  watch([selection, projectRevision], () => { keyframe.value = undefined }, { flush: 'sync' })
   const opened = new Map<string, Json>()
   let inputs: SceneInput[] = []
   // The player is recreated after edits, but deliveries belong to the project.
@@ -366,10 +369,12 @@ export function createStudio(inFrame = false) {
     future.value = []
   }
 
+  let historyRevision = 0
   async function travel(from: typeof past, to: typeof past, empty: string) {
     const next = from.value.at(-1)
     if (!next) throw new Error(empty)
     const current = await transition(next)
+    historyRevision++
     from.value = from.value.slice(0, -1)
     to.value = [...to.value, current]
   }
@@ -602,9 +607,22 @@ export function createStudio(inFrame = false) {
       if (draftValidationError.value && error.value === draftValidationError.value) error.value = validationError.value
       draftValidationError.value = ''
     },
-    log, selection: readonly(selection), execute,
+    log, selection: readonly(selection), keyframe, execute,
     /** For the interface: shows the error instead of throwing it. */
     run,
+    /** Build a field edit at the head of the command queue, before logging and validation.
+     * Earlier field edits may commit, but undo, redo and project switches invalidate the cursor. */
+    runFieldEdit(name: string, prepare: () => Args | undefined) {
+      const project = projectRevision.value, history = historyRevision
+      const args: Args = {}
+      return run(name, args, () => {
+        if (project !== projectRevision.value || history !== historyRevision) return false
+        const changes = prepare()
+        if (!changes) return false
+        Object.assign(args, changes)
+        return true
+      })
+    },
     sendSample(name: string, data: Json) {
       // Queue the pair in one turn so a switch cannot split playback and delivery.
       run('send_signal', { name, data })
