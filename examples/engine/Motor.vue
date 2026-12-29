@@ -2,7 +2,12 @@
 import { onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { onFrame, useLayer, useObjectPicker } from '@remakelive/stage-engine/component'
 
-const settings = defineProps({ camera: Number, spacing: Number, shellTint: String })
+const settings = defineProps({
+  camera: Number, spacing: Number, shellTint: String,
+  coreOffset: Number, flangeOffset: Number, wheelOffset: Number, raceOffset: Number, drumOffset: Number,
+  escapementOffset: Number, springOffset: Number, bossOffset: Number, hubOffset: Number, rotorOffset: Number,
+  lensOffset: Number, bezelOffset: Number, shellOffset: Number, collarOffset: Number, ventsOffset: Number,
+})
 const layer = useLayer()
 const surface = useTemplateRef('motor')
 const problem = ref('')
@@ -74,13 +79,14 @@ function assembly(shapes) {
   function part(shape, variant = 0, group = shape) {
     if (!objects.includes(group)) objects.push(group)
     groups.push(objects.indexOf(group) + 1)
+    const offset = group + 'Offset'
     const id = pieces.length
     pieces.push(shapes[shape])
     return (x, y, z, angle, radius, depth = radius) => {
       const i = 8 * id
       poses[i] = x
       poses[i + 1] = y
-      poses[i + 2] = z * (settings.spacing ?? 1)
+      poses[i + 2] = z * (settings.spacing ?? 1) + (settings[offset] ?? 0)
       poses[i + 3] = radius
       poses[i + 4] = Math.cos(angle)
       poses[i + 5] = Math.sin(angle)
@@ -1168,7 +1174,7 @@ useObjectPicker(surface, {
   pick: (x, y) => motor?.pick(x, y) ?? null,
 })
 onFrame(draw)
-watch(() => [settings.camera, settings.spacing, settings.shellTint], () => motor?.draw(latest))
+watch(settings, () => motor?.draw(latest))
 // A preference change can occur while the playhead is paused.
 watch(
   () => layer.reducedMotion,
