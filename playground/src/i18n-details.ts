@@ -1,4 +1,13 @@
 export const details = {
+  "Variantes": "Variants",
+  "Variante": "Variant",
+  "Sin variante": "No variant",
+  "Variante de reserva": "Fallback variant",
+  "Variante desde la señal": "Variant from signal",
+  "Id de variante": "Variant ID",
+  "Guardar y aplicar": "Save and apply",
+  "Los controles modificados y los enlaces tienen prioridad.": "Overrides and signal links take priority.",
+  "Guarda los controles como base reutilizable. Los enlaces se conservan.": "Save control values as reusable defaults. Signal links are preserved.",
   "Grupo": "Group",
   "Agrupar capas": "Group layers",
   "Crear grupo": "Create group",

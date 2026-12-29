@@ -203,6 +203,21 @@ stage-engine edit project.json ungroup_layers '{"scene":"main","group":"header"}
 
 The optional version 1 scene field `groups` contains disjoint lists of layer IDs. The layer array still defines paint order. Use `layoutScene(scene, document)` for final canvas coordinates. `update_layer` accepts canvas positions and converts them to free coordinates or fine stack offsets (`stackX`, `stackY`). Use the layer format toggle for local child edits and the separate group format toggle for local distribution. Ungrouping preserves the current and authored format poses. Grouped documents need a reader that supports groups.
 
+### Reusable control variants
+
+On a layer with typed controls, adjust its values and open **Design → Variants**. Enter a unique ID such as `closeup` and choose **Save and apply**. This moves the fixed control values into a reusable project preset, preserves signal links and leaves unrelated properties untouched. Other instances of the same component can select that preset. Their own overrides take priority. Reset an override to inherit from the preset again.
+
+Use **Variant from signal** to read a preset ID from the payload that opens a scene. For example, `camera.shot` handles `{"camera":{"shot":"closeup"}}`. Unknown IDs and presets belonging to a different component fall back to the selected variant, then to the component defaults. Exported HTML uses the same lookup. The snapshot saves authored values and excludes live payloads.
+
+```sh
+stage-engine edit project.json save_variant '{"scene":"engine","layer":"motor","id":"closeup"}'
+stage-engine edit project.json update_layer '{"scene":"engine","layer":"motor","changes":{"variant":{"$from":"camera.shot","default":"closeup"}}}'
+stage-engine edit project.json update_layer '{"scene":"engine","layer":"motor","changes":{"variant":null}}'
+stage-engine edit project.json remove_variant '{"id":"closeup"}'
+```
+
+Version 1 projects store presets in the optional `variants` array. Each entry contains a unique `id`, a `component` ID, and `values` keyed by declared control names. Removing a preset referenced by a fixed choice or fallback requires clearing that reference first.
+
 ## Entry points
 
 | Import | Contents |

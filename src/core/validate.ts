@@ -178,10 +178,43 @@ function validateGroups(value: unknown, path: string, ids: Set<string>) {
   })
 }
 
-function layer(value: unknown, path: string, components: Fields) {
-  const row = fields(value, path, ['id', 'name', 'component', 'hidden', 'start', 'end', ...layoutFields, 'layouts', 'props', 'motions', 'markers'])
+function variants(value: unknown, components: Fields) {
+  const ids = new Map<string, string>()
+  if (value === undefined) return ids
+  const rows = list(value, 'document.variants')
+  unique(rows, 'document.variants')
+  rows.forEach((raw, i) => {
+    const path = 'document.variants[' + i + ']'
+    const row = fields(raw, path, ['id', 'component', 'values'])
+    const component = identifier(row.component, path + '.component')
+    if (!Object.hasOwn(components, component)) fail(path + '.component', 'unknown component')
+    const controls = (components[component] as ComponentSource).controls
+    const values = fields(row.values, path + '.values')
+    if (!Object.keys(values).length) fail(path + '.values', 'expected at least one control')
+    for (const [name, value] of Object.entries(values)) {
+      if (!controls || !Object.hasOwn(controls, name) || !acceptsControl(controls[name]!, value)) {
+        fail(path + '.values.' + name, 'missing control or invalid value')
+      }
+    }
+    ids.set(row.id as string, component)
+  })
+  return ids
+}
+
+function layer(value: unknown, path: string, components: Fields, presets: Map<string, string>) {
+  const row = fields(value, path, ['id', 'name', 'component', 'hidden', 'start', 'end', ...layoutFields, 'layouts', 'props', 'motions', 'markers', 'variant'])
   const component = text(row.component, `${path}.component`)
   if (!Object.hasOwn(components, component)) fail(`${path}.component`, `there is no component "${component}"`)
+  if (row.variant !== undefined) {
+    const at = path + '.variant'
+    let id: unknown = row.variant
+    if (typeof id !== 'string') {
+      const link = fields(id, at, ['$from', 'default'])
+      if (!text(link.$from, at + '.$from').trim()) fail(at + '.$from', 'empty signal path')
+      id = link.default
+    }
+    if (id !== undefined && presets.get(identifier(id, at)) !== component) fail(at, 'unknown variant for this component')
+  }
   optional(row, path, ['name'], text)
   optional(row, path, ['hidden'], flag)
   optional(row, path, ['start', 'end'], range(0))
@@ -243,7 +276,7 @@ function unique(rows: unknown[], path: string) {
 
 /** Checks a document that may come from a file or the network. Throws `DocumentError` with the exact path. */
 export function validateDocument(input: unknown): StageDocument {
-  const doc = fields(input, 'document', ['version', 'name', 'width', 'height', 'background', 'styles', 'theme', 'components', 'scenes', 'sequence', 'samples'])
+  const doc = fields(input, 'document', ['version', 'name', 'width', 'height', 'background', 'styles', 'theme', 'components', 'scenes', 'sequence', 'samples', 'variants'])
   if (doc.version !== 1) fail('document.version', 'expected 1')
   optional(doc, 'document', ['name', 'background', 'styles', 'theme'], text)
   range(1, 16384)(doc.width, 'document.width')
@@ -262,6 +295,7 @@ export function validateDocument(input: unknown): StageDocument {
     text(row.source, `document.components.${id}.source`)
     if (row.controls !== undefined) validateControls(row.controls, 'document.components.' + id + '.controls')
   }
+  const presets = variants(doc.variants, components)
   const scenes = list(doc.scenes, 'document.scenes')
   const ids = unique(scenes, 'document.scenes')
   const durations = new Map<unknown, unknown>()
@@ -306,7 +340,7 @@ export function validateDocument(input: unknown): StageDocument {
     const layers = list(scene.layers, `${path}.layers`)
     const layerIds = unique(layers, `${path}.layers`)
     if (scene.groups !== undefined) validateGroups(scene.groups, path + '.groups', layerIds)
-    layers.forEach((item, n) => layer(item, `${path}.layers[${n}]`, components))
+    layers.forEach((item, n) => layer(item, `${path}.layers[${n}]`, components, presets))
   })
   if (doc.sequence !== undefined) {
     const sequence = fields(doc.sequence, 'document.sequence', ['scenes', 'loop'])
