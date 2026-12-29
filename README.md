@@ -213,3 +213,9 @@ it as private project data. A superseded preview may have no reply.
 The host owns persistence and listener lifetime. Close the port
 and remove the frame on disposal. Embedded projects skip browser storage and
 the development control server. Scripts run in the player's separate sandbox.
+
+## Claim an issue
+
+On an open, unassigned issue, post a new comment containing only `/claim`.
+Check the Assignees field before starting work. The workflow assigns the person
+who commented, skips pull requests and leaves existing assignments intact.
