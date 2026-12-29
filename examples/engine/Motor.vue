@@ -38,7 +38,7 @@ function wave(ms, delay) {
 }
 
 function view(ms, basis, center) {
-  const fraction = ms / 5400
+  const fraction = layer.sample('cameraPan', 'progress', 0, ms) ?? 0
   const pan = bezierTime(0.45, 0.55, fraction)
   const spin = (-83 + 180 * pan * pan * (3 - 2 * pan)) * degrees
   const pitch = 31.395519 * degrees,
@@ -94,9 +94,10 @@ function assembly(shapes) {
     const order = tracks.length
     const elements = []
     tracks.push(ms => {
-      const time = ms - order * 170
-      const travel = 12 * (1 - enter(time / 800)) - 40 * (1 - enter((3500 - time) / 800))
-      const size = scale * expand(time / 150) * expand((3500 - time) / 150)
+      const arrival = layer.sample('modulesIn', 'progress', order, ms) ?? 1
+      const remaining = 1 - (layer.sample('modulesOut', 'progress', order, ms) ?? 0)
+      const travel = 12 * (1 - enter(arrival)) - 40 * (1 - enter(remaining))
+      const size = scale * expand(arrival * 800 / 150) * expand(remaining * 800 / 150)
       for (const update of elements) update(ms, z + travel, size)
     })
     let group
@@ -199,11 +200,12 @@ function assembly(shapes) {
     for (let side = 0; side < 3; side++) {
       const set = part(inner ? 'collar' : 'shell')
       const angle = [0, -180, -270][side] * degrees
-      const arrival = 1000 + (band * 3 + side) * 127.5
-      const departure = 2700 + ([0, 2, 1][band] * 3 + side) * 127.5
+      const arrival = band * 3 + side
+      const departure = [0, 2, 1][band] * 3 + side
       tracks.push(ms => {
-        const scale = enter((ms - arrival) / 700)
-        const exit = 1 - enter((departure + 700 - ms) / 700)
+        const scale = enter(layer.sample('shellIn', 'progress', arrival, ms) ?? 1)
+        const remaining = 1 - (layer.sample('shellOut', 'progress', departure, ms) ?? 0)
+        const exit = 1 - enter(remaining)
         const distance = offset * (15 - scale * 14 + exit * 42)
         set(
           side === 1 ? distance : -distance,
@@ -211,7 +213,7 @@ function assembly(shapes) {
           z,
           angle,
           scale * (inner ? 0.925 : 1),
-          scale * expand((departure + 700 - ms) / 250),
+          scale * expand(remaining * 700 / 250),
         )
       })
     }
@@ -221,9 +223,10 @@ function assembly(shapes) {
     const set = part('shell', i % 15, 'vents')
     const z = (i < 15 ? -1.78 : 0.35) + 0.03 + ((i % 15) * 1.37) / 14
     tracks.push(ms => {
-      const t = ms - i * 30
-      const scale = expand((t - 1200) / 250) * expand((3300 - t) / 500)
-      const distance = 0.585 + 3 * (2 - enter((t - 1200) / 600) - enter((3300 - t) / 500))
+      const arrival = layer.sample('ventsIn', 'progress', i, ms) ?? 1
+      const remaining = 1 - (layer.sample('ventsOut', 'progress', i, ms) ?? 0)
+      const scale = expand(arrival * 600 / 250) * expand(remaining)
+      const distance = 0.585 + 3 * (2 - enter(arrival) - enter(remaining))
       set(distance, distance, z, -turn / 4, scale, 0.025)
     })
   }
