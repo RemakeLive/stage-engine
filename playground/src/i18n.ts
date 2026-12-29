@@ -66,6 +66,7 @@ const translations = {
   "Espacio": "Space",
   "Ctrl Enter": "Ctrl Enter",
   "Alt al arrastrar": "Alt while dragging",
+  "Ya existe la propiedad {name}": "Property {name} already exists",
   "Duplicar la capa": "Duplicate the layer",
   "Eliminar la capa": "Delete the layer",
   "Mover la capa 1 px, o cambiar de diapositiva si no hay capa elegida": "Move the layer by 1 px, or change slides when no layer is selected",

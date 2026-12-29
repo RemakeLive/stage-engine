@@ -1,6 +1,6 @@
 import { blockNames, catalog, type BlockName } from '../../examples/blocks/catalog.ts'
 import type { Block } from '../../examples/blocks/index.ts'
-import { commands as base, editDocument as edit, findScene, free, input, insert, type Args, type Command } from '../../src/control/commands.ts'
+import { commands as base, editDocument as edit, findLayer, findScene, free, input, insert, type Args, type Command } from '../../src/control/commands.ts'
 import type { Layer, StageDocument } from '../../src/index.ts'
 
 export { checkArgs, emptyDocument, findLayer, findScene, shortenStyles } from '../../src/control/commands.ts'
@@ -51,6 +51,19 @@ export const commands: Record<string, Command> = {
     description: `Añade un bloque ya diseñado y animado, con su componente y su tipografía. Los que responden a una señal crean su propia escena, salvo que indiques scene. ${blockNames.map(id => `${id}: ${catalog[id].title}${signalOf(id)}`).join('; ')}.`,
     input: input({ block: { type: 'string', enum: blockNames }, scene: { type: 'string', description: 'Id de la escena' } }, 'block'),
     edit: addBlock,
+  },
+  nudge_layer: {
+    description: 'Desplaza una capa desde su posición actual en píxeles del lienzo.',
+    input: input({
+      scene: { type: 'string' }, layer: { type: 'string' },
+      axis: { type: 'string', enum: ['x', 'y'] }, delta: { type: 'number' },
+    }, 'scene', 'layer', 'axis', 'delta'),
+    edit(document, args) {
+      // Resolve the position when this command reaches the front of the queue.
+      const layer = findLayer(document, args)
+      const axis: 'x' | 'y' = args.axis
+      layer[axis] = (layer[axis] ?? 0) + args.delta
+    },
   },
 }
 

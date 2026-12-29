@@ -32,6 +32,7 @@ const descriptions: Record<string, string> = {
   duplicate_layer: 'Copies a layer slightly offset and in front.',
   add_layer: 'Adds a layer to a scene. Later layers appear in front.',
   update_layer: 'Changes layer fields. null removes a field. Props are merged.',
+  nudge_layer: 'Moves a layer from its current position in canvas pixels.',
   remove_layer: 'Removes a layer.',
   add_motion: 'Adds a custom motion or preset effect to a layer. Available effects are listed in the editor.',
   update_motion: 'Changes motion fields. null removes a field. Available easing curves are listed in the editor.',
