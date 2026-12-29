@@ -4,12 +4,14 @@ import { Events } from './events.ts'
 import { fitElement } from './fit.ts'
 import runtime from './frame.generated.ts'
 import type { AcknowledgedCall, FrameReply, FrameRequest } from './frame.ts'
-import type { PlacementPlayer, PlayerCall, PlayerEvents, PlayerOptions } from './types.ts'
+import type { LayerFailure, PlacementPlayer, PlayerCall, PlayerEvents, PlayerOptions } from './types.ts'
 
 export interface IsolatedOptions extends PlayerOptions {
   /** Origins from which components may load images, fonts, media and data. None by default. */
   origins?: string[]
   title?: string
+  /** Receives layer errors during the initial load as well as during playback. */
+  onError?: (failure: LayerFailure) => void
 }
 
 export interface IsolatedPlayer extends PlacementPlayer {
@@ -33,7 +35,7 @@ const source = (origins?: string[]) => `<!doctype html><meta charset="utf-8"><me
  * so `vw` and `vh` always refer to the canvas.
  */
 export async function createPlayer(container: HTMLElement, bundle: StageBundle, options: IsolatedOptions = {}): Promise<IsolatedPlayer> {
-  const { origins, title = bundle.document.name ?? 'Stage', fit = 'contain', ...rest } = options
+  const { origins, title = bundle.document.name ?? 'Stage', fit = 'contain', onError, ...rest } = options
   const events = new Events()
   const mixer = audioMixer(events, options.audioOrigins)
   const iframe = document.createElement('iframe')
@@ -72,6 +74,7 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
         state = data.detail as StageState
         mixer.sync(state)
       }
+      if (data.type === 'error') onError?.(data.detail as LayerFailure)
       events.emit(data.type as keyof PlayerEvents, data.detail as never)
     }
   }
