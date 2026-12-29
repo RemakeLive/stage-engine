@@ -12,7 +12,7 @@ export type FrameRequest =
   | { kind: 'load'; revision: number; bundle: StageBundle; options: PlayerOptions; then?: PlayerCall[] }
   | (AcknowledgedCall & { revision: number; id: number })
   | { kind: 'hit'; x: number; y: number }
-  | { kind: 'objects'; scene: string; layer: string }
+  | { kind: 'objects'; scene: string; layer: string; run: number }
   | ({ kind: 'call'; revision: number } & PlayerCall)
 
 export type FrameReply =
@@ -56,7 +56,7 @@ addEventListener('message', async ({ source, data, ports }: MessageEvent<FrameRe
   } else if ((data.kind === 'hit' || data.kind === 'objects') && ports[0]) {
     try {
       ports[0].postMessage(player && (data.kind === 'hit' ? hitLayer(player.element, data.x, data.y)
-        : layerObjects(player.element, data.scene, data.layer)))
+        : layerObjects(player.element, data.scene, data.layer, data.run)))
     } catch {
       ports[0].postMessage(undefined)
     }
