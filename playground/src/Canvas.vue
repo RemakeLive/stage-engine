@@ -85,7 +85,7 @@ onMounted(() => {
   studio.mount(stage.value!)
 })
 onBeforeUnmount(() => { cancelGesture?.(); clearHover(); observer.disconnect() })
-watch([document, loading], () => { cancelGesture?.(); clearHover() }, { flush: 'sync' })
+watch([document, loading, projectRevision], () => { cancelGesture?.(); clearHover() }, { flush: 'sync' })
 
 /** Distance to the closest edge or centre of the canvas and of the other layers. */
 function snap(points: number[], axis: 'x' | 'y') {
