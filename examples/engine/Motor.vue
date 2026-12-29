@@ -857,10 +857,6 @@ function renderer(canvas, gl) {
       objectId = fract(part) * 32.;
       vec4 base = pose[index];
       vec4 axis = pose[index+1];
-      if (base.w <= 0.00001 || axis.z <= 0.00001) {
-        gl_Position = vec4(2.,2.,2.,1.);
-        return;
-      }
       mat2 spin = mat2(axis.x, axis.y, -axis.y, axis.x);
       vec3 p = position;
       // One cam changes profile as it rotates.
@@ -974,6 +970,7 @@ function renderer(canvas, gl) {
   const xyz = [],
     elements = []
   if (machine.objects.length >= 32) throw new Error('Too many motor groups')
+  const offsets = [0]
   const vertices = new Map()
   const meshes = machine.pieces.map(({ positions }) => {
     if (!vertices.has(positions)) vertices.set(positions, new Float32Array(positions))
@@ -997,9 +994,24 @@ function renderer(canvas, gl) {
       )
     }
     for (const i of indices) elements.push(start + i)
+    offsets.push(elements.length)
   })
   machine.pieces.length = 0
-  const elementCount = elements.length
+  function visible(part) {
+    const i = part * 8
+    return machine.poses[i + 3] > .00001 && machine.poses[i + 6] > .00001
+  }
+  // Skip collapsed meshes before the vertex shader. Batch visible neighbors
+  // in their original order so a complete assembly still uses one draw call.
+  function drawFaces() {
+    let start = 0
+    for (let part = 0; part <= count; part++) {
+      if (part < count && visible(part)) continue
+      const length = offsets[part] - start
+      if (length) gl.drawElements(gl.TRIANGLES, length, gl.UNSIGNED_INT, start * Uint32Array.BYTES_PER_ELEMENT)
+      if (part < count) start = offsets[part + 1]
+    }
+  }
   function upload(target, data) {
     const buffer = gl.createBuffer()
     gl.bindBuffer(target, buffer)
@@ -1060,7 +1072,7 @@ function renderer(canvas, gl) {
     meshes.forEach((vertices, part) => {
       const box = groups[machine.groups[part] - 1]
       const i = part * 8
-      if (pose[i + 3] <= .00001 || pose[i + 6] <= .00001) return
+      if (!visible(part)) return
       for (let j = 0; j < vertices.length; j += 3) {
         const u = vertices[j] * pose[i + 3], v = vertices[j + 1] * pose[i + 3]
         const x = 10 * (pose[i] + u * pose[i + 4] - v * pose[i + 5])
@@ -1119,7 +1131,7 @@ function renderer(canvas, gl) {
       gl.uniform3fv(center, origin)
       gl.uniformMatrix3fv(basis, false, matrix)
       gl.uniform3f(profile, lobes[0], lobes[1], lobes[2])
-      gl.drawElements(gl.TRIANGLES, elementCount, gl.UNSIGNED_INT, 0)
+      drawFaces()
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
       gl.viewport(0, 0, w, h)

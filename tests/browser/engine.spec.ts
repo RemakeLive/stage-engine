@@ -158,3 +158,45 @@ test.describe('touch selection with reduced motion', () => {
     await expect(chosen).toHaveCount(0)
   })
 })
+
+test('Motor submits only visible mesh ranges and batches a complete assembly', async ({ page }) => {
+  await page.goto('/engine.html')
+  await page.waitForFunction(() => 'stage' in window)
+  await frame(page, 1000)
+  const canvas = page.frameLocator('iframe').locator('canvas')
+  await canvas.evaluate(element => {
+    const gl = (element as HTMLCanvasElement).getContext('webgl2')!
+    const calls: [number, number][] = []
+    Object.assign(element, { calls })
+    const draw = gl.drawElements.bind(gl)
+    gl.drawElements = (mode, count, type, offset) => {
+      calls.push([offset / Uint32Array.BYTES_PER_ELEMENT, count])
+      draw(mode, count, type, offset)
+    }
+  })
+  async function ranges(time: number) {
+    await frame(page, time)
+    return canvas.evaluate(element =>
+      (element as HTMLCanvasElement & { calls: [number, number][] }).calls.splice(0))
+  }
+  const full = await ranges(2700)
+  expect(full).toHaveLength(1)
+  expect(full[0]![0]).toBe(0)
+  expect(await ranges(0)).toEqual([])
+  for (const time of [250, 1500, 4717]) {
+    const partial = await ranges(time)
+    expect(partial.length).toBeGreaterThan(0)
+    let total = 0
+    let last = -1
+    for (const [start, count] of partial) {
+      expect(start).toBeGreaterThan(last)
+      expect(count).toBeGreaterThan(0)
+      expect(count % 3).toBe(0)
+      last = start + count
+      total += count
+    }
+    expect(last).toBeLessThanOrEqual(full[0]![1])
+    expect(total).toBeLessThan(full[0]![1])
+  }
+  expect(await ranges(2700)).toEqual(full)
+})

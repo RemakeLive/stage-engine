@@ -24,7 +24,7 @@ try {
       if (playing) await execute('play')
       const time = () => performance.timeOrigin + performance.now()
       document.addEventListener('pointermove', e => {
-        if (e.buttons) window.trace.first ??= time()
+        if (e.buttons) window.trace.moves.push(time())
       }, true)
       document.addEventListener('pointerup', () => { window.trace.up = time() }, true)
       window.addEventListener('message', ({ source, data }) => {
@@ -47,10 +47,10 @@ try {
       window.addEventListener('message', ({ data }) => {
         const trace = window.trace
         if (!trace || data.kind !== 'call' || data.method !== 'place') return
-        if (trace.calls++ !== 0) return
+        const index = trace.calls++
         const time = () => performance.timeOrigin + performance.now()
-        trace.applied = time()
-        requestAnimationFrame(() => requestAnimationFrame(() => { trace.painted = time() }))
+        trace.applied ??= time()
+        requestAnimationFrame(() => requestAnimationFrame(() => { trace.painted[index] = time() }))
       })
     })
     const trials = []
@@ -62,34 +62,45 @@ try {
       const x = box.x + box.width / 2, y = box.y + box.height / 2
       await page.mouse.move(x, y)
       await page.evaluate(() => {
-        const trace = window.trace = { missed60Hz: 0 }
+        const trace = window.trace = { missed60Hz: 0, moves: [] }
         let previous
         function tick(now) {
           if (trace.up) return
-          if (trace.first && previous !== undefined) trace.missed60Hz += Math.max(0, Math.round((now - previous) * 60 / 1000) - 1)
+          if (trace.moves.length && previous !== undefined) trace.missed60Hz += Math.max(0, Math.round((now - previous) * 60 / 1000) - 1)
           previous = now
           requestAnimationFrame(tick)
         }
         requestAnimationFrame(tick)
       })
-      await frame.evaluate(() => { window.trace = { calls: 0 } })
+      await frame.evaluate(() => { window.trace = { calls: 0, painted: [] } })
       await page.mouse.down()
       await page.mouse.move(x + sign * 48, y + sign * 20, { steps: 8 })
       await page.mouse.up()
       await page.waitForFunction(() => window.trace.ack, null, { timeout: 8000 })
-      await frame.waitForFunction(() => window.trace.painted, null, { timeout: 8000 })
-      const { first, up, ack, missed60Hz } = await page.evaluate(() => window.trace)
+      await frame.waitForFunction(() => window.trace.calls && window.trace.painted.length === window.trace.calls, null, { timeout: 8000 })
+      const { moves, up, ack, missed60Hz } = await page.evaluate(() => window.trace)
       const { applied, painted, calls } = await frame.evaluate(() => window.trace)
       assert.equal(await canvas.evaluate(node => node.isConnected), true, 'Motor canvas was replaced')
-      if (i >= 2) trials.push({ applyMs: applied - first, paintMs: painted - first, confirmMs: ack - up, calls, missed60Hz })
+      if (i < 2) continue
+      // A merged batch has no reliable one-to-one correspondence beyond its first paint.
+      const samples = moves.length === calls ? painted.map((at, j) => at - moves[j]) : []
+      trials.push({
+        applyMs: applied - moves[0], paintMs: painted[0] - moves[0], confirmMs: ack - up, calls, missed60Hz, samples,
+      })
     }
     assert.equal(wasm, 0, 'Compiler download during test')
-    const stats = Object.fromEntries(Object.keys(trials[0]).map(key => {
-      const values = trials.map(item => item[key]).sort((a, b) => a - b)
+    function summarize(values) {
+      values.sort((a, b) => a - b)
       const middle = (values.length - 1) / 2
       const p50 = (values[Math.floor(middle)] + values[Math.ceil(middle)]) / 2
-      return [key, { p50, p95: values[Math.ceil(values.length * .95) - 1] }]
-    }))
+      return { p50, p95: values[Math.ceil(values.length * .95) - 1] }
+    }
+    const stats = {}
+    for (const key of ['applyMs', 'paintMs', 'confirmMs', 'calls', 'missed60Hz']) {
+      stats[key] = summarize(trials.map(item => item[key]))
+    }
+    const samples = trials.flatMap(item => item.samples)
+    if (samples.length) stats.allPaintMs = { ...summarize(samples), samples: samples.length }
     runs.push({ playing, renderer, wasm, trials, stats })
     await page.close()
   }
