@@ -122,7 +122,8 @@ export async function createCompiler({ wasm = {} }: CompilerOptions = {}): Promi
       }
       for (const [id, { source }] of Object.entries(components)) {
         const { artifact, imports } = await component(id, source, theme)
-        bundle.components[id] = artifact
+        const controls = components[id]!.controls
+        bundle.components[id] = controls ? { ...artifact, controls } : artifact
         include(id, imports)
       }
       return bundle
