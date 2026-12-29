@@ -6,7 +6,7 @@ import { validateDocument, type StageDocument } from './index.ts'
 
 const help = `stage-engine <orden>
 
-  new <archivo.json>                       Crea un documento vacío
+  new <archivo.json>                       Crea un documento vacío; no reemplaza un archivo existente
   validate <archivo.json>                  Comprueba un documento
   edit <archivo.json> <comando> [json]     Aplica un comando al archivo
   build <archivo.json> <salida.html>       Compila un HTML que funciona sin conexión
@@ -44,7 +44,7 @@ function parseArgs(argv: string[]) {
 }
 
 const print = (value: unknown) => process.stdout.write(`${JSON.stringify(value)}\n`)
-const write = (file: string, document: StageDocument) => writeFile(file, `${JSON.stringify(document, null, 2)}\n`)
+const write = (file: string, document: StageDocument, flag = 'w') => writeFile(file, `${JSON.stringify(document, null, 2)}\n`, { flag })
 const read = async (file: string) => validateDocument(JSON.parse(await readFile(required(file, 'un archivo'), 'utf8')))
 
 function required(value: string | undefined, what: string) {
@@ -104,7 +104,13 @@ async function pipe(url: string, file?: string) {
 try {
   const { order, rest, url } = parseArgs(process.argv.slice(2))
   if (order === 'version') console.log(JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version)
-  else if (order === 'new') await write(required(rest[0], 'un archivo'), emptyDocument())
+  else if (order === 'new') {
+    const file = required(rest[0], 'un archivo')
+    // `wx` fails instead of truncating, so an existing project is never replaced.
+    await write(file, emptyDocument(), 'wx').catch(error => {
+      throw error.code === 'EEXIST' ? new Error(`Ya existe ${file}. Elige otro archivo para conservarlo`) : error
+    })
+  }
   else if (order === 'validate') print({ ok: true, scenes: (await read(rest[0]!)).scenes.length })
   else if (order === 'edit') {
     await write(rest[0]!, edit(await read(rest[0]!), required(rest[1], 'un comando'), await json(rest[2])))
