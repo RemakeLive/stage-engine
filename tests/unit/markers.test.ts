@@ -29,6 +29,7 @@ test('invalid anchors, cycles and duplicate channels cannot enter the document',
   expect(() => validate({ markers: { ...markers, assembly: { after: 'release', offset: 0 } } })).toThrow(/Circular/)
   expect(() => validate({ markers: { ...markers, release: { after: 'assembly', offset: -1001 } } })).toThrow(/Invalid marker/)
   expect(() => validate({ motions: [cue, cue] })).toThrow(/duplicate/)
+  expect(() => validate({ motions: [{ ...cue, members: ['shell'] }] })).toThrow(/members/)
   expect(() => validate({ motions: [{ ...cue, elements: 1.5 }] })).toThrow(/integer/)
   expect(() => validate({ motions: [{ ...cue, at: 'end' }] })).toThrow(/requires a start/)
   expect(() => validate({ motions: [{ ...cue, marker: 'constructor' }] })).toThrow(/unknown marker/)

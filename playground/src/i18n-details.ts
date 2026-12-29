@@ -167,6 +167,7 @@ export const details = {
   "Retraso": "Delay",
   "Duración": "Duration",
   "Escalonado": "Stagger",
+  "Elemento del desfase": "Stagger element",
   "Empezar por": "Start from",
   "El primero": "First",
   "El último": "Last",

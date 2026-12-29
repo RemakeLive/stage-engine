@@ -149,9 +149,9 @@ test('the scene ruler seeks independently and tracks stay aligned on narrow scre
   const desktopCount = await timeline.locator('.seekable span').count()
   await page.setViewportSize({ width: 320, height: 680 })
   await expect.poll(() => timeline.locator('.seekable span').count()).toBeLessThan(desktopCount)
-  await expect(timeline.locator('.names .layer-name button')).toHaveCount(2)
+  await expect(timeline.locator('.names .layer-name .layer-select')).toHaveCount(2)
   const aligned = await timeline.evaluate(element => {
-    const labels = element.querySelectorAll('.names .layer-name button')
+    const labels = element.querySelectorAll('.names .layer-name .layer-select')
     const rows = element.querySelectorAll('.track')
     return element.scrollWidth === element.clientWidth && [...rows].every((row, index) =>
       row.getBoundingClientRect().top === labels[index]!.getBoundingClientRect().top)

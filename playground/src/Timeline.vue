@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from './i18n.ts'
-import { Maximize2, ZoomIn } from '@lucide/vue'
+import { arrangeRows } from './timeline-rows.ts'
+import { ChevronRight, Maximize2, ZoomIn } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { markerTimes, motionDelay, offsetOf, timedMotions, exitLength, motionLength, type Layer, type Motion } from '../../src/index.ts'
 import KeyframeTrack from './KeyframeTrack.vue'
@@ -180,6 +181,7 @@ function grab(event: PointerEvent, layer: Layer, motion: number | null, edge: Ed
   }
   async function finish(event: PointerEvent) {
     if (event.pointerId !== pointerId) return
+    move(event)
     release()
     if (!valid() || !target.isConnected) return cancel()
     // Expanding a motion row on pointerdown would move the clip during the drag.
@@ -210,23 +212,46 @@ function openAtStart(event: Event) {
   }
 }
 
-const { lanes, layer: selectedLayer, markers, motion: selectedMotion } = useKeyframes(studio)
+const { lanes, layer: selectedLayer, markers, member, baseTime, motion: selectedMotion } = useKeyframes(studio)
 const guides = computed(() => [...markers.value].map(([id, ms]) => ({ id, at: ms + (selectedLayer.value?.start ?? 0) })).filter(m => m.at <= length.value))
 const offsets = computed(() => {
   const m = selectedMotion.value
-  if (!m?.elements || !m.spread || m.at === 'end' || typeof m.at === 'number') return []
-  const base = (selectedLayer.value?.start ?? 0) + motionDelay(m, markers.value)
+  const base = baseTime.value
+  if (!m?.elements || !m.spread || base === undefined) return []
   // Render at most 64 representative ticks, including both endpoints.
   const n = Math.min(m.elements, 64)
   const count = m.elements
-  return Array.from({ length: n }, (_, i) => {
-    const index = n === 1 ? 0 : Math.round(i * (count - 1) / (n - 1))
-    return { index, at: base + offsetOf(m, index, count) }
-  }).filter(item => item.at <= length.value)
+  const indices = Array.from({ length: n }, (_, i) => n === 1 ? 0 : Math.round(i * (count - 1) / (n - 1)))
+  if (!indices.includes(member.value)) indices[Math.max(1, Math.min(n - 2, Math.round(member.value * (n - 1) / (count - 1))))] = member.value
+  return indices.map(index => ({ index, at: base + offsetOf(m, index, count) }))
+    .filter(item => item.at >= 0 && item.at <= length.value)
 })
-const motionTop = (i: number) => 34 + (i + (selection.motion !== null && i > selection.motion ? lanes.value.length : 0)) * 26
-const laneTop = computed(() => 34 + ((selection.motion ?? 0) + 1) * 26)
-const rowHeight = (layer: Layer) => (selection.layer === layer.id ? 36 + ((layer.motions?.length ?? 0) + lanes.value.length) * 26 : 36)
+const folded = ref(new Set<string>())
+const motions = computed(() => selectedLayer.value?.motions ?? [])
+const rows = computed(() => arrangeRows(motions.value, folded.value, selection.motion, lanes.value.length))
+const motionTop = (index: number) => rows.value.tops.get(index) ?? 0
+const rowHeight = (layer: Layer) => selection.layer === layer.id ? rows.value.height : 36
+const part = computed(() => studio.objects.current)
+const groupOf = (target: string) => motions.value.find(m => m.channel && (m.target === target || m.members?.includes(target)))?.target
+const activeTarget = computed(() => part.value && groupOf(part.value.id))
+function groupName(target: string) {
+  return activeTarget.value === target ? part.value!.name : studio.objects.items.find(item => item.id === target)?.name ?? target
+}
+function toggle(target: string) {
+  if (!folded.value.delete(target)) folded.value.add(target)
+}
+watch([projectRevision, () => selection.scene, () => selection.layer], () => folded.value.clear())
+watch(selectedMotion, m => {
+  if (m?.channel && m.target) folded.value.delete(m.target)
+})
+watch(() => part.value?.id, async id => {
+  if (!id || selection.motion !== null) return
+  const target = groupOf(id)
+  if (!target) return
+  folded.value.delete(target)
+  await nextTick()
+  viewport.value?.querySelector('.group-name.current')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+})
 const targetOf = (motion: Motion) => motion.name ?? motion.channel ?? motion.target ?? t('capa')
 </script>
 
@@ -237,14 +262,27 @@ const targetOf = (motion: Motion) => motion.name ?? motion.channel ?? motion.tar
         <button :aria-label="t('Ampliar línea de tiempo')" :title="t('Ampliar línea de tiempo')" :disabled="zoom >= 12" @click="magnify(1.5)"><ZoomIn /></button>
         <button :aria-label="t('Ajustar línea de tiempo')" :title="t('Ajustar línea de tiempo')" :disabled="zoom === 1" @click="magnify(0)"><Maximize2 /></button>
       </div>
-      <div v-for="layer in layers" :key="layer.id" class="layer-name">
-        <button :aria-pressed="selection.layer === layer.id" :style="{ height: `${rowHeight(layer)}px`, '--label': labelOf(scene, layer.id) }" @click="run('select', { scene: scene.id, layer: layer.id })"><i class="label" /><span :title="layer.name ?? layer.id">{{ layer.name ?? layer.id }}</span></button>
+      <div v-for="layer in layers" :key="layer.id" class="layer-name"
+        :class="{ active: selection.layer === layer.id }" :style="{ height: rowHeight(layer) + 'px', '--label': labelOf(scene, layer.id) }">
+        <button class="layer-select" :aria-pressed="selection.layer === layer.id" @click="run('select', { scene: scene.id, layer: layer.id })"><i class="label" /><span :title="layer.name ?? layer.id">{{ layer.name ?? layer.id }}</span></button>
         <template v-if="selection.layer === layer.id">
-          <span v-for="(m, i) in layer.motions" :key="i" class="target-name" :style="{ top: motionTop(i) + 1 + 'px' }" :title="m.target ?? m.channel">{{ m.target ?? t('capa') }}</span>
+          <button v-for="group in rows.groups" :key="group.target" class="group-name"
+            :class="{ current: activeTarget === group.target }" :data-target="group.target"
+            :style="{ top: group.top + 1 + 'px' }" :aria-expanded="!folded.has(group.target)"
+            :title="groupName(group.target)" @click="toggle(group.target)">
+            <ChevronRight /><span>{{ groupName(group.target) }}</span><small>{{ group.indices.length }}</small>
+          </button>
+          <template v-for="(m, i) in layer.motions" :key="i">
+            <button v-if="rows.tops.has(i)" class="target-name" :data-motion-index="i" :class="{ nested: m.channel && m.target }"
+              :style="{ top: motionTop(i) + 1 + 'px' }" :title="targetOf(m)" :aria-pressed="selection.motion === i"
+              @click="run('select', { scene: scene.id, layer: layer.id, motion: i })">
+              <span>{{ targetOf(m) }}</span>
+            </button>
+          </template>
+          <div v-if="rows.laneTop" class="lane-labels" :style="{ top: rows.laneTop + 1 + 'px' }">
+            <code v-for="lane in lanes" :key="lane.key" :title="lane.key">{{ lane.key }}</code>
+          </div>
         </template>
-        <div v-if="selection.layer === layer.id" class="lane-labels" :style="{ top: laneTop + 1 + 'px' }">
-          <code v-for="lane in lanes" :key="lane.key" :title="lane.key">{{ lane.key }}</code>
-        </div>
       </div>
     </div>
     <div ref="tracks" class="tracks" @wheel="wheel" :style="{ '--interval': percent(interval) }">
@@ -260,19 +298,24 @@ const targetOf = (motion: Motion) => motion.name ?? motion.channel ?? motion.tar
           <span :title="layer.name ?? layer.id">{{ layer.name ?? layer.id }}<b v-if="selection.layer === layer.id && studio.objects.current"> › {{ studio.objects.current.name }}</b></span>
           <i class="edge" @pointerdown.stop="grab($event, layer, null, 'start')" /><i class="edge end" @pointerdown.stop="grab($event, layer, null, 'end')" />
         </div>
-        <div v-for="(motion, i) in layer.motions" :key="i" class="motion" :data-channel="motion.channel" :class="{ selected: selection.layer === layer.id && selection.motion === i, exit: motion.at === 'end', step: typeof motion.at === 'number' }" :style="{ ...(selection.layer === layer.id && { top: `${motionTop(i)}px` }), ...motionBounds(layer, motion) }" :title="`${targetOf(motion)}: ${Object.keys(motion.properties).join(', ')}`"
+        <template v-if="selection.layer === layer.id">
+          <div v-for="group in rows.groups" :key="group.target" class="group-band" :style="{ top: group.top + 'px' }">
+            <i v-for="i in group.indices" :key="i" :style="motionBounds(layer, layer.motions![i]!)" />
+          </div>
+        </template>
+        <div v-for="(motion, i) in layer.motions" :key="i" v-show="selection.layer !== layer.id || rows.tops.has(i)" class="motion" :data-channel="motion.channel" :class="{ selected: selection.layer === layer.id && selection.motion === i, exit: motion.at === 'end', step: typeof motion.at === 'number' }" :style="{ ...(selection.layer === layer.id && { top: `${motionTop(i)}px` }), ...motionBounds(layer, motion) }" :title="`${targetOf(motion)}: ${Object.keys(motion.properties).join(', ')}`"
           :role="selection.layer === layer.id ? 'button' : undefined" :tabindex="selection.layer === layer.id ? 0 : undefined"
           @keydown.enter.prevent="run('select', { scene: scene.id, layer: layer.id, motion: i })"
           @keydown.space.stop.prevent="run('select', { scene: scene.id, layer: layer.id, motion: i })"
           @pointerdown="grab($event, layer, i, 'move')">
           <template v-if="selection.layer === layer.id"><span>{{ typeof motion.at === 'number' ? `${motion.at} · ` : '' }}{{ targetOf(motion) }} <small>{{ Object.keys(motion.properties).join(', ') }}</small></span><i v-if="motion.repeat !== 'infinite'" class="edge end" @pointerdown.stop="grab($event, layer, i, 'end')" /></template>
         </div>
-        <template v-if="selection.layer === layer.id && selection.motion !== null">
-          <i v-for="tick in offsets" :key="tick.index" class="stagger-tick"
+        <template v-if="selection.layer === layer.id && selection.motion !== null && rows.tops.has(selection.motion)">
+          <i v-for="tick in offsets" :key="tick.index" class="stagger-tick" :class="{ current: tick.index === member }"
             :style="{ top: motionTop(selection.motion) + 18 + 'px', left: percent(tick.at) }"
             :title="t('Elemento {index} · {time} ms', { index: tick.index + 1, time: +tick.at.toFixed(2) })" />
         </template>
-        <KeyframeTrack v-if="selection.layer === layer.id && lanes.length" :studio="studio" :length="length" :top="laneTop" :interval="interval" />
+        <KeyframeTrack v-if="selection.layer === layer.id && rows.laneTop && lanes.length" :studio="studio" :length="length" :top="rows.laneTop" :interval="interval" />
       </div>
       <div v-for="guide in guides" :key="guide.id" class="marker-guide" :style="{ left: percent(guide.at) }"><span>{{ guide.id }}</span></div>
       <div v-if="now !== null" class="head" :style="{ left: percent(now) }" />
@@ -303,9 +346,10 @@ const targetOf = (motion: Motion) => motion.name ?? motion.channel ?? motion.tar
 }
 .names { position: sticky; left: 0; z-index: 6; background: var(--panel); border-right: 1px solid var(--line) }
 .layer-name { position: relative }
-.lane-labels { position: absolute; inset-inline: 16px 8px; pointer-events: none }
+.layer-name.active { background: var(--raised) }
+.lane-labels { position: absolute; inset-inline: 36px 8px; pointer-events: none }
 .lane-labels code { display: block; line-height: 26px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted) }
-.target-name { position: absolute; inset-inline: 18px 6px; color: var(--muted); font-size: 11px; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none }
+.stagger-tick.current { z-index: 4; width: 3px; height: 10px; transform: translateY(-5px); background: var(--text) }
 .stagger-tick { position: absolute; width: 2px; height: 5px; z-index: 3; background: var(--label); pointer-events: none }
 .marker-guide { position: absolute; pointer-events: none; top: 30px; bottom: 0; border-left: 1px dashed var(--accent); z-index: 3 }
 .marker-guide span { position: absolute; top: -1px; left: 0; color: var(--accent-text); background: var(--panel); font-size: 10px; padding-inline: 4px; max-width: 80px; overflow: hidden; text-overflow: ellipsis }
@@ -328,6 +372,21 @@ const targetOf = (motion: Motion) => motion.name ?? motion.channel ?? motion.tar
   scroll-margin-top: 30px;
 }
 .names .label { margin-top: 4px }
+.names .layer-select { height: 36px }
+.names .group-name, .names .target-name {
+  position: absolute; inset-inline: 0; align-items: center; gap: 5px; padding: 0 8px;
+  height: 24px; border: 0; color: var(--muted); font-size: 11px; white-space: nowrap;
+}
+.names .group-name { color: var(--text); font-weight: 600 }
+.names .group-name svg { width: 13px; height: 13px; flex: none }
+.names .group-name[aria-expanded=true] svg { transform: rotate(90deg) }
+.names .group-name small { margin-left: auto }
+.names .group-name.current { color: var(--accent-text) }
+.names .target-name.nested { padding-left: 26px }
+.names .target-name[aria-pressed=true] { color: var(--text); background: var(--hover) }
+.names .target-name:hover, .names .group-name:hover { background: var(--hover) }
+.group-band { position: absolute; inset-inline: 0; height: 24px; background: var(--panel); pointer-events: none; overflow: hidden }
+.group-band i { position: absolute; top: 10px; height: 4px; border-radius: 2px; background: var(--label); opacity: .65 }
 .names button span { overflow: hidden; text-overflow: ellipsis }
 .names button[aria-pressed=true] { background: var(--raised); font-weight: 650 }
 .names button:focus-visible { outline-offset: -2px }
