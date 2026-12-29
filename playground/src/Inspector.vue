@@ -7,6 +7,7 @@ import Curve from './Curve.vue'
 import KeyframeEditor from './KeyframeEditor.vue'
 import { useKeyframes } from './keyframes.ts'
 import Effects from './Effects.vue'
+import LayoutScope from './LayoutScope.vue'
 import Field from './Field.vue'
 import JsonField from './JsonField.vue'
 import PropertyControls from './PropertyControls.vue'
@@ -16,7 +17,7 @@ import { fromText, toText } from './json.ts'
 import type { Studio } from './studio.ts'
 
 const { studio, view } = defineProps<{ studio: Studio; view: 'design' | 'motion' }>()
-const { document, selection, run } = studio
+const { layout: document, selection, run } = studio
 
 const { scene, layer, motion, point } = useKeyframes(studio)
 const controls = computed(() => document.value.components[layer.value?.component ?? '']?.controls ?? {})
@@ -196,6 +197,7 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
     </details>
     <details open>
       <summary><h3>{{ t('Posición') }}</h3><ChevronDown /></summary>
+      <LayoutScope :studio="studio" :layer="layer" />
       <div class="buttons alignment"><button v-for="[axis, at, title, icon] in alignButtons" :key="title" class="icon" :aria-label="t(title)" :title="t(title)" @click="align(axis, at)"><component :is="icon" /></button><i class="gap" />
         <button class="icon" :aria-label="t('Traer adelante')" :title="t('Traer adelante')" :disabled="scene.layers.at(-1) === layer" @click="updateLayer({}, scene.layers.indexOf(layer) + 1)"><BringToFront /></button>
         <button class="icon" :aria-label="t('Enviar atrás')" :title="t('Enviar atrás')" :disabled="scene.layers[0] === layer" @click="updateLayer({}, scene.layers.indexOf(layer) - 1)"><SendToBack /></button>

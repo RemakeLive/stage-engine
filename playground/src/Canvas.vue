@@ -9,7 +9,7 @@ import type { Studio } from './studio.ts'
 
 const { studio } = defineProps<{ studio: Studio }>()
 const emit = defineEmits<{ library: [] }>()
-const { document, selection, run, state, locked, place, bundle, loading, projectRevision } = studio
+const { layout: document, selection, run, state, locked, place, bundle, loading, projectRevision } = studio
 const area = ref<HTMLElement>()
 const viewport = ref<HTMLElement>()
 const stage = ref<HTMLElement>()
