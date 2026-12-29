@@ -1,4 +1,5 @@
 export type Easing = (progress: number) => number
+export const DEFAULT_MOTION_EASING = 'outCubic'
 
 const bounceOut: Easing = t => {
   if (t < 1 / 2.75) return 7.5625 * t * t

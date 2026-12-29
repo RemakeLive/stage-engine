@@ -76,6 +76,32 @@ test('adding an existing property preserves its data and focuses it without reco
   expect((await readLayer(page)).motions![2]!.properties).toMatchObject({ opacity: [0, 1], x: [0, -960] })
 })
 
+test('structured property edits keep an invalid draft and leave the saved value intact', async ({ page }) => {
+  await page.getByRole('tab', { name: 'Diseño', exact: true }).click()
+  const property = page.locator('[data-property=lines]')
+  const field = property.locator('textarea')
+  const root = page.frameLocator('.stage iframe').locator('[data-layer=title] .stage-root')
+  const initial = (await readLayer(page)).props!.lines
+  for (const draft of ['["Onda","Corta",]', '{"first":"Onda"}']) {
+    await field.fill(draft)
+    await field.blur()
+    expect((await readLayer(page)).props!.lines).toEqual(initial)
+    expect((await command(page, 'get_state')).canUndo).toBe(false)
+    await expect(field).toHaveValue(draft)
+    await expect(field).toHaveAttribute('aria-invalid', 'true')
+    await expect(property).toContainText('JSON')
+    await expect(root).toContainText('OndaCorta')
+  }
+
+  await field.fill('["Pulso","Corto"]')
+  await field.blur()
+  expect((await readLayer(page)).props!.lines).toEqual(['Pulso', 'Corto'])
+  await expect(field).not.toHaveAttribute('aria-invalid', 'true')
+  await expect(root).toContainText('PulsoCorto')
+  await command(page, 'undo')
+  expect((await readLayer(page)).props!.lines).toEqual(initial)
+})
+
 test('alignment uses the transformed bounding box on both axes at different zoom levels', async ({ page }) => {
   for (const rotate of [0, 37]) {
     if (rotate) await page.getByRole('button', { name: 'Alejar', exact: true }).click()
@@ -116,6 +142,53 @@ async function drag(page: Page, bar: Locator, ms: number, duration: number, hand
   for (const key of ['width', 'x'] as const) expect(Math.abs(preview[key] - after[key]) * unit).toBeLessThan(1)
   return { duration: Math.round(after.width * unit), shift: Math.round((after.x - before.x) * unit) }
 }
+
+test('moving an exit uses its available delay without moving sibling exits', async ({ page }) => {
+  const motion = { at: 'end', duration: 300, properties: { opacity: [1, 0] }, ease: 'linear' }
+  await command(page, 'add_motion', { ...title, motion })
+  const exits = page.locator('.track.chosen .motion.exit')
+  const root = page.frameLocator('.stage iframe').locator('[data-layer=title] .stage-root')
+  await command(page, 'seek', { time: 3000 })
+  const opacity = await root.evaluate(element => element.style.opacity)
+  const before = (await readLayer(page)).motions
+
+  expect(await drag(page, exits.first(), 200, 3400)).toEqual({ duration: 450, shift: 0 })
+  expect((await readLayer(page)).motions).toEqual(before)
+  await expect(root).toHaveCSS('opacity', opacity)
+
+  const longest = await exits.first().boundingBox()
+  expect(await drag(page, exits.last(), 200, 3400)).toEqual({ duration: 300, shift: 150 })
+  expect((await readLayer(page)).motions?.slice(2)).toEqual([before![2], { ...motion, delay: 150 }])
+  expect(await exits.first().boundingBox()).toMatchObject({ x: longest!.x, width: longest!.width })
+
+  expect(await drag(page, exits.last(), -300, 3400)).toEqual({ duration: 300, shift: -150 })
+  expect((await readLayer(page)).motions?.slice(2)).toEqual([before![2], { ...motion, delay: 0 }])
+  expect(await exits.first().boundingBox()).toMatchObject({ x: longest!.x, width: longest!.width })
+  await expect(root).toHaveCSS('opacity', opacity)
+})
+
+test('the inspector and player share the default motion curve and honor an explicit curve', async ({ page }) => {
+  await page.locator('.track.chosen .motion.exit').click()
+  const field = page.getByLabel('Curva', { exact: true })
+  const path = page.locator('.easing > .curve path:last-child')
+  const root = page.frameLocator('.stage iframe').locator('[data-layer=title] .stage-root')
+  const midpoint = async () => (await path.getAttribute('d'))!.split('L')[40]
+
+  await field.fill('')
+  await field.blur()
+  expect((await readLayer(page)).motions![2]!.ease).toBeUndefined()
+  await command(page, 'seek', { time: 3175 })
+  await expect(field).toHaveAttribute('placeholder', 'outCubic')
+  expect(await midpoint()).toBe('50 12.50')
+  await expect(root).toHaveCSS('translate', '-840px')
+
+  await field.fill('linear')
+  await field.blur()
+  expect((await readLayer(page)).motions![2]!.ease).toBe('linear')
+  await command(page, 'seek', { time: 3175 })
+  expect(await midpoint()).toBe('50 50.00')
+  await expect(root).toHaveCSS('translate', '-480px')
+})
 
 test('a resize edits total motion time, preserving spread and repeat count', async ({ page }) => {
   const motion = page.locator('.track.chosen .motion').nth(1)
