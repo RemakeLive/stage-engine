@@ -8,6 +8,8 @@ import Curve from './Curve.vue'
 import KeyframeEditor from './KeyframeEditor.vue'
 import { useKeyframes } from './keyframes.ts'
 import Effects from './Effects.vue'
+import Variants from './Variants.vue'
+import { variantControls, variantFor } from '../../src/core/variants.ts'
 import GroupLayout from './GroupLayout.vue'
 import LayoutScope from './LayoutScope.vue'
 import Field from './Field.vue'
@@ -23,13 +25,18 @@ const { studio, view } = defineProps<{ studio: Studio; view: 'design' | 'motion'
 const { layout: document, selection, run } = studio
 
 const { scene, layer, markers, motion, point } = useKeyframes(studio)
-const controls = computed(() => document.value.components[layer.value?.component ?? '']?.controls ?? {})
 const picked = computed(() => studio.objects.current?.id)
 const layerControls = computed(() => Object.fromEntries(Object.entries(controls.value).filter(([, control]) => !control.object)))
 const objectControls = computed(() => Object.fromEntries(Object.entries(controls.value).filter(([, control]) => control.object && control.object === picked.value)))
 // Also expose hidden or unmounted objects so an override that hides its own target can be reset.
 const otherControls = computed(() => Object.fromEntries(Object.entries(controls.value).filter(([, control]) => control.object && control.object !== picked.value)))
 const showOthers = ref(false)
+const controls = computed(() => {
+  const row = layer.value
+  if (!row) return {}
+  const preset = row.variant && variantFor(document.value.variants, row, studio.sampleFor(selection.scene))
+  return variantControls(document.value.components[row.component]?.controls, preset || undefined) ?? {}
+})
 const extraProps = computed(() => Object.fromEntries(Object.entries(layer.value?.props ?? {}).filter(([name]) => !Object.hasOwn(controls.value, name))))
 const signal = computed(() => (typeof scene.value?.start === 'object' ? scene.value.start : undefined))
 const targets = computed(() => {
@@ -245,6 +252,7 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
       <Field :label="t('Rotación')" type="slider" :min="-180" :max="180" :step="1" :value="layer.rotate" placeholder="0" @input="preview({ rotate: $event })" @change="updateLayer({ rotate: $event })" />
       <Field :label="t('Opacidad')" type="slider" :min="0" :max="1" :step="0.01" :value="layer.opacity" placeholder="1" @input="preview({ opacity: $event })" @change="updateLayer({ opacity: $event })" />
     </details>
+    <Variants v-if="Object.keys(controls).length" :key="propContext" :studio="studio" :scene="scene.id" :layer="layer" />
     <GroupLayout :studio="studio" :scene="scene" :layer="layer" />
     <details>
       <summary><h3>{{ t('Tiempo y componente') }}</h3><ChevronDown /></summary>

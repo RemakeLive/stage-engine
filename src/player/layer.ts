@@ -1,5 +1,6 @@
 import { createApp, h, nextTick, shallowReactive, type App, type Component } from 'vue'
 import { layerKey, stageKey, type LayerContext, type StageActions } from '../component.ts'
+import { variantControls, variantFor } from '../core/variants.ts'
 import { resolveProps } from '../core/data.ts'
 import { sceneEnd, type Run } from '../core/director.ts'
 import { timedMotions } from '../core/markers.ts'
@@ -85,8 +86,8 @@ export class LayerView {
     this.root.style.justifyItems = layer.justify ?? 'stretch'
     this.root.style.alignItems = layer.align ?? 'stretch'
     shadow.append(this.root)
-    this.controls = host.controls
-    this.props = shallowReactive(resolveProps(layer.props, run.data, host.controls)) as Record<string, unknown>
+    this.controls = variantControls(host.controls, variantFor(host.document.variants, layer, run.data))
+    this.props = shallowReactive(resolveProps(layer.props, run.data, this.controls)) as Record<string, unknown>
     this.app = createApp({ render: () => h(host.component, this.props) })
     this.app.config.errorHandler = error => host.fail(error)
     this.app.provide(layerKey, this.context)
