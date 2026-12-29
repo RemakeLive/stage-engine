@@ -9,7 +9,7 @@ import { highlight } from './highlight.ts'
 import type { Studio } from './studio.ts'
 
 const { studio } = defineProps<{ studio: Studio }>()
-const emit = defineEmits<{ pick: [name: string] }>()
+const emit = defineEmits<{ pick: [name: string]; drafts: [pending: boolean] }>()
 const file = defineModel<string>({ required: true })
 const { document, bundle, selection, run } = studio
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
@@ -39,6 +39,7 @@ const compiled = computed(() => (view.value === 'source' ? '' : (bundle.value?.c
 const shown = computed(() => (view.value === 'source' ? text.value : compiled.value))
 const colored = computed(() => `${highlight(shown.value)}\n`)
 // Selection changes never overwrite pending edits, even when two files are identical.
+watch(() => drafts.size > 0, value => emit('drafts', value))
 watch(studio.projectRevision, () => drafts.clear())
 watch(document, (next, previous) => {
   // rename_component keeps the same source and position, including on undo/redo.

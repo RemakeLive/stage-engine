@@ -25,6 +25,7 @@ const translations = {
   "Descartar borrador": "Discard draft",
   "El archivo cambió": "File changed",
   "El archivo cambió. ¿Sobrescribir los cambios con este borrador?": "The file changed. Overwrite the changes with this draft?",
+  "Hay cambios de código sin aplicar": "Unapplied code changes",
   "Sin aplicar": "Unapplied",
   "Cargando proyecto…": "Loading project…",
   "Compilando…": "Compiling…",
