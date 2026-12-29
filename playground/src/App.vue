@@ -243,6 +243,11 @@ async function shortcut(event: KeyboardEvent) {
   const key = event.key.toLowerCase()
   if (help.value?.open) return
   if (key === 'escape') {
+    if (!menu.value && studio.objects.current && !(event.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) {
+      event.preventDefault()
+      studio.objects.up()
+      return
+    }
     closeProject()
     wide.value = false
     return
@@ -272,13 +277,16 @@ async function shortcut(event: KeyboardEvent) {
   }
   if ((event.target as HTMLElement).closest('input, textarea, select, summary, [contenteditable]')) return
   const place = selection.layer && { scene: selection.scene, layer: selection.layer }
-  if (command && (key === 'z' || key === 'y')) {
+  if (key === 'enter' && !command && selection.motion === null && studio.objects.items.length && !(event.target as HTMLElement).closest('button')) {
+    event.preventDefault()
+    studio.objects.down()
+  } else if (command && (key === 'z' || key === 'y')) {
     event.preventDefault()
     run(event.shiftKey || key === 'y' ? 'redo' : 'undo')
   } else if (command && key === 'd' && place) {
     event.preventDefault()
     run('duplicate_layer', place)
-  } else if ((key === 'delete' || key === 'backspace') && place) {
+  } else if ((key === 'delete' || key === 'backspace') && place && !studio.objects.current) {
     run('remove_layer', place)
   } else if (place && key.startsWith('arrow') && !(event.target as HTMLElement).closest('button')) {
     event.preventDefault()
