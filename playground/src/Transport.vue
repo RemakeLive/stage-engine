@@ -3,14 +3,14 @@ import { computed, ref, watch } from 'vue'
 import { t } from './i18n.ts'
 import { Brackets, Pause, Play, SkipBack, SkipForward, StepBack, Zap } from '@lucide/vue'
 import type { Studio } from './studio.ts'
-import { timelineDuration } from './position.ts'
+import { previewDuration } from './position.ts'
 const { studio, playing } = defineProps<{ studio: Studio; playing: boolean }>()
 const emit = defineEmits<{ restart: []; toggle: [] }>()
 const { state, samples, run, playbackRange, projectRevision } = studio
 const pendingTime = ref<number>()
 const displayedTime = computed(() => pendingTime.value ?? state.value?.time ?? 0)
 let activeSeek: { time: number } | undefined
-const duration = computed(() => timelineDuration(studio.document.value))
+const duration = computed(() => previewDuration(studio.document.value))
 const start = ref(0)
 const end = ref<number>()
 const rangeMenu = ref<HTMLDetailsElement>()

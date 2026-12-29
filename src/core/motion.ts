@@ -83,7 +83,7 @@ function valueAt(segments: Segment[], progress: number) {
   return segment.value(segment.ease(Math.min(1, Math.max(0, local))))
 }
 
-function offsetOf({ spread = 0, spreadFrom = 'first' }: Motion, index: number, count: number) {
+export function offsetOf({ spread = 0, spreadFrom = 'first' }: Motion, index: number, count: number) {
   if (!spread || count < 2) return 0
   const position = index / (count - 1)
   if (spreadFrom === 'last') return spread * (1 - position)

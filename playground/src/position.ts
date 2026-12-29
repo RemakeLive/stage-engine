@@ -1,4 +1,4 @@
-import { motionLength, sceneExitLength, type Json, type Scene, type SceneInput, type StageBundle, type StageState } from '../../src/index.ts'
+import { timedMotions, motionLength, sceneExitLength, type Json, type Scene, type SceneInput, type StageBundle, type StageState } from '../../src/index.ts'
 import type { PlayerCall, PlayerMethod, StagePlayer } from '../../src/player/index.ts'
 
 type Outline = StageBundle['document']
@@ -29,6 +29,11 @@ export function timelineDuration(document: Outline) {
   const scenes = durations(document)
   return scenes.length && scenes.every(scene => scene.duration != null && !scene.loop)
     ? scenes.reduce((time, scene) => time + scene.duration!, 0) : null
+}
+/** One standalone loop can preview a subrange without becoming a finite sequence. */
+export function previewDuration(document: Outline) {
+  const scenes = durations(document)
+  return scenes.length === 1 ? scenes[0]!.duration ?? null : timelineDuration(document)
 }
 export const isTimeline = (document: Outline) => timelineDuration(document) !== null
 const offset = (document: Outline, index: number) => durations(document).slice(0, index).reduce((total, scene) => total + scene.duration!, 0)
@@ -95,7 +100,7 @@ export function restorePosition(player: StagePlayer, document: Outline, { curren
 
 /** An instant at which every entrance has finished and no exit has started. */
 export function restTime(scene: Scene) {
-  const ends = scene.layers.map(layer => (layer.start ?? 0) + Math.max(0, ...(layer.motions ?? [])
+  const ends = scene.layers.map(layer => (layer.start ?? 0) + Math.max(0, ...timedMotions(layer)
     .filter(motion => motion.at === undefined || motion.at === 'start')
     .map(motion => (motion.repeat === 'infinite' ? (motion.delay ?? 0) : motionLength(motion)))))
   const entered = Math.max(0, ...ends)

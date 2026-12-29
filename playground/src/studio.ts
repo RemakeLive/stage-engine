@@ -12,7 +12,7 @@ import { layerControls } from '../../src/control/commands.ts'
 import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, restoreStyles, shortenStyles } from './commands.ts'
 import { blocks, type BlockName } from '../../examples/blocks/index.ts'
 import { loadExample } from './examples.ts'
-import { isTimeline, positionCalls, readPosition, restTime, seekScene, timelineDuration } from './position.ts'
+import { isTimeline, positionCalls, readPosition, restTime, seekScene, previewDuration } from './position.ts'
 
 export interface LogEntry {
   id: number
@@ -236,7 +236,7 @@ export function createStudio(inFrame = false) {
     const result = await compile(next, sources)
     const position = keepPosition && bundle.value && state.value && readPosition(bundle.value.document, state.value, inputs)
     const range = keepPosition && playbackRange.value
-    const restoredRange = range && range.end <= (timelineDuration(result.document) ?? 0) ? range : null
+    const restoredRange = range && range.end <= (previewDuration(result.document) ?? 0) ? range : null
     // Retry failed previews, and restart when the user explicitly opens a document.
     const unchanged = keepPosition && !!player && !loadFailed && !failures.value.length && sameBundle(result)
     const rename = sceneRename(edit)
@@ -443,8 +443,10 @@ export function createStudio(inFrame = false) {
       if (scene) findScene(document.value, scene)
       const row = layer !== null && findLayer(document.value, { scene, layer })
       if (motion !== null && (!row || !row.motions?.[motion])) throw new Error(`No existe el movimiento ${motion} en la capa "${layer}"`)
-      objects.choose()
+      const track = row && motion !== null ? row.motions?.[motion] : undefined
       Object.assign(selection, { scene, layer, motion: layer === null ? null : motion })
+      // Changing the selected layer synchronously clears its old object list.
+      objects.choose(track?.channel ? track.target : undefined)
     },
     play: () => player!.play(),
     pause: () => player!.pause(),
@@ -476,7 +478,7 @@ export function createStudio(inFrame = false) {
       player!.setRate(rate)
     },
     set_playback_range({ start, end }) {
-      const limit = timelineDuration(bundle.value!.document)
+      const limit = previewDuration(bundle.value!.document)
       if ((start !== undefined || end !== undefined) &&
         (limit === null || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end > limit || end <= start)) {
         throw new Error('El tramo debe quedar dentro de una secuencia finita y tener una duración mayor que cero.')

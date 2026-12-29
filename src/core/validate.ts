@@ -1,3 +1,5 @@
+import { markerTimes, motionDelay } from './markers.ts'
+import type { Layer, Motion } from './types.ts'
 import { parseEasing } from './easing.ts'
 import { acceptsControl, isBinding } from './data.ts'
 import { groupFields, layoutFields, layoutKey } from './layout.ts'
@@ -64,8 +66,14 @@ function json(value: unknown, path: string, depth = 0): void {
 }
 
 function motion(value: unknown, path: string) {
-  const row = fields(value, path, ['target', 'at', 'delay', 'duration', 'ease', 'spread', 'spreadFrom', 'repeat', 'alternate', 'properties'])
-  optional(row, path, ['target'], identifier)
+  const row = fields(value, path, ['name', 'channel', 'elements', 'marker', 'target', 'at', 'delay', 'duration', 'ease', 'spread', 'spreadFrom', 'repeat', 'alternate', 'properties'])
+  optional(row, path, ['target', 'channel', 'marker'], identifier)
+  optional(row, path, ['name'], text)
+  if (row.elements !== undefined) {
+    if (!row.channel) fail(path + '.elements', 'requires a component channel')
+    count(row.elements, path + '.elements')
+  }
+  if (row.marker && row.at !== undefined && row.at !== 'start') fail(path + '.marker', 'requires a start motion')
   optional(row, path, ['at'], (at, where) => at === 'start' || at === 'end' || count(at, where))
   range(0)(row.duration, `${path}.duration`)
   optional(row, path, ['delay', 'spread'], range(0))
@@ -171,7 +179,7 @@ function validateGroups(value: unknown, path: string, ids: Set<string>) {
 }
 
 function layer(value: unknown, path: string, components: Fields) {
-  const row = fields(value, path, ['id', 'name', 'component', 'hidden', 'start', 'end', ...layoutFields, 'layouts', 'props', 'motions'])
+  const row = fields(value, path, ['id', 'name', 'component', 'hidden', 'start', 'end', ...layoutFields, 'layouts', 'props', 'motions', 'markers'])
   const component = text(row.component, `${path}.component`)
   if (!Object.hasOwn(components, component)) fail(`${path}.component`, `there is no component "${component}"`)
   optional(row, path, ['name'], text)
@@ -195,7 +203,32 @@ function layer(value: unknown, path: string, components: Fields) {
       } else json(isBinding(prop) ? (prop.default ?? null) : prop, where)
     }
   }
-  if (row.motions !== undefined) list(row.motions, `${path}.motions`).forEach((item, i) => motion(item, `${path}.motions[${i}]`))
+  if (row.markers !== undefined) {
+    for (const [id, item] of Object.entries(fields(row.markers, path + '.markers'))) {
+      const at = path + '.markers.' + id
+      identifier(id, at)
+      if (typeof item === 'number') range(0)(item, at)
+      else {
+        const anchor = fields(item, at, ['after', 'offset'])
+        identifier(anchor.after, at + '.after')
+        finite(anchor.offset, at + '.offset')
+      }
+    }
+  }
+  let times: Map<string, number>
+  try { times = markerTimes(row.markers as Layer['markers']) }
+  catch (error) { fail(path + '.markers', String(error)) }
+  const channels = new Set<string>()
+  if (row.motions !== undefined) list(row.motions, path + '.motions').forEach((item, i) => {
+    const where = `${path}.motions[${i}]`
+    motion(item, where)
+    const m = item as Motion
+    if (m.marker && !times.has(m.marker)) fail(where + '.marker', 'unknown marker ' + m.marker)
+    range(0)(motionDelay(m, times), where + '.delay')
+    if (!m.channel) return
+    if (channels.has(m.channel)) fail(where + '.channel', 'duplicate component channel')
+    channels.add(m.channel)
+  })
 }
 
 function unique(rows: unknown[], path: string) {
