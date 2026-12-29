@@ -108,3 +108,120 @@ test('mirrors the selected scene with its sample, including when a layer no long
   await port.evaluate(channel => channel.postMessage({ type: 'signal', name: 'follow', data: { name: 'Olivia' } }))
   expect(await mirror()).toEqual({ type: 'preview', scene: 'alert', data: { name: 'Olivia' } })
 })
+
+test('the host follows the open source even when the current scene has no instance', async ({ page }) => {
+  const { frame, port } = await openStudio(page, true, '&examples=0', { scene: 'live', layer: 'score' })
+  const messages = await port.evaluateHandle(channel => {
+    const events: { component?: string; layer: string | null; edited: boolean }[] = []
+    channel.onmessage = ({ data }) => {
+      if (data.type === 'project') events.push({
+        component: data.component, layer: data.selection.layer,
+        edited: data.document.components.alert.source.includes('Sample QA'),
+      })
+    }
+    return events
+  })
+  const last = () => messages.evaluate(events => events.at(-1))
+  await frame.getByRole('tab', { name: 'Código' }).click()
+  const file = frame.getByLabel('Archivo', { exact: true })
+  await file.selectOption('alert')
+  await expect.poll(last).toEqual({ component: 'alert', layer: null, edited: false })
+  const source = frame.getByLabel('Código fuente')
+  await source.fill((await source.inputValue()).replace('{{ label }}', 'Sample QA {{ label }}'))
+  await frame.getByRole('button', { name: 'Aplicar' }).click()
+  await expect.poll(last).toEqual({ component: 'alert', layer: null, edited: true })
+  await file.selectOption('gift')
+  await expect.poll(last).toMatchObject({ component: 'gift', layer: null })
+  await port.evaluate(channel => channel.postMessage({ type: 'snapshot' }))
+  await expect.poll(() => messages.evaluate(events => events.filter(item => item.component === 'gift').length)).toBeGreaterThan(1)
+  await file.selectOption('ticker')
+  await expect.poll(last).toMatchObject({ component: 'ticker', layer: 'ticker' })
+})
+
+test('mirroring an alert keeps the visible input until the next signal leaves the queue', async ({ page }) => {
+  const { frame, port } = await openStudio(page, true, '', { scene: 'alert', layer: 'alert' })
+  const preview = await port.evaluate(channel => new Promise(resolve => {
+    channel.onmessage = ({ data }) => { if (data.type === 'preview') resolve(data) }
+    for (const name of ['Ada', 'Leo']) channel.postMessage({ type: 'signal', name: 'follow', data: { name } })
+    channel.postMessage({ type: 'test', mirror: true })
+  }))
+  await expect(frame.frameLocator('iframe').locator('[data-layer="alert"] h2')).toHaveText('Ada')
+  expect(preview).toEqual({ type: 'preview', scene: 'alert', data: { name: 'Ada' } })
+})
+
+test('restoring a repeated scene after a change keeps the same occurrence', async ({ page }) => {
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  const state = await page.evaluate(async () => {
+    const control = (window as any).stageControl
+    await control.execute('pause')
+    await control.execute('set_sequence', { scenes: ['tuner', 'tuner'] })
+    const doc = await control.execute('get_document')
+    const duration = doc.scenes.find((scene: { id: string }) => scene.id === 'tuner').duration
+    await control.execute('seek', { time: duration + 600 })
+    await control.execute('update_scene', { scene: 'tuner', changes: { name: 'Changed' } })
+    return (await control.execute('get_state')).state
+  })
+  expect(state).toMatchObject({ index: 1, scene: 'tuner', playing: false })
+})
+
+test('the first real signal replaces a playing sample even after the alert is renamed', async ({ page }) => {
+  await page.goto('/#overlay')
+  await page.waitForFunction(() => 'stageControl' in window)
+  const state = await page.evaluate(async () => {
+    const control = (window as any).stageControl
+    await control.execute('preview_scene', { scene: 'alert' })
+    await control.execute('update_scene', { scene: 'alert', changes: { id: 'renamed' } })
+    await control.execute('play')
+    await control.execute('send_signal', { name: 'follow', data: { name: 'Ada' } })
+    await control.execute('pause')
+    return (await control.execute('get_state')).state
+  })
+  expect(state.queued).toBe(0)
+  await expect(page.frameLocator('.stage iframe').locator('[data-layer="alert"] h2')).toHaveText('Ada')
+})
+
+test('replacing a playing sample preserves exits of unrelated scenes', async ({ page }) => {
+  await page.goto('/#overlay')
+  await page.waitForFunction(() => 'stageControl' in window)
+  const state = await page.evaluate(async () => {
+    const { execute } = (window as any).stageControl
+    await execute('preview_scene', { scene: 'alert' })
+    // Keep the gift's exit in progress while the real follow replaces the sample.
+    await execute('set_rate', { rate: 0.01 })
+    await execute('play')
+    await execute('show_scene', { scene: 'gift' })
+    await execute('hide_scene', { scene: 'gift' })
+    return (await execute('send_signal', { name: 'follow', data: { name: 'Ada' } })).state
+  })
+  expect(state).toMatchObject({ playing: true, queued: 0 })
+  expect(state.active).toContainEqual(expect.objectContaining({ scene: 'gift' }))
+  await expect(page.frameLocator('.stage iframe').locator('[data-layer="alert"] h2')).toHaveText('Ada')
+})
+
+test('editing preserves active and queued alert data without reviving duplicate or ignored events', async ({ page }) => {
+  await page.goto('/#overlay')
+  await page.waitForFunction(() => 'stageControl' in window)
+  const cmd = (name: string, args = {}) => page.evaluate(([name, args]) =>
+    (window as any).stageControl.execute(name, args), [name, args] as const)
+  const send = (name: string, id: string) => cmd('send_signal', { name: 'follow', data: { name }, id })
+  const visible = page.frameLocator('.stage iframe').locator('[data-layer="alert"] h2')
+  await cmd('pause')
+  await send('Ada', 'a')
+  await send('Leo', 'b')
+  await send('Invalid', 'b')
+  await cmd('preview_scene', { scene: 'alert' })
+  await cmd('update_document', { changes: { name: 'Edited' } })
+  await expect(visible).toHaveText('Ada')
+  expect((await send('Still invalid', 'b')).matched).toEqual([])
+  expect((await cmd('get_state')).state.queued).toBe(1)
+  await cmd('seek', { scene: 'alert', time: 4999 })
+  await cmd('play')
+  await expect(visible).toHaveText('Leo')
+  await cmd('pause')
+  await cmd('update_scene', { scene: 'alert', changes: { overlap: 'ignore' } })
+  await send('Ignored', 'c')
+  await cmd('update_document', { changes: { name: 'Revised' } })
+  expect((await cmd('get_state')).state.queued).toBe(0)
+  await expect(visible).toHaveText('Leo')
+})

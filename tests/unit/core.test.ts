@@ -138,6 +138,22 @@ describe('director', () => {
     expect(director.runs).toEqual([])
   })
 
+  test('immediate hide only skips the requested exit and emits leave once', () => {
+    const layers = [{ id: 'card', component: 'a', motions: [exit('fade', { duration: 200 })] }]
+    const { director, events } = direct([scene('sample', { layers, duration: 1000, overlap: 'queue' }), scene('other', { layers })])
+    director.show('sample')
+    director.show('sample')
+    director.show('other')
+    director.hide('other')
+    director.hide('sample', { immediate: true })
+    expect(director.state()).toMatchObject({ active: [{ scene: 'other' }], queued: 0 })
+    director.advance(100)
+    expect(director.runs[0]!.time).toBe(100)
+    director.hide('other', { immediate: true })
+    expect(director.runs).toEqual([])
+    expect(events.filter(event => event.type === 'leave').map(event => event.scene)).toEqual(['other', 'sample'])
+  })
+
   test('a finite sequence is one timeline', () => {
     const { director, events } = direct([scene('a', { duration: 100 }), scene('b', { duration: 200 })], { scenes: ['a', 'b'] })
     director.advance(150)

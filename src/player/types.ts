@@ -1,4 +1,4 @@
-import type { Json, Layer, StageBundle, StageState } from '../core/types.ts'
+import type { Json, Layer, SceneInput, StageBundle, StageState } from '../core/types.ts'
 import type { StageEvent, StageEventType } from '../core/director.ts'
 
 export type Fit = 'contain' | 'cover' | 'none'
@@ -14,6 +14,8 @@ export interface PlayerOptions {
   reducedMotion?: 'auto' | 'reduce' | 'ignore'
   /** Lets components receive the pointer. */
   interactive?: boolean
+  /** Report active scene inputs and queues on subscription, on load and on changes. */
+  trackSceneInputs?: boolean
 }
 
 export interface LayerFailure {
@@ -31,6 +33,7 @@ export interface LayerMessage {
 
 export type PlayerEvents = Record<StageEventType, StageEvent> & {
   state: StageState
+  sceneInputs: SceneInput[]
   message: LayerMessage
   error: LayerFailure
 }
@@ -60,7 +63,8 @@ export interface StagePlayer {
   previous(): void
   goTo(target: number | string, step?: number): void
   show(scene: string, data?: Json): void
-  hide(scene?: string): void
+  /** Close the specified scene or all non-sequenced scenes. `immediate` skips their exit animations. */
+  hide(scene?: string, options?: { immediate?: boolean }): void
   /** Opens the scenes waiting for this signal. An `id` that was already received is ignored. */
   signal(name: string, data?: Json, id?: string): void
   /** Replaces the document and starts it again. */

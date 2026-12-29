@@ -52,7 +52,7 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
     views = new Map()
   }
 
-  function render(jumped = false) {
+  function render(jumped = false, resetInputs = false) {
     const playback: Playback = {
       playing: playing && !director.idle, rate, jumped,
       reduced: reducedMotion === 'reduce' || (reducedMotion === 'auto' && media.matches),
@@ -108,7 +108,15 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
         }
       })
     }
+    // Instance keys are only unique within a single Director.
+    const previous = resetInputs ? undefined : state
     state = { ...director.state(), playing, rate }
+    // The editor needs payloads only when instances enter/leave or the queue changes.
+    if (options.trackSceneInputs && (!previous || previous.queued !== state.queued ||
+      previous.active.length !== state.active.length ||
+      state.active.some((run, i) => run.key !== previous.active[i]?.key))) {
+      events.emit('sceneInputs', director.sceneInputs())
+    }
     if (jumped) mixer.reset()
     mixer.sync(state)
     events.emit('state', state)
@@ -177,7 +185,7 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
     element.style.background = bundle.document.background ?? 'transparent'
     last = undefined
     director.start()
-    render()
+    render(false, true)
     schedule()
   }
 
@@ -211,7 +219,7 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
     previous: () => change(() => director.previous()),
     goTo: (target, step) => change(() => director.goTo(target, step)),
     show: (scene, data) => change(() => director.show(scene, data)),
-    hide: scene => change(() => director.hide(scene)),
+    hide: (scene, options) => change(() => director.hide(scene, options)),
     signal: (name, data?: Json, id?: string) => change(() => director.signal(name, data, id)),
     async load(next, then = []) {
       if (closed) throw new Error('The player was closed')

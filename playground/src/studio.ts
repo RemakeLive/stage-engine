@@ -2,8 +2,9 @@ import { reactive, readonly, ref, shallowRef } from 'vue'
 import { previewEdit } from './preview-edits.ts'
 import animation from '../../examples/animation/document.ts'
 import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
+import { acceptSignalId } from '../../src/core/data.ts'
 import { validateDocument } from '../../src/core/validate.ts'
-import { matchesSignal, sceneSteps, type Json, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
+import { matchesSignal, sceneSteps, type Json, type SceneInput, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
 import { createPlayer, type Placement, type StagePlayer } from '../../src/player/index.ts'
 import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, shortenStyles } from './commands.ts'
 import { blocks, type BlockName } from '../../examples/blocks/index.ts'
@@ -107,6 +108,11 @@ export function createStudio(inFrame = false) {
   const log = ref<LogEntry[]>([])
   const selection = reactive<{ scene: string; layer: string | null; motion: number | null }>({ scene: 'main', layer: null, motion: null })
   const opened = new Map<string, Json>()
+  let inputs: SceneInput[] = []
+  // The player is recreated after edits, but deliveries belong to the project.
+  const deliveries = new Set<string>()
+  // A sample opened by clicking the outline is a placeholder, not a live alert.
+  let samplePreview: string | undefined
   const locked = reactive(new Set<string>())
   const audioEnabled = ref(false)
   const volume = ref(1)
@@ -185,7 +191,7 @@ export function createStudio(inFrame = false) {
   async function preview(next: StageDocument, keepPosition: boolean, edit?: Edit) {
     const sources = sourceKey(next)
     const result = await compile(next, sources)
-    const position = keepPosition && bundle.value && state.value && readPosition(bundle.value.document, state.value, opened)
+    const position = keepPosition && bundle.value && state.value && readPosition(bundle.value.document, state.value, inputs)
     // Retry failed previews, and restart when the user explicitly opens a document.
     const unchanged = keepPosition && !!player && !loadFailed && !failures.value.length && sameBundle(result)
     const rename = sceneRename(edit)
@@ -195,12 +201,20 @@ export function createStudio(inFrame = false) {
     }
     failures.value = []
     if (!player) {
-      player = await createPlayer(container, result)
+      player = await createPlayer(container, result, { trackSceneInputs: true })
+      player.on('sceneInputs', value => {
+        inputs = value
+        for (const item of inputs) opened.set(item.scene, item.data)
+      })
+      player.on('leave', ({ scene }) => {
+        if (samplePreview === scene) samplePreview = undefined
+      })
       state.value = player.state
       player.on('state', value => { state.value = value })
       player.on('error', report)
     } else if (!unchanged) {
       loadFailed = true
+      inputs = []
       await player.load(result, position ? positionCalls(result.document, position) : undefined)
       loadFailed = false
     }
@@ -208,6 +222,8 @@ export function createStudio(inFrame = false) {
     const restart = !position && !unchanged
     if (restart) {
       opened.clear()
+      deliveries.clear()
+      samplePreview = undefined
       player.play()
     } else if (rename) {
       const data = opened.get(rename.from)
@@ -232,6 +248,7 @@ export function createStudio(inFrame = false) {
   function reconcileSelection(next: StageDocument, edit?: Edit) {
     const { name, args } = edit ?? {}
     if (args && name === 'update_scene' && args.changes.id) {
+      if (samplePreview === args.scene) samplePreview = args.changes.id
       if (args.scene === selection.scene) selection.scene = args.changes.id
       for (const key of [...locked]) {
         if (key.startsWith(args.scene + '/')) {
@@ -335,7 +352,6 @@ export function createStudio(inFrame = false) {
       if (scene === undefined) return player!.seek(time)
       findScene(document.value, scene)
       const data = sampleFor(scene)
-      opened.set(scene, data)
       seekScene(player!, bundle.value!.document, state.value!, { scene, time, data })
     },
     preview_scene({ scene }) {
@@ -347,7 +363,7 @@ export function createStudio(inFrame = false) {
         if (item.scene !== scene && !sequence.includes(item.scene) && typeof other.start === 'object') player!.hide(item.scene)
       }
       const data = sampleFor(scene)
-      opened.set(scene, data)
+      if (typeof row.start === 'object' && !state.value!.active.some(item => item.scene === scene)) samplePreview = scene
       const slide = sequence.includes(scene) && !isTimeline(bundle.value!.document)
       seekScene(player!, bundle.value!.document, state.value!, { scene, time: restTime(row), data }, slide ? sceneSteps(row) : 0)
     },
@@ -367,18 +383,24 @@ export function createStudio(inFrame = false) {
     },
     show_scene({ scene, data = sampleFor(scene) }) {
       findScene(document.value, scene)
-      opened.set(scene, data)
+      if (samplePreview === scene) samplePreview = undefined
       player!.show(scene, data)
     },
     hide_scene({ scene }) {
       if (scene !== undefined) findScene(document.value, scene)
+      if (!scene || samplePreview === scene) samplePreview = undefined
       player!.hide(scene)
     },
     send_signal({ name, data = {}, id }) {
+      if (!acceptSignalId(deliveries, id)) return { matched: [] }
       const matched = document.value.scenes.filter(({ start }) => typeof start === 'object' && matchesSignal(start, name, data)).map(scene => scene.id)
-      for (const scene of matched) opened.set(scene, data)
       if (!samples.value.some(sample => sample.signal === name && JSON.stringify(sample.data) === JSON.stringify(data))) {
         samples.value = [...samples.value, { signal: name, data }].slice(-12)
+      }
+      if (samplePreview && matched.includes(samplePreview)) {
+        // Discard the placeholder immediately, without queuing behind its exit animation.
+        player!.hide(samplePreview, { immediate: true })
+        samplePreview = undefined
       }
       player!.signal(name, data, id)
       return { matched }
@@ -484,7 +506,7 @@ export function createStudio(inFrame = false) {
     /** Everything another player needs to show the same instant. */
     snapshot: async () => {
       await queue
-      return { bundle: bundle.value!, position: readPosition(bundle.value!.document, state.value!, opened), samples: Object.fromEntries(document.value.scenes.map(scene => [scene.id, sampleFor(scene.id)])) }
+      return { bundle: bundle.value!, position: readPosition(bundle.value!.document, state.value!, inputs), samples: Object.fromEntries(document.value.scenes.map(scene => [scene.id, sampleFor(scene.id)])) }
     },
     dispose() {
       player?.dispose()
