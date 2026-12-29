@@ -14,6 +14,7 @@ import Inspector from './Inspector.vue'
 import Library from './Library.vue'
 import LoadingStatus from './LoadingStatus.vue'
 import Outline from './Outline.vue'
+import { isTimeline } from './position.ts'
 import Signals from './Signals.vue'
 import { createStudio } from './studio.ts'
 import Transport from './Transport.vue'
@@ -186,7 +187,7 @@ async function toggle() {
   if (own) rehearsing.value = selection.scene
 }
 async function restart() {
-  if (inSequence.value && state.value?.duration) await run('seek', { time: 0 })
+  if (inSequence.value && isTimeline(document.value)) await run('seek', { time: 0 })
   else if (inSequence.value) await run('go_to', { scene: document.value.sequence!.scenes[0] })
   else if (scene.value) await run('seek', { scene: scene.value.id, time: 0 })
   await run('play')
@@ -230,7 +231,7 @@ async function shortcut(event: KeyboardEvent) {
     if (saved.value) say(hasDrafts.value ? 'Hay cambios de código sin aplicar' : 'Guardado en este navegador')
     return
   }
-  if ((event.target as HTMLElement).closest('input, textarea, select')) return
+  if ((event.target as HTMLElement).closest('input, textarea, select, summary, [contenteditable]')) return
   const place = selection.layer && { scene: selection.scene, layer: selection.layer }
   if (command && (key === 'z' || key === 'y')) {
     event.preventDefault()

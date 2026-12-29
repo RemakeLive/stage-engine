@@ -1,5 +1,6 @@
 import type { StageBundle } from '../core/types.ts'
 import { hitLayer } from './hit.ts'
+import { hasInteractiveKeyTarget } from './keyboard.ts'
 import { mountStage } from './stage.ts'
 import type { PlayerCall, PlayerOptions, StagePlayer } from './types.ts'
 
@@ -48,7 +49,6 @@ addEventListener('message', ({ source, data, ports }: MessageEvent<FrameRequest>
   }
 })
 addEventListener('keydown', event => {
-  const [target] = event.composedPath()
-  if (!(target instanceof HTMLElement && target.closest('input, textarea, select, button, a, [contenteditable]'))) post({ kind: 'key', key: event.key })
+  if (!event.defaultPrevented && !hasInteractiveKeyTarget(event)) post({ kind: 'key', key: event.key })
 })
 post({ kind: 'ready' })

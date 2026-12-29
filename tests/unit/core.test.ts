@@ -165,6 +165,30 @@ describe('director', () => {
     expect(events.map(event => event.type)).toContain('end')
   })
 
+  test('a closing sequence scene completes its exit after the final scene ends', () => {
+    const first = scene('first', { layers: [{ id: 'a', component: 'a', motions: [exit('fade', { duration: 1200 })] }] })
+    const { director, events } = direct([first, scene('last', { duration: 250 })], { scenes: ['first', 'last'] })
+    director.next()
+    director.advance(250)
+    expect(director.state()).toMatchObject({ time: 250, ended: true, active: [{ scene: 'first' }, { scene: 'last' }] })
+    expect(director.idle).toBe(false)
+    director.advance(950)
+    expect(director.state()).toMatchObject({ time: 250, ended: true, active: [{ scene: 'last' }] })
+    expect(director.idle).toBe(true)
+    expect(events.filter(event => event.type === 'leave')).toHaveLength(1)
+  })
+
+  test('seeking back within the last scene of a mixed sequence clears ended', () => {
+    const { director } = direct([scene('first'), scene('last', { duration: 500 })], { scenes: ['first', 'last'] })
+    director.next()
+    director.advance(500)
+    expect(director.ended).toBe(true)
+    director.seek(200)
+    expect(director.state()).toMatchObject({ scene: 'last', time: 200, ended: false })
+    director.advance(50)
+    expect(director.state()).toMatchObject({ scene: 'last', time: 250, ended: false })
+  })
+
   test('repeated scenes have a distinct start for each position', () => {
     const { director } = direct([scene('a', { duration: 100 }), scene('b', { duration: 200 })], { scenes: ['a', 'b', 'a'] })
     director.goTo(2)
