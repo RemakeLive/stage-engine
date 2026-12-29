@@ -46,6 +46,10 @@ function addBlock(document: StageDocument, { block: name, scene, design }: Args)
 /** The commands of the library and the blocks of the editor. */
 export const commands: Record<string, Command> = {
   ...base,
+  set_playback_range: {
+    description: 'Repite un tramo en la vista previa de una secuencia finita. Usa milisegundos o {} para volver a la secuencia completa.',
+    input: input({ start: { type: 'number' }, end: { type: 'number' } }),
+  },
   load_example: { description: 'Abre un ejemplo: engine, impact, music, animation, overlay, presentation, webgl, yoru o nadir.', input: input({ name: { type: 'string', enum: ['engine', 'impact', 'music', 'animation', 'overlay', 'presentation', 'webgl', 'yoru', 'nadir'] } }, 'name') },
   add_block: {
     description: `Añade un bloque ya diseñado y animado, con su componente y su tipografía. Los que responden a una señal crean su propia escena, salvo que indiques scene. ${blockNames.map(id => `${id}: ${catalog[id].title}${signalOf(id)}`).join('; ')}.`,

@@ -14,7 +14,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/#animation')
   await page.waitForFunction(() => 'stageControl' in window)
   await page.getByRole('button', { name: 'Pausar' }).click()
-  await page.locator('.transport input').press('Home')
+  await page.getByRole('slider', { name: 'Tiempo', exact: true }).press('Home')
   await page.locator('[data-bar=title]').click()
   await command(page, 'get_state')
 })
