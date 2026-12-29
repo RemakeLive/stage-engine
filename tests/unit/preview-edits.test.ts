@@ -25,3 +25,25 @@ test('opening project text and declaration edits match full Vue compilation', as
     expect(previewEdit(base, base.replace('RADIO FM', edit), original.components.station!)).toBeUndefined()
   }
 })
+
+test('mixed text and Engine static labels stay equivalent to recompilation without changing bindings', async () => {
+  const compiler = await createNodeCompiler()
+  const animationBundle = await compiler.compile(animation)
+  const initial = animation.components.station!.source
+  const station = initial.replace('RADIO FM', 'Radio local').replace(' MHz', ' megahercios')
+  const edited = structuredClone(animation)
+  edited.components.station!.source = station
+  expect(previewEdit(initial, station, animationBundle.components.station!)).toEqual((await compiler.compile(edited)).components.station)
+  expect(previewEdit(initial, initial.replace('{{ frequency }} MHz', '{{ speed }} kHz'), animationBundle.components.station!)).toBeUndefined()
+
+  const engine = (await import('../../examples/engine/document.ts')).default
+  const original = await compiler.compile(engine)
+  const source = engine.components.Motor.source
+  const motor = source.replace('aria-label="Engine build"', 'aria-label="Montaje del motor"').replace('width: 100%;', 'width: 94%;')
+  const next = structuredClone(engine)
+  next.components.Motor.source = motor
+  expect(previewEdit(source, motor, original.components.Motor!)).toEqual((await compiler.compile(next)).components.Motor)
+  for (const edit of [':aria-label="problem"', 'aria-label="A &amp; B"', 'aria-label="A" role="img"']) {
+    expect(previewEdit(source, source.replace('aria-label="Engine build"', edit), original.components.Motor!)).toBeUndefined()
+  }
+})

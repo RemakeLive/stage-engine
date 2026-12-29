@@ -1,4 +1,4 @@
-// The playground uses only SFC compilation and template parsing. Leave the
+// The playground uses SFC compilation, diagnostic locations and template parsing. Leave the
 // complete upstream package available for Node, development and SDK consumers.
 import { execFileSync } from 'node:child_process'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -8,8 +8,8 @@ const source = new URL(import.meta.resolve('@vizejs/wasm/vize_vitrine_bg.wasm'))
 const output = new URL('../.tmp/vize/', import.meta.url)
 await mkdir(output, { recursive: true })
 const binary = await WebAssembly.compile(await readFile(source))
-const keep = ['compileSfc', 'parseTemplate']
-// Retain the runtime ABI along with the two functions used by the compiler.
+const keep = ['compileSfc', 'parseSfc', 'parseTemplate']
+// Retain the runtime ABI along with the functions used by the compiler.
 // Binaryen treats the presence of 'root' as a marker and only accepts true.
 const graph = WebAssembly.Module.exports(binary).map(({ name, kind }) => {
   const entry = { name, export: name }

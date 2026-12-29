@@ -60,3 +60,9 @@ test('object v-bind emits the same utilities as class and :class, without unrela
   expect(edited).not.toContain('.flex')
   expect(edited).not.toContain('.gap-4')
 })
+
+test('SFC syntax diagnostics identify the authored line and column after multibyte text', async () => {
+  const malformed = '<!-- café -->\n<template>\n  <h1>Señal</h1>\n  <b>Radio\n</template>'
+  await expect(compiler.compile(doc(malformed))).rejects.toThrow('card:4:3: Element is missing end tag.')
+  await expect(compiler.compile(doc('<script setup>\nconst x = ;\n</script><template><b/></template>'))).rejects.toThrow('card:2:11:')
+})
