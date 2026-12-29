@@ -43,6 +43,9 @@ export type Alignment = 'start' | 'center' | 'end' | 'stretch'
 export interface LayerLayout {
   x?: number
   y?: number
+  /** Fine adjustments in a stack, before the group transform. */
+  stackX?: number
+  stackY?: number
   width?: number
   height?: number
   justify?: Alignment
@@ -88,7 +91,31 @@ export interface AudioClip {
   loop?: boolean
 }
 
+export type Anchor = Exclude<Alignment, 'stretch'>
+
+export interface GroupLayout {
+  flow?: 'free' | 'row' | 'column'
+  x?: number
+  y?: number
+  anchorX?: Anchor
+  anchorY?: Anchor
+  scale?: number
+  rotate?: number
+  align?: Anchor
+  gap?: number
+  padding?: number
+  reverse?: boolean
+}
+
+/** A flat set of layer IDs. Flow order never changes paint order or timing. */
+export interface LayerGroup extends GroupLayout {
+  id: string
+  layers: string[]
+  layouts?: Record<string, GroupLayout>
+}
+
 export interface Scene {
+  groups?: LayerGroup[]
   audio?: AudioClip[]
   id: string
   name?: string
