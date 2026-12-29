@@ -1,6 +1,6 @@
 import { computed } from 'vue'
 import { exitLength, type MotionStop } from '../../src/index.ts'
-import { editTime, pointsOf, sampler, type Point } from './keyframe-sampling.ts'
+import { boundedTime, editTime, pointsOf, sampler, type Point } from './keyframe-sampling.ts'
 import type { Studio } from './studio.ts'
 
 export function useKeyframes(studio: Studio) {
@@ -52,7 +52,8 @@ export function useKeyframes(studio: Studio) {
     if (fixed.value || ms == null) return
     const points = lanes.value.find(lane => lane.key === key)!.points.slice()
     const repeats = motion.value?.repeat
-    const at = editTime(ms, time(typeof repeats === 'number' ? repeats : 1), end.value)
+    // An infinite loop has no terminal stop. Its next iteration would wrap to zero.
+    const at = repeats === 'infinite' ? ms : editTime(ms, time(repeats ?? 1), end.value)
     const value = read(at, key)
     const here = points.findIndex(p => Math.abs(p.offset - value.offset) < 1e-7)
     if (here !== -1) return visit(key, here, points[here]!.offset)
@@ -70,6 +71,25 @@ export function useKeyframes(studio: Studio) {
     points[index] = next
     return write(key, index, points)
   }
+  async function nudge(key: string, index: number, delta: number) {
+    const revision = studio.projectRevision.value
+    const args = { scene: selection.scene, layer: selection.layer, index: selection.motion, key, point: index, delta }
+    const lane = () => lanes.value.find(row => row.key === key)?.points
+    const count = lane()?.length
+    // A preceding nudge replaces the document, but not the addressed point.
+    const valid = () => !fixed.value && studio.projectRevision.value === revision &&
+      selection.scene === args.scene && selection.layer === args.layer && selection.motion === args.index &&
+      lane()?.length === count
+    const canMove = () => {
+      const points = lane()
+      if (!valid() || !points?.[index]) return false
+      const from = time(points[index].offset)
+      return boundedTime(points, index, time, from + delta) !== from
+    }
+    if (!await run('nudge_keyframe', args, canMove) || !valid()) return
+    const current = lane()?.[index]
+    if (current) visit(key, index, current.offset)
+  }
   function duplicate(key: string, index: number) {
     const points = lanes.value.find(lane => lane.key === key)!.points.slice()
     const source = points[index]!
@@ -86,5 +106,5 @@ export function useKeyframes(studio: Studio) {
     points.splice(index, 1)
     return write(key, Math.min(index, points.length - 1), points)
   }
-  return { scene, layer, motion, lanes, active, point, fixed, now, time, offset, read, visit, insert, patch, duplicate, remove }
+  return { scene, layer, motion, lanes, active, point, fixed, now, time, offset, read, visit, insert, patch, nudge, duplicate, remove }
 }

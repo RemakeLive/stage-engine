@@ -8,6 +8,14 @@ export function pointsOf(stops: (MotionValue | MotionStop)[]): Point[] {
   })
 }
 
+// Keep stops distinct during direct edits, including existing sub-millisecond gaps.
+export function boundedTime(points: Point[], index: number, time: (offset: number) => number, ms: number) {
+  const from = time(points[index]!.offset)
+  const low = index > 0 ? Math.min(from, time(points[index - 1]!.offset) + 1) : time(0)
+  const high = index + 1 < points.length ? Math.max(from, time(points[index + 1]!.offset) - 1) : time(1)
+  return Math.min(high, Math.max(low, ms))
+}
+
 // A cut belongs to the next chapter. An editor at its last playable millisecond
 // must still address the actual end stop, not create a near-duplicate.
 export function editTime(ms: number, end: number, duration: number) {
