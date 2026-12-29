@@ -268,3 +268,76 @@ test.describe('mobile canvas at high zoom', () => {
     await expect(hand).toHaveAttribute('aria-pressed', 'false')
   })
 })
+
+test('locked axes ignore nearby guides and a snapped position posts only once', async ({ page }) => {
+  await command(page, 'add_layer', { scene: 'main', layer: {
+    id: 'other', component: 'Box', x: 400, y: 108, width: 100, height: 80,
+  } })
+  const frame = await (await page.locator('.stage iframe').elementHandle())!.contentFrame()
+  await frame!.evaluate(() => {
+    Object.assign(window, { positions: 0 })
+    window.addEventListener('message', ({ data }) => {
+      if (data.kind === 'call' && data.method === 'place') (window as any).positions++
+    })
+  })
+  const point = await points(page)
+  await page.mouse.move(...point(200, 155))
+  await page.mouse.down()
+  await page.keyboard.down('Shift')
+  await page.mouse.move(...point(297, 160))
+  const layer = frame!.locator('[data-layer=box]')
+  await expect(layer).toHaveCSS('left', '200px')
+  await expect(layer).toHaveCSS('top', '105px')
+  await expect(page.locator('.canvas u.x')).toHaveCount(1)
+  await expect(page.locator('.canvas u.y')).toHaveCount(0)
+  await page.mouse.move(...point(303, 160), { steps: 4 })
+  await page.keyboard.down('Alt')
+  await page.mouse.move(...point(304, 165))
+  await expect(layer).toHaveCSS('left', /^(203|204|205)px$/)
+  await expect(page.locator('.canvas u')).toHaveCount(0)
+  await page.mouse.up()
+  expect((await position(page)).y).toBe(105)
+  expect(await frame!.evaluate(() => (window as any).positions)).toBe(2)
+  await command(page, 'undo')
+  expect(await position(page)).toEqual({ x: 100, y: 105 })
+})
+
+test('selecting another layer cancels the current preview and its queued release', async ({ page }) => {
+  await command(page, 'add_layer', { scene: 'main', layer: {
+    id: 'other', component: 'Box', x: 600, y: 400, width: 100, height: 80,
+  } })
+  const point = await points(page)
+  const layer = page.frameLocator('.stage iframe').locator('[data-layer=box]')
+  await page.mouse.move(...point(200, 155))
+  await page.mouse.down()
+  await page.mouse.move(...point(270, 185))
+  await expect(layer).not.toHaveCSS('left', '100px')
+  await page.evaluate(() => {
+    document.addEventListener('pointerup', () => {
+      void (window as any).stageControl.execute('select', { scene: 'main', layer: 'other' })
+    }, { capture: true, once: true })
+  })
+  await page.mouse.up()
+  await expect(page.locator('.canvas .box.chosen span')).toHaveText('other')
+  expect(await position(page)).toEqual({ x: 100, y: 105 })
+  await expect(layer).toHaveCSS('left', '100px')
+  await command(page, 'undo')
+  expect((await command(page, 'get_document')).scenes[0].layers).toHaveLength(1)
+})
+
+test('guides snap to the rendered edges of a scaled, rotated neighbor at half zoom', async ({ page }) => {
+  await command(page, 'add_layer', { scene: 'main', layer: {
+    id: 'other', component: 'Box', x: 450, y: 350, width: 100, height: 50, rotate: 90, scale: 1.5,
+  } })
+  const zoom = page.getByRole('button', { name: 'Alejar', exact: true })
+  await zoom.click()
+  await zoom.click()
+  const point = await points(page)
+  await page.mouse.move(...point(200, 155))
+  await page.mouse.down()
+  // The neighbor's projected left edge is 500 - 50 * 1.5 / 2 = 462.5.
+  await page.mouse.move(...point(365, 155))
+  await expect(page.locator('.canvas u.x')).toHaveCount(1)
+  await page.mouse.up()
+  expect([262, 263]).toContain((await position(page)).x)
+})

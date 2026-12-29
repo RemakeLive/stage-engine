@@ -1,0 +1,99 @@
+/** node scripts/measure-placement.mjs http://localhost:4180/ > drag.json
+ * Use a production preview. Optional arguments: zoom relative to fit (50/100/150), sample count.
+ * A double rAF brackets a paint opportunity. It cannot tell when a monitor actually scanned it out.
+ */
+import assert from 'node:assert/strict'
+import { chromium } from '@playwright/test'
+
+const [, , url, zoom = '100', count = '12'] = process.argv
+assert.ok(url && [50, 100, 150].includes(+zoom) && Number.isInteger(+count) && +count > 0)
+const browser = await chromium.launch({ args: process.env.SWIFTSHADER ? ['--enable-unsafe-swiftshader'] : [] })
+const runs = []
+try {
+  for (const playing of [false, true]) {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'es-ES' })
+    let wasm = 0
+    page.on('request', request => { if (new URL(request.url()).pathname.endsWith('.wasm')) wasm++ })
+    await page.goto(new URL('#engine', url).href)
+    await page.waitForFunction(() => window.stageControl)
+    await page.evaluate(async playing => {
+      const { execute } = window.stageControl
+      await execute('pause')
+      await execute('seek', { time: 2700 })
+      await execute('select', { scene: 'engine', layer: 'motor' })
+      if (playing) await execute('play')
+      const time = () => performance.timeOrigin + performance.now()
+      document.addEventListener('pointermove', e => {
+        if (e.buttons) window.trace.first ??= time()
+      }, true)
+      document.addEventListener('pointerup', () => { window.trace.up = time() }, true)
+      window.addEventListener('message', ({ source, data }) => {
+        if (source !== document.querySelector('.stage iframe')?.contentWindow) return
+        if (data.kind === 'acknowledged' && window.trace?.up) window.trace.ack ??= time()
+      })
+    }, playing)
+    for (let i = 0; i < Math.abs(+zoom - 100) / 25; i++) {
+      await page.getByRole('button', { name: +zoom > 100 ? 'Acercar' : 'Alejar', exact: true }).click()
+    }
+    const title = page.locator('.canvas .box.chosen span')
+    const frame = await (await page.locator('.stage iframe').elementHandle()).contentFrame()
+    const canvas = await frame.locator('[data-layer=motor] canvas').elementHandle()
+    const renderer = await canvas.evaluate(node => {
+      const gl = node.getContext('webgl2')
+      const info = gl.getExtension('WEBGL_debug_renderer_info')
+      return gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER)
+    })
+    await frame.evaluate(() => {
+      window.addEventListener('message', ({ data }) => {
+        const trace = window.trace
+        if (!trace || data.kind !== 'call' || data.method !== 'place') return
+        if (trace.calls++ !== 0) return
+        const time = () => performance.timeOrigin + performance.now()
+        trace.applied = time()
+        requestAnimationFrame(() => requestAnimationFrame(() => { trace.painted = time() }))
+      })
+    })
+    const trials = []
+    await page.keyboard.down('Alt')
+    for (let i = 0; i < +count + 2; i++) {
+      const sign = i % 2 ? -1 : 1
+      await title.scrollIntoViewIfNeeded()
+      const box = await title.boundingBox()
+      const x = box.x + box.width / 2, y = box.y + box.height / 2
+      await page.mouse.move(x, y)
+      await page.evaluate(() => {
+        const trace = window.trace = { missed60Hz: 0 }
+        let previous
+        function tick(now) {
+          if (trace.up) return
+          if (trace.first && previous !== undefined) trace.missed60Hz += Math.max(0, Math.round((now - previous) * 60 / 1000) - 1)
+          previous = now
+          requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      })
+      await frame.evaluate(() => { window.trace = { calls: 0 } })
+      await page.mouse.down()
+      await page.mouse.move(x + sign * 48, y + sign * 20, { steps: 8 })
+      await page.mouse.up()
+      await page.waitForFunction(() => window.trace.ack, null, { timeout: 8000 })
+      await frame.waitForFunction(() => window.trace.painted, null, { timeout: 8000 })
+      const { first, up, ack, missed60Hz } = await page.evaluate(() => window.trace)
+      const { applied, painted, calls } = await frame.evaluate(() => window.trace)
+      assert.equal(await canvas.evaluate(node => node.isConnected), true, 'Motor canvas was replaced')
+      if (i >= 2) trials.push({ applyMs: applied - first, paintMs: painted - first, confirmMs: ack - up, calls, missed60Hz })
+    }
+    assert.equal(wasm, 0, 'Compiler download during test')
+    const stats = Object.fromEntries(Object.keys(trials[0]).map(key => {
+      const values = trials.map(item => item[key]).sort((a, b) => a - b)
+      const middle = (values.length - 1) / 2
+      const p50 = (values[Math.floor(middle)] + values[Math.ceil(middle)]) / 2
+      return [key, { p50, p95: values[Math.ceil(values.length * .95) - 1] }]
+    }))
+    runs.push({ playing, renderer, wasm, trials, stats })
+    await page.close()
+  }
+  console.log(JSON.stringify({ browser: browser.version(), zoom: +zoom, runs }, null, 2))
+} finally {
+  await browser.close()
+}
