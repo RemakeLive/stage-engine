@@ -45,8 +45,8 @@ const motionIndex = integer('Posición del movimiento en la capa, desde 0')
 const data = object('Datos JSON que leen las propiedades enlazadas con $from')
 
 const sceneFields = 'name, start ("manual", "load" o { signal, where }), duration (ms o null para mantenerla abierta), loop, overlap ("replace", "queue", "stack", "ignore"), limit, layers, groups, audio (pistas con id, src, volume, muted, loop, start, end, offset, fadeIn, fadeOut)'
-const layerFields = 'name, component, hidden, start, end (ms), x, y, width, height (px del lienzo), justify, align ("start", "center", "end", "stretch"), scale, rotate, opacity (0-1), layouts (ajustes por tamaño de lienzo), props, motions'
-const motionFields = 'target ("root" o un data-motion del componente), at ("start", "end" o número de paso), delay, duration (ms), ease, spread (ms), spreadFrom, repeat (número o "infinite"), alternate, properties ({ propiedad: [valor, valor | { value, offset, ease }] })'
+const layerFields = 'name, component, hidden, start, end (ms), x, y, width, height (px del lienzo), justify, align ("start", "center", "end", "stretch"), scale, rotate, opacity (0-1), layouts (ajustes por tamaño de lienzo), props, markers (ms o { after, offset }), motions'
+const motionFields = 'name, marker (inicio relativo), channel (pista de componente), elements (cantidad), target ("root" o un data-motion del componente), at ("start", "end" o número de paso), delay, duration (ms), ease, spread (ms), spreadFrom, repeat (número o "infinite"), alternate, properties ({ propiedad: [valor, valor | { value, offset, ease }] })'
 
 function find<T extends { id: string }>(rows: T[], id: string, kind: string): T {
   const row = rows.find(row => row.id === id)

@@ -1,0 +1,12 @@
+# Component tracks and markers
+
+A layer can declare local markers in milliseconds. With `markers: { build: 1000, release: { after: 'build', offset: 1700 } }` the following motion starts at 2900 ms relative to the layer.
+
+```js
+{ channel: 'lidOut', target: 'lid', marker: 'release', delay: 200,
+  elements: 3, spread: 300, duration: 700, ease: 'linear', properties: { amount: [0, 1] } }
+```
+
+In Vue, keep `const layer = useLayer()` in setup and sample `layer.sample('lidOut', 'amount', i)` during `onFrame` for member 0, 1 or 2. An optional fourth argument provides a layer time for a static start-anchored pose. Each channel is unique within a layer. It drives component code instead of applying CSS. A missing property or out-of-range member yields `undefined`. Set `target` to a matching object picker ID to link the track to the inspector. Unmarked DOM motions retain their existing behavior.
+
+In Motion, expand Markers to create one at the playhead, link its time to another marker or edit its offset. Only start motions can link to a marker. Detaching keeps the absolute start. Linking clamps it to the marker if earlier. The editor rejects cycles and missing markers. Ctrl/Cmd + wheel zooms around the pointer, and Fit restores the whole timeline. A selected staggered component track shows up to 64 representative start ticks. The local API accepts `update_layer` with a replacement `markers` map and `update_motion` with `marker` and `delay`.

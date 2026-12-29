@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { t } from './i18n.ts'
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { exitLength, motionLength, type Layer, type Motion } from '../../src/index.ts'
+import { Maximize2, ZoomIn } from '@lucide/vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { markerTimes, motionDelay, offsetOf, timedMotions, exitLength, motionLength, type Layer, type Motion } from '../../src/index.ts'
 import KeyframeTrack from './KeyframeTrack.vue'
 import { useKeyframes } from './keyframes.ts'
 import { labelOf } from './colors.ts'
@@ -25,7 +26,7 @@ const scene = computed(() => document.value.scenes.find(row => row.id === select
 const length = computed(() => {
   if (!scene.value) return 0
   if (scene.value.duration) return scene.value.duration
-  const ends = scene.value.layers.map(layer => (layer.end ?? (layer.start ?? 0) + Math.max(0, ...(layer.motions ?? []).map(motion => (motion.repeat === 'infinite' ? motion.duration : motionLength(motion))))))
+  const ends = scene.value.layers.map(layer => (layer.end ?? (layer.start ?? 0) + Math.max(0, ...timedMotions(layer).map(motion => (motion.repeat === 'infinite' ? motion.duration : motionLength(motion))))))
   return Math.max(3000, ...ends) + 500
 })
 const now = computed(() => {
@@ -35,6 +36,26 @@ const now = computed(() => {
 const layers = computed(() => (scene.value?.layers ?? []).map(layer =>
   drag.value?.source === layer ? drag.value.preview : layer
 ).reverse())
+const viewport = ref<HTMLElement>()
+const zoom = ref(1)
+async function magnify(factor: number, pointer?: number) {
+  const area = viewport.value, element = tracks.value
+  if (!area || !element || !element.clientWidth) return
+  const left = element.getBoundingClientRect().left
+  const x = pointer ?? left + area.scrollLeft + element.clientWidth / (zoom.value * 2)
+  const fraction = (x - left) / element.clientWidth
+  const scroll = area.scrollLeft
+  const old = element.clientWidth
+  zoom.value = Math.min(12, Math.max(1, zoom.value * factor))
+  await nextTick()
+  area.scrollLeft = zoom.value === 1 ? 0 : scroll + fraction * (element.clientWidth - old)
+}
+function wheel(event: WheelEvent) {
+  if (!event.ctrlKey && !event.metaKey) return
+  event.preventDefault()
+  void magnify(event.deltaY < 0 ? 1.25 : .8, event.clientX)
+}
+watch([projectRevision, () => selection.scene], () => { zoom.value = 1 })
 const width = ref(0)
 watch(tracks, (element, _, cleanup) => {
   if (!element) return
@@ -68,8 +89,8 @@ const bounds = (layer: Layer) => ({
 
 function motionBounds(layer: Layer, motion: Motion) {
   const { start, end } = bounds(layer)
-  const delay = motion.delay ?? 0
-  const span = motion.repeat === 'infinite' ? end - start - delay : motionLength(motion) - delay
+  const delay = motionDelay(motion, markerTimes(layer.markers))
+  const span = motion.repeat === 'infinite' ? end - start - delay : motionLength(motion) - (motion.delay ?? 0)
   const from = (motion.at === 'end' ? end - exitLength(layer) : start) + delay
   return { left: percent(from), width: percent(Math.max(20, span)) }
 }
@@ -189,25 +210,44 @@ function openAtStart(event: Event) {
   }
 }
 
-const { lanes } = useKeyframes(studio)
+const { lanes, layer: selectedLayer, markers, motion: selectedMotion } = useKeyframes(studio)
+const guides = computed(() => [...markers.value].map(([id, ms]) => ({ id, at: ms + (selectedLayer.value?.start ?? 0) })).filter(m => m.at <= length.value))
+const offsets = computed(() => {
+  const m = selectedMotion.value
+  if (!m?.elements || !m.spread || m.at === 'end' || typeof m.at === 'number') return []
+  const base = (selectedLayer.value?.start ?? 0) + motionDelay(m, markers.value)
+  // Render at most 64 representative ticks, including both endpoints.
+  const n = Math.min(m.elements, 64)
+  const count = m.elements
+  return Array.from({ length: n }, (_, i) => {
+    const index = n === 1 ? 0 : Math.round(i * (count - 1) / (n - 1))
+    return { index, at: base + offsetOf(m, index, count) }
+  }).filter(item => item.at <= length.value)
+})
 const motionTop = (i: number) => 34 + (i + (selection.motion !== null && i > selection.motion ? lanes.value.length : 0)) * 26
 const laneTop = computed(() => 34 + ((selection.motion ?? 0) + 1) * 26)
 const rowHeight = (layer: Layer) => (selection.layer === layer.id ? 36 + ((layer.motions?.length ?? 0) + lanes.value.length) * 26 : 36)
-const targetOf = (motion: Motion) => motion.target ?? t('capa')
+const targetOf = (motion: Motion) => motion.name ?? motion.channel ?? motion.target ?? t('capa')
 </script>
 
 <template>
-  <section v-if="scene" class="timeline" :aria-label="t('Línea de tiempo')">
+  <section v-if="scene" class="timeline" ref="viewport" :style="{ '--zoom': zoom }" :aria-label="t('Línea de tiempo')">
     <div class="names">
-      <div class="ruler">{{ now === null ? t('Cerrada') : `${(now / 1000).toFixed(2)} s` }}</div>
+      <div class="ruler">{{ now === null ? t('Cerrada') : `${(now / 1000).toFixed(2)} s` }}
+        <button :aria-label="t('Ampliar línea de tiempo')" :title="t('Ampliar línea de tiempo')" :disabled="zoom >= 12" @click="magnify(1.5)"><ZoomIn /></button>
+        <button :aria-label="t('Ajustar línea de tiempo')" :title="t('Ajustar línea de tiempo')" :disabled="zoom === 1" @click="magnify(0)"><Maximize2 /></button>
+      </div>
       <div v-for="layer in layers" :key="layer.id" class="layer-name">
         <button :aria-pressed="selection.layer === layer.id" :style="{ height: `${rowHeight(layer)}px`, '--label': labelOf(scene, layer.id) }" @click="run('select', { scene: scene.id, layer: layer.id })"><i class="label" /><span :title="layer.name ?? layer.id">{{ layer.name ?? layer.id }}</span></button>
+        <template v-if="selection.layer === layer.id">
+          <span v-for="(m, i) in layer.motions" :key="i" class="target-name" :style="{ top: motionTop(i) + 1 + 'px' }" :title="m.target ?? m.channel">{{ m.target ?? t('capa') }}</span>
+        </template>
         <div v-if="selection.layer === layer.id" class="lane-labels" :style="{ top: laneTop + 1 + 'px' }">
           <code v-for="lane in lanes" :key="lane.key" :title="lane.key">{{ lane.key }}</code>
         </div>
       </div>
     </div>
-    <div ref="tracks" class="tracks" :style="{ '--interval': percent(interval) }">
+    <div ref="tracks" class="tracks" @wheel="wheel" :style="{ '--interval': percent(interval) }">
       <div class="ruler seekable">
         <span v-for="mark in marks" :key="mark.left" :style="{ left: mark.left }" :class="{ trailing: mark.trailing }" aria-hidden="true">{{ mark.label }}</span>
         <input type="range" min="0" :max="length" :value="now ?? 0"
@@ -220,15 +260,21 @@ const targetOf = (motion: Motion) => motion.target ?? t('capa')
           <span :title="layer.name ?? layer.id">{{ layer.name ?? layer.id }}<b v-if="selection.layer === layer.id && studio.objects.current"> › {{ studio.objects.current.name }}</b></span>
           <i class="edge" @pointerdown.stop="grab($event, layer, null, 'start')" /><i class="edge end" @pointerdown.stop="grab($event, layer, null, 'end')" />
         </div>
-        <div v-for="(motion, i) in layer.motions" :key="i" class="motion" :class="{ selected: selection.layer === layer.id && selection.motion === i, exit: motion.at === 'end', step: typeof motion.at === 'number' }" :style="{ ...(selection.layer === layer.id && { top: `${motionTop(i)}px` }), ...motionBounds(layer, motion) }" :title="`${targetOf(motion)}: ${Object.keys(motion.properties).join(', ')}`"
+        <div v-for="(motion, i) in layer.motions" :key="i" class="motion" :data-channel="motion.channel" :class="{ selected: selection.layer === layer.id && selection.motion === i, exit: motion.at === 'end', step: typeof motion.at === 'number' }" :style="{ ...(selection.layer === layer.id && { top: `${motionTop(i)}px` }), ...motionBounds(layer, motion) }" :title="`${targetOf(motion)}: ${Object.keys(motion.properties).join(', ')}`"
           :role="selection.layer === layer.id ? 'button' : undefined" :tabindex="selection.layer === layer.id ? 0 : undefined"
           @keydown.enter.prevent="run('select', { scene: scene.id, layer: layer.id, motion: i })"
           @keydown.space.stop.prevent="run('select', { scene: scene.id, layer: layer.id, motion: i })"
           @pointerdown="grab($event, layer, i, 'move')">
           <template v-if="selection.layer === layer.id"><span>{{ typeof motion.at === 'number' ? `${motion.at} · ` : '' }}{{ targetOf(motion) }} <small>{{ Object.keys(motion.properties).join(', ') }}</small></span><i v-if="motion.repeat !== 'infinite'" class="edge end" @pointerdown.stop="grab($event, layer, i, 'end')" /></template>
         </div>
+        <template v-if="selection.layer === layer.id && selection.motion !== null">
+          <i v-for="tick in offsets" :key="tick.index" class="stagger-tick"
+            :style="{ top: motionTop(selection.motion) + 18 + 'px', left: percent(tick.at) }"
+            :title="t('Elemento {index} · {time} ms', { index: tick.index + 1, time: +tick.at.toFixed(2) })" />
+        </template>
         <KeyframeTrack v-if="selection.layer === layer.id && lanes.length" :studio="studio" :length="length" :top="laneTop" :interval="interval" />
       </div>
+      <div v-for="guide in guides" :key="guide.id" class="marker-guide" :style="{ left: percent(guide.at) }"><span>{{ guide.id }}</span></div>
       <div v-if="now !== null" class="head" :style="{ left: percent(now) }" />
     </div>
   </section>
@@ -240,7 +286,8 @@ const targetOf = (motion: Motion) => motion.target ?? t('capa')
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--rail, 158px) minmax(0, 1fr);
+  --label-width: var(--rail, 158px);
+  grid-template-columns: var(--label-width) max(0px, calc((100% - var(--label-width)) * var(--zoom)));
   overflow: auto;
   user-select: none;
   background: var(--ground);
@@ -254,11 +301,18 @@ const targetOf = (motion: Motion) => motion.target ?? t('capa')
   color: var(--muted);
   font: 11px/30px 'JetBrains Mono Variable', monospace;
 }
-.names { background: var(--panel); border-right: 1px solid var(--line) }
+.names { position: sticky; left: 0; z-index: 6; background: var(--panel); border-right: 1px solid var(--line) }
 .layer-name { position: relative }
 .lane-labels { position: absolute; inset-inline: 16px 8px; pointer-events: none }
 .lane-labels code { display: block; line-height: 26px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted) }
-.names .ruler { padding-left: 14px; color: var(--accent-text); font-size: 13px }
+.target-name { position: absolute; inset-inline: 18px 6px; color: var(--muted); font-size: 11px; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none }
+.stagger-tick { position: absolute; width: 2px; height: 5px; z-index: 3; background: var(--label); pointer-events: none }
+.marker-guide { position: absolute; pointer-events: none; top: 30px; bottom: 0; border-left: 1px dashed var(--accent); z-index: 3 }
+.marker-guide span { position: absolute; top: -1px; left: 0; color: var(--accent-text); background: var(--panel); font-size: 10px; padding-inline: 4px; max-width: 80px; overflow: hidden; text-overflow: ellipsis }
+.names .ruler { display: flex; align-items: center; padding-left: 6px; color: var(--accent-text); font-size: 11px; white-space: nowrap }
+.names .ruler button { width: 22px; height: 24px; flex: none; padding: 4px; border: none; align-items: center }
+.names .ruler button:first-of-type { margin-left: auto }
+.names .ruler button svg { width: 14px }
 .names button {
   display: flex;
   align-items: start;
@@ -328,7 +382,7 @@ const targetOf = (motion: Motion) => motion.target ?? t('capa')
 .head { position: absolute; top: 0; bottom: 0; z-index: 5; width: 1px; background: var(--accent); pointer-events: none }
 .head::before { content: ''; position: sticky; display: block; top: 0; width: 11px; height: 11px; margin-left: -5px; background: var(--accent); clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%) }
 @media (max-width: 900px) {
-  .timeline { grid-template-columns: 104px minmax(0, 1fr) }
+  .timeline { --label-width: 104px }
   .names button, .names .ruler { padding-inline: 9px }
   .tracks { margin-inline: 8px 12px }
 }

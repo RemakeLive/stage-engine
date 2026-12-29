@@ -1,0 +1,53 @@
+import { expect, test, type Page } from '@playwright/test'
+import { pathToFileURL } from 'node:url'
+
+const call = (page: Page, name: string, args = {}) =>
+  page.evaluate(({ name, args }) => (window as any).stageControl.execute(name, args), { name, args })
+
+test('markers retime a single instance and the same channel samples backwards in offline HTML', async ({ page }, info) => {
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  const source = `<script setup>
+    import { useLayer } from '@remakelive/stage-engine/component'
+    const layer = useLayer()
+  </script><template><b>{{ layer.sample('lift', 'height', 1) }}</b></template>`
+  const motion = { channel: 'lift', elements: 2, marker: 'cue', spread: 200, duration: 1000, ease: 'linear', properties: { height: [0, 100] } }
+  const layers = ['first', 'other'].map(id => ({ id, component: 'Block', markers: { start: 200, cue: { after: 'start', offset: 100 } }, motions: [motion] }))
+  await call(page, 'set_document', { document: {
+    version: 1, width: 800, height: 600, components: { Block: { source } },
+    scenes: [{ id: 'main', duration: 3000, layers }], sequence: { scenes: ['main'] },
+  } })
+  await call(page, 'pause')
+  await call(page, 'seek', { time: 1000 })
+  await call(page, 'select', { scene: 'main', layer: 'first', motion: 0 })
+  const values = () => page.frameLocator('iframe').locator('[data-layer] b')
+  await expect(values()).toHaveText(['50', '50'])
+  const panel = page.locator('.marker-list')
+  await panel.locator('summary').click()
+  const input = panel.getByLabel('Desfase de start (ms)')
+  await input.fill('400')
+  await input.press('Tab')
+  await expect(values()).toHaveText(['30', '50'])
+  await expect(panel.getByLabel('Borrar marcador cue')).toBeDisabled()
+  await panel.getByLabel('Nombre del marcador').fill('here')
+  await panel.getByRole('button', { name: 'Crear marcador en el cabezal' }).click()
+  await expect(panel.getByLabel('Desfase de here (ms)')).toHaveValue('1000')
+  await panel.getByLabel('Borrar marcador here').click()
+  await expect(panel.getByLabel('Desfase de here (ms)')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Ampliar línea de tiempo' }).click()
+  const zoom = () => page.locator('.timeline').evaluate(el => el.scrollWidth > el.clientWidth)
+  await expect.poll(zoom).toBe(true)
+  await page.getByRole('button', { name: 'Ajustar línea de tiempo' }).click()
+  await expect.poll(zoom).toBe(false)
+  const download = page.waitForEvent('download')
+  await call(page, 'export_html')
+  const file = info.outputPath('channel.html')
+  await (await download).saveAs(file)
+  await page.context().setOffline(true)
+  await page.goto(pathToFileURL(file).href)
+  await page.waitForFunction(() => 'stage' in window)
+  await page.evaluate(() => { const s = (window as any).stage; s.pause(); s.seek(1500) })
+  await expect(values()).toHaveText(['80', '100'])
+  await page.evaluate(() => (window as any).stage.seek(1000))
+  await expect(values()).toHaveText(['30', '50'])
+})

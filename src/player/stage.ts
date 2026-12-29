@@ -242,8 +242,13 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
     seek: (time, scene) => change(() => director.seek(time, scene), true),
     setPreviewRange(range) {
       if (closed) throw new Error('The player was closed')
-      if (range && (director.length === null || !Number.isFinite(range.start) || !Number.isFinite(range.end) ||
-        range.start < 0 || range.end > director.length || range.end <= range.start)) {
+      // A single looping scene has a finite preview window. Keep its live
+      // instance across wraps without changing the public sequence duration.
+      const order = bundle.document.sequence?.scenes
+      const span = director.length ?? (order?.length === 1
+        ? bundle.document.scenes.find(scene => scene.id === order[0])?.duration : null)
+      if (range && (span == null || !Number.isFinite(range.start) || !Number.isFinite(range.end) ||
+        range.start < 0 || range.end > span || range.end <= range.start)) {
         throw new RangeError('Invalid playback range')
       }
       previewRange = range && { ...range }

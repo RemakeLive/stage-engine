@@ -1,5 +1,5 @@
 import { computed } from 'vue'
-import { exitLength, type MotionStop } from '../../src/index.ts'
+import { markerTimes, motionDelay, exitLength, type MotionStop } from '../../src/index.ts'
 import { boundedTime, editTime, pointsOf, sampler, type Point } from './keyframe-sampling.ts'
 import type { Studio } from './studio.ts'
 
@@ -9,12 +9,13 @@ export function useKeyframes(studio: Studio) {
   const layer = computed(() => scene.value?.layers.find(row => row.id === selection.layer))
   const end = computed(() => Math.min(layer.value?.end ?? Infinity, scene.value?.duration ?? Infinity))
   const motion = computed(() => selection.motion === null ? undefined : layer.value?.motions?.[selection.motion])
+  const markers = computed(() => markerTimes(layer.value?.markers))
   const origin = computed(() => {
     const m = motion.value, row = layer.value
     if (!row || !m || !m.duration || typeof m.at === 'number') return
     if (m.at === 'end' && !Number.isFinite(end.value)) return
     const base = m.at === 'end' ? end.value - exitLength(row) : row.start ?? 0
-    return base + (m.delay ?? 0)
+    return base + motionDelay(m, markers.value)
   })
   const lanes = computed(() => !motion.value || origin.value === undefined ? [] :
     Object.entries(motion.value.properties).map(([key, stops]) => ({ key, points: pointsOf(stops) })))
@@ -132,5 +133,5 @@ export function useKeyframes(studio: Studio) {
     points.splice(index, 1)
     return write(key, Math.min(index, points.length - 1), points)
   }
-  return { scene, layer, motion, lanes, active, point, fixed, now, time, offset, read, visit, insert, movePoint, editPoint, nudge, duplicate, remove }
+  return { scene, layer, markers, motion, lanes, active, point, fixed, now, time, offset, read, visit, insert, movePoint, editPoint, nudge, duplicate, remove }
 }
