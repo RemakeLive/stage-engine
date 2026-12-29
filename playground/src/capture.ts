@@ -38,7 +38,7 @@ async function thumbnails() {
       },
     }
   }
-  const moments: Record<string, [scene: string, time?: number, step?: number, also?: string]> = { impact: ['arena', 2800], music: ['session', 3000], animation: ['name', 2300], overlay: ['alert', undefined, 0, 'live'], presentation: ['cover', 3000], webgl: ['volcano', 19200], yoru: ['main', 13500], nadir: ['expedition', 6000] }
+  const moments: Record<string, [scene: string, time?: number, step?: number, also?: string]> = { kinetic: ['assembly', 3600], impact: ['arena', 2800], music: ['session', 3000], animation: ['name', 2300], overlay: ['alert', undefined, 0, 'live'], presentation: ['cover', 3000], webgl: ['volcano', 19200], yoru: ['main', 13500], nadir: ['expedition', 6000] }
   for (const name of Object.keys(examples)) {
     const { document } = await loadExample(name)
     const [scene, time, step, also] = moments[name]!

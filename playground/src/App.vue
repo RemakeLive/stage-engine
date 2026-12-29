@@ -14,6 +14,7 @@ import Inspector from './Inspector.vue'
 import Library from './Library.vue'
 import LoadingStatus from './LoadingStatus.vue'
 import Outline from './Outline.vue'
+import PanelDividers from './PanelDividers.vue'
 import Signals from './Signals.vue'
 import { createStudio } from './studio.ts'
 import Transport from './Transport.vue'
@@ -67,7 +68,7 @@ const light = ref(storedValue('stage-engine:theme') === 'light')
 const upload = ref<HTMLInputElement>()
 const readingFile = ref(false)
 const loadingProject = computed(() => studio.loading.value || readingFile.value)
-const exampleCategories = { impact: 'Física 3D', music: 'Audiovisual', animation: 'Animación', overlay: 'Overlay', presentation: 'Presentación', webgl: 'Escena 3D', yoru: 'Escena 3D', nadir: 'Overlay' } as const satisfies Record<keyof typeof examples, Message>
+const exampleCategories = { kinetic: 'Animación', impact: 'Física 3D', music: 'Audiovisual', animation: 'Animación', overlay: 'Overlay', presentation: 'Presentación', webgl: 'Escena 3D', yoru: 'Escena 3D', nadir: 'Overlay' } as const satisfies Record<keyof typeof examples, Message>
 const tabs = [['design', 'Diseño'], ['motion', 'Movimiento'], ['code', 'Código'], ['control', 'Control']] as const
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
 const inSequence = computed(() => !!document.value.sequence?.scenes.includes(selection.scene))
@@ -108,6 +109,10 @@ function openLibrary() {
 async function example(name: string) {
   closeProject()
   if (!await run('load_example', { name })) return
+  if (name === 'kinetic') {
+    await run('select', { scene: 'assembly', layer: 'drive', motion: 0 })
+    tab.value = 'motion'
+  }
   currentExample.value = name
   if (!embedded) history.replaceState(null, '', `#${name}`)
   bottom.value = (name === 'webgl' || name === 'impact' || name === 'music') ? 'audio' : 'time'
@@ -167,6 +172,7 @@ watch(light, value => {
   globalThis.document.documentElement.dataset.theme = value ? 'light' : 'dark'
   try { localStorage.setItem('stage-engine:theme', value ? 'light' : 'dark') } catch { /* Session only. */ }
 }, { immediate: true })
+watch(studio.keyframe, value => { if (value) tab.value = 'motion' })
 watch(() => selection.motion, motion => { if (motion !== null && tab.value === 'design') tab.value = 'motion' })
 
 /** Scene played on its own from the editor. It goes back to its editing view when it ends. */
@@ -326,6 +332,7 @@ onBeforeUnmount(() => {
       <button class="icon" :aria-label="t('Deshacer')" :title="t('Deshacer (Ctrl Z)')" :disabled="loadingProject || !past.length" @click="run('undo')"><Undo2 /></button>
       <button class="icon" :aria-label="t('Rehacer')" :title="t('Rehacer (Ctrl Mayús Z)')" :disabled="loadingProject || !future.length" @click="run('redo')"><Redo2 /></button>
       <label class="project-title"><input :disabled="loadingProject" class="name" :title="t('Nombre del proyecto')" :aria-label="t('Nombre del proyecto')" :value="document.name" @change="run('update_document', { changes: { name: ($event.target as HTMLInputElement).value || null } })"><Pencil /></label>
+      <div id="canvas-tools" />
       <small class="status" role="status">
         <template v-if="hasDrafts && !loadingProject">{{ t('Hay cambios de código sin aplicar') }}</template>
         <template v-else-if="saved && !loadingProject && !busy"><Check />{{ t('Guardado en este navegador') }}</template>
@@ -340,7 +347,7 @@ onBeforeUnmount(() => {
         <button role="tab" :aria-selected="left === 'layers'" :tabindex="left === 'layers' ? 0 : -1" @click="left = 'layers'"><Layers />{{ t('Capas') }}</button>
         <button role="tab" :aria-selected="left === 'library'" :tabindex="left === 'library' ? 0 : -1" @click="left = 'library'"><LibraryBig />{{ t('Biblioteca') }}</button>
       </nav>
-      <Outline :inert="loadingProject" v-if="left === 'layers'" :studio="studio" @code="openCode" @library="openLibrary" />
+      <Outline @motion="tab = 'motion'; mobile = 'side'; bottom = 'time'; collapsed = false" :inert="loadingProject" v-if="left === 'layers'" :studio="studio" @code="openCode" @library="openLibrary" />
       <Library :inert="loadingProject" v-else :studio="studio" @added="mobile = 'main'" />
     </aside>
 
@@ -381,6 +388,7 @@ onBeforeUnmount(() => {
       </KeepAlive>
     </aside>
 
+    <PanelDividers v-if="!wide" :code="tab === 'code'" :collapsed="collapsed" :main="mobile === 'main'" />
     <nav class="places" :aria-label="t('Zona visible')">
       <button :aria-pressed="mobile === 'left'" @click="mobile = 'left'"><Layers />{{ t('Contenido') }}</button><button :aria-pressed="mobile === 'main'" @click="mobile = 'main'"><Eye />{{ t('Lienzo') }}</button><button :aria-pressed="mobile === 'side'" @click="mobile = 'side'"><SlidersHorizontal />{{ t('Editar') }}</button>
     </nav>

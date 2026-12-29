@@ -20,6 +20,7 @@ function lazy(title: string, load: () => Promise<{ default: StageDocument; sampl
 }
 
 export const examples: Record<string, GalleryItem> = {
+  kinetic: lazy('Rotor 04', () => import('../../examples/kinetic/document.ts')),
   impact: lazy('Resonancia', () => import('../../examples/impact/document.ts')),
   music: lazy('Órbita', () => import('../../examples/music/document.ts')),
   animation: { document: animation, samples: [] },

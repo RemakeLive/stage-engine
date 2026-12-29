@@ -104,6 +104,18 @@ A motion animates any property of the layer (`target: 'root'`, the default) or o
 - `ease`: names such as `outBack`, `cubic-bezier(…)`, `steps(n)` or `spring(bounce)`.
 - `enter()`, `exit()` and `emphasize()` return ordinary motions.
 
+### Edit a motion in the studio
+
+Open **Project → Rotor 04** (or `/#kinetic` in the playground). Four instances of the same SVG component separate and reassemble over eight seconds. The selected drive gear has independent X and Y tracks on its layer and a rotation track on its inner wheel. Pause and drag the gear to change its base position. Click a diamond to seek to a stop and inspect its value, then drag an interior diamond or use the left and right arrows to change its timing. Undo and redo work for both operations.
+
+Open **Animations** in the sidebar to filter by layer, target or property. Picking a result reveals the matching motion. Use the arrows in **Target** to visit keyframes or expand the list to see all values. Drag a number's chevrons vertically to adjust it and hold Shift for larger steps. The eye in the canvas toolbar hides the selection handles without changing the export.
+
+On timed sequences and looping scenes, enter a time in milliseconds and set the in and out points with `[` and `]` in the playback bar. Enable repeat to preview that interval. The return happens on a player update, so the loop boundary is frame-dependent. The interval stays out of undo history and exported HTML.
+
+The timeline shows the first cycle for motions with a known start and positive duration. The motion bar includes repeats and stagger. Step triggers and exits without a known end have no fixed position for keyframes. Rotor uses projected SVG shapes. Camera depth, lighting and 3D object picking would require a 3D scene integration. Motion controls edit the Stage document. They do not rewrite JavaScript calls inside a component.
+
+Fold the selected scene to manage layers from the timeline. Drag the borders of the sidebar, inspector and timeline to resize them. A focused separator also accepts arrow keys (Shift for larger steps). Double-click or press Enter to reset it. Sizes are stored locally, with separate widths for code and design.
+
 ## Components
 
 Components can use `useLayer()` (time, duration, data, step), `onFrame()` and `useStage()` from `@remakelive/stage-engine/component`. CSS animations follow pause, seek and rate. Timers and other animation libraries keep their own clock unless you drive them from `onFrame()`.

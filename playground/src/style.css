@@ -3,9 +3,9 @@
 
 :root {
   color-scheme: dark;
-  --ground: #111214; --panel: #1c1e21; --raised: #2b2e32; --hover: #383b40; --field: #15171a;
-  --line: #32353a; --line-strong: #50545b; --text: #f5f5f6; --muted: #afb3bb;
-  --accent: #ff8a70; --accent-text: #ff9b83; --on-accent: #29120c;
+  --ground: #191817; --panel: #252423; --raised: #33312f; --hover: #504c48; --field: #33312f;
+  --line: #353331; --line-strong: #585450; --text: #eadccc; --muted: #b9ab9e;
+  --accent: #83e752; --accent-text: #9fea73; --on-accent: #1a2c14;
   --code-string: #9fd6a4; --code-tag: #ff9f87; --code-number: #f0c476; --code-keyword: #c5a7f5; --code-name: #8fc3f5; --code-comment: #7e828a;
 }
 :root[data-theme=light] {
@@ -82,7 +82,7 @@ summary { display: flex; align-items: center; gap: 8px; min-height: 30px; cursor
 .gridlines { background: linear-gradient(#ffffff4d 1px, transparent 1px) 0 0 / 100% 8.333%, linear-gradient(90deg, #ffffff4d 1px, transparent 1px) 0 0 / 8.333% 100%; mix-blend-mode: difference } .safe { inset: 5%; outline: 1px dashed #fff; mix-blend-mode: difference }
 .box { position: absolute; cursor: move; touch-action: none } .box > span { display: none; position: absolute; left: -1px; bottom: 100%; padding: 2px 7px; background: var(--label); color: #111; font-size: 12px; font-weight: 600; white-space: nowrap }
 .box:hover { outline: 1px solid var(--label) } .box.chosen { outline: 2px solid var(--label) } .box:hover > span, .box.chosen > span { display: block } .moving .box:not(.chosen) { pointer-events: none } .box.locked { cursor: default; outline-style: dashed }
-.box > i { position: absolute; width: 9px; height: 9px; margin: -4.5px; background: #fff; box-shadow: 0 0 0 1.5px var(--label); touch-action: none }
+.canvas > .box > i { position: absolute; width: 9px; height: 9px; margin: -4.5px; background: #fff; box-shadow: 0 0 0 1.5px var(--label); touch-action: none }
 .nw, .w, .sw { left: 0 } .n, .s { left: 50% } .ne, .e, .se { left: 100% } .nw, .n, .ne { top: 0 } .w, .e { top: 50% } .sw, .s, .se { top: 100% }
 .nw, .se { cursor: nwse-resize } .ne, .sw { cursor: nesw-resize } .n, .s { cursor: ns-resize } .e, .w { cursor: ew-resize }
 .box > b { position: absolute; left: 50%; top: 100%; width: 11px; height: 11px; margin: 14px -5.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px var(--label); cursor: grab; touch-action: none }

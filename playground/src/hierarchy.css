@@ -1,7 +1,26 @@
-.outline { padding: 4px 14px 18px }
-.outline section > header, .outline .components summary { min-height: 40px }
+.outline { padding: 0 12px 18px }
+.sequence-list { position: relative }
+.sequence-list > button { position: absolute; top: 3px; right: 13px }
+.outline details { padding: 0 12px; margin: 0 -12px; border-bottom: 1px solid var(--line) }
+.outline details[open] { padding-bottom: 8px }
+.outline summary { min-height: 34px; color: var(--muted) }
+.outline summary:hover, .outline details[open] summary h2 { color: var(--text) }
+.outline summary svg { order: 2; width: 12px }
+.outline details[open] summary svg { rotate: 90deg }
+.outline summary small { margin-left: auto; font-variant-numeric: tabular-nums }
+.outline .sequences summary small { margin-right: 24px }
+.outline .animations .search { position: relative; top: 0 }
+.outline .animations .pick svg { width: 13px }
+@media (min-width: 901px) and (pointer: fine) {
+  .outline .item, .outline .item .pick, .outline .item button.icon { min-height: 23px; border-radius: 3px }
+  .outline .item .tools .icon { width: 21px }
+  .outline .item .tools .icon svg { width: 13px }
+  .outline .item .label { width: 7px; height: 7px }
+  .outline .insert-block, .outline .layers select.add { min-height: 24px; font-size: 12px }
+}
+
 .outline h2 { font-size: 12px; font-weight: 650; color: var(--muted) }
-.outline .scene .pick { min-height: 36px; font-weight: 600 }
+.outline .scene .pick { font-weight: 600 }
 .outline .item .pick:hover:enabled { background: none }
 .outline .scene.chosen { color: var(--accent-text); background: color-mix(in srgb, var(--accent) 10%, transparent) }
 .outline .scene .pick small { max-width: 48%; overflow: hidden }
@@ -13,8 +32,6 @@
 .outline .insert-block { background: none; color: var(--muted); padding-inline: 5px; margin-top: 4px }
 .outline .insert-block:hover { color: var(--text) }
 .outline .add { margin-top: 4px }
-.outline .components { padding-top: 4px; border-top: 1px solid var(--line) }
-.outline .components summary small { margin-left: auto; font-variant-numeric: tabular-nums }
 .outline .components .pick { font: 12px 'JetBrains Mono Variable', monospace }
 
 .side .panel { scroll-padding-top: 50px }

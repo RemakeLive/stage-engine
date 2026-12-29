@@ -1,12 +1,9 @@
 .app {
-  --rail: 244px;
-  --inspector: 320px;
-  --drawer: clamp(156px, 21dvh, 290px);
   display: grid;
   grid-template:
-    "top top top" 50px
+    "top top top" 40px
     "left canvas side" minmax(0, 1fr)
-    "dock dock side" auto / var(--rail) minmax(0, 1fr) var(--inspector);
+    "dock dock side" auto / var(--rail, 288px) minmax(0, 1fr) var(--inspector, 288px);
   gap: 1px;
   height: 100dvh;
   background: var(--line);
@@ -17,7 +14,6 @@
 .side { grid-area: side }
 main { grid-area: canvas; container-type: inline-size }
 .places { display: none }
-.app:has(.code) { --inspector: clamp(320px, 34vw, 680px) }
 .code { overflow: auto }
 .editor { min-height: 120px }
 
@@ -39,7 +35,17 @@ main { grid-area: canvas; container-type: inline-size }
 .status { display: flex; align-items: center; gap: 5px; margin-right: 8px }
 .status svg { color: var(--accent-text) }
 @media (min-width: 1181px) {
-  .project-title { position: absolute; left: 50%; transform: translateX(-50%) }
+  .top { gap: 3px; padding-inline: 10px }
+  .top h1 { margin-right: 4px; font-size: 14px }
+  .top h1 svg { width: 18px }
+  .project-title input.name { width: clamp(110px, 12vw, 225px); font-size: 13px; padding-inline: 8px }
+  .project-title { margin-inline: 5px }
+  #canvas-tools { flex: 1; min-width: 0; container-type: inline-size; margin-inline: 6px 12px }
+  #canvas-tools .bar { background: var(--raised); border: none; border-radius: 3px; min-height: 26px; padding: 0 4px; gap: 1px }
+  #canvas-tools .bar :is(button, select, div > span) { min-height: 26px; font-size: 12px }
+  #canvas-tools .bar .expand { background: var(--raised); box-shadow: none }
+  .top .status { max-width: 15vw; white-space: nowrap; overflow: hidden; font-size: 12px }
+  .top .primary { min-height: 26px; font-size: 12px; padding: 0 8px }
   .status { margin-left: auto }
 }
 @media (max-width: 1180px) { .status { display: none } }
@@ -68,6 +74,18 @@ dl { display: grid; grid-template-columns: auto 1fr; gap: 9px 18px }
 dt { font-weight: 650 }
 dd { color: var(--muted) }
 
+@media (min-width: 901px) and (pointer: fine) {
+  .app button { border-radius: 3px }
+  .app [role=tab] { min-height: 34px; border-radius: 0; font-size: 12px; padding-inline: 3px; gap: 4px }
+  .app [role=tab][aria-selected=true] { color: var(--text); box-shadow: inset 0 -1px var(--text) }
+  .app [role=tab] svg { width: 13px; height: 13px }
+  .app .top button { min-height: 26px }
+  .app .bar { min-height: 34px }
+  .app .viewport { padding: 24px 10px }
+  .app .viewport > .area { inset: 24px 10px }
+}
+@media (max-width: 1180px) { #canvas-tools { display: none } }
+
 /* The same baseline connects the two sidebars and canvas tools. */
 [role=tablist] { display: flex; padding-inline: 8px; flex: none; border-bottom: 1px solid var(--line) }
 [role=tab] {
@@ -85,31 +103,28 @@ dd { color: var(--muted) }
 /* Keep the playback controls in the same row as the timeline tabs. */
 .dock {
   grid-area: dock; display: grid;
-  grid-template: "tabs playback actions" auto "panel panel panel" auto / var(--rail) minmax(0, 1fr) auto;
+  grid-template: "tabs playback actions" auto "panel panel panel" auto / var(--rail, 288px) minmax(0, 1fr) auto;
 }
 .dock-tabs { display: contents }
 .dock-tabs nav { grid-area: tabs; border: 0; border-right: 1px solid var(--line) }
 .dock-actions { grid-area: actions; display: flex; align-items: center; gap: 2px; padding-right: 8px }
 .playback { grid-area: playback; container-type: inline-size; min-width: 0 }
-.bottom { grid-area: panel; height: var(--drawer); min-width: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line) }
+.bottom { grid-area: panel; height: var(--drawer, 156px); min-width: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line) }
 .bottom .signals { overflow: auto }
 .transport { align-content: center; height: 100% }
 .transport .play { width: 32px; min-height: 32px }
 .transport select { padding-inline: 5px }
 @media (max-width: 1180px) {
-  .app { --rail: 212px; --inspector: 296px }
   .dock-tabs [role=tab] { gap: 4px; padding-inline: 4px }
   .dock-tabs nav { padding-inline: 4px }
   .bar { gap: 1px; padding: 0 6px }
   .bar .gap { margin-inline: 3px }
 }
 @media (min-width: 901px) and (max-height: 680px) {
-  .app { --drawer: 132px }
   .signals form { min-height: 132px }
 }
 @media (max-width: 900px) {
   .app {
-    --drawer: clamp(130px, 26dvh, 300px);
     grid-template: "top" 48px "canvas" minmax(0, 1fr) "dock" auto "places" 52px / minmax(0, 1fr);
   }
   .app:not(.show-main) { grid-template: "top" 48px "panel" minmax(0, 1fr) "places" 52px / minmax(0, 1fr) }
@@ -161,7 +176,7 @@ dd { color: var(--muted) }
   .app:not(.show-main) main > [role=alert] { grid-area: error }
 }
 @media (max-width: 900px) and (min-height: 700px) {
-  .app:not(.show-main) { grid-template-rows: 48px min(38dvh, 56.25vw + 46px) minmax(0, 1fr) 52px; grid-template-areas: "top" "canvas" "panel" "places" }
+  .app:not(.show-main) { grid-template-rows: 48px var(--preview, 220px) minmax(0, 1fr) 52px; grid-template-areas: "top" "canvas" "panel" "places" }
   .app:not(.show-main) main { display: flex }
   .app:not(.show-main) .bar { display: none }
 }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from './i18n.ts'
-import { Check, Undo2 } from '@lucide/vue'
-import { computed, ref, shallowReactive, watch } from 'vue'
+import { Check, Pencil, Undo2 } from '@lucide/vue'
+import { computed, nextTick, ref, shallowReactive, watch } from 'vue'
 import type { StageDocument } from '../../src/index.ts'
 import { labelOf } from './colors.ts'
 import { shortenStyles } from './commands.ts'
@@ -60,7 +60,14 @@ watch(document, (next, previous) => {
   }
   if (!files.value.includes(file.value)) file.value = renamed(file.value) ?? files.value[0]!
 }, { immediate: true })
-watch(file, () => { view.value = 'source' })
+const renaming = ref(false)
+const nameInput = ref<HTMLInputElement>()
+watch(file, () => { view.value = 'source'; renaming.value = false })
+async function editName() {
+  renaming.value = true
+  await nextTick()
+  nameInput.value?.select()
+}
 
 function edited() {
   if (!isDocument.value) studio.prepareCompiler(file.value, input.value!.value)
@@ -93,6 +100,8 @@ function indent() {
   edited()
 }
 async function rename(event: Event) {
+  if (!renaming.value) return
+  renaming.value = false
   const field = event.target as HTMLInputElement
   const to = field.value.trim()
   const id = file.value
@@ -108,19 +117,16 @@ async function rename(event: Event) {
   <section class="code" :aria-label="t('Código')">
     <div class="files">
       <div v-if="layer" class="source-layer">
-        <small>{{ t('Capa') }}</small>
-        <span :title="layer.name ?? layer.id"><i class="label" :style="{ '--label': labelOf(scene, layer.id) }" />{{ layer.name ?? layer.id }}</span>
+        <i class="label" :style="{ '--label': labelOf(scene, layer.id) }" />
+        <span :title="layer.name ?? layer.id">{{ layer.name ?? layer.id }}</span>
+        <b aria-hidden="true">/</b>
       </div>
-      <label>
-        <small>{{ t('Archivo') }}</small>
-        <select :value="file" :aria-label="t('Archivo')" @change="emit('pick', ($event.target as HTMLSelectElement).value)">
-          <option v-for="name in files" :key="name" :value="name">{{ name === 'document.json' ? name : `${name}.vue` }}{{ drafts.has(name) ? ' •' : '' }}</option>
-        </select>
-      </label>
-      <label v-if="!isDocument">
-        <small>{{ t('Nombre del componente') }}</small>
-        <input :key="file" :aria-label="t('Nombre del componente')" :value="file" :disabled="!!pending" @change="rename">
-      </label>
+      <input v-if="renaming" ref="nameInput" :aria-label="t('Nombre del componente')" :value="file"
+        @blur="rename" @keydown.enter.prevent="nameInput?.blur()" @keydown.esc.stop.prevent="renaming = false" />
+      <select v-else :value="file" :aria-label="t('Archivo')" @change="emit('pick', ($event.target as HTMLSelectElement).value)">
+        <option v-for="name in files" :key="name" :value="name">{{ name === 'document.json' ? name : `${name}.vue` }}{{ drafts.has(name) ? ' •' : '' }}</option>
+      </select>
+      <button v-if="!isDocument && !renaming" class="icon" :disabled="!!pending" :aria-label="t('Renombrar componente')" :title="t('Renombrar componente')" @click="editName"><Pencil /></button>
     </div>
     <div v-if="!isDocument" class="switch" role="group" :aria-label="t('Vista del archivo')">
       <button :aria-pressed="view === 'source'" @click="view = 'source'">Vue</button><button :aria-pressed="view === 'code'" @click="view = 'code'">Vize · JS</button><button :aria-pressed="view === 'css'" @click="view = 'css'">WindRust · CSS</button>
@@ -147,17 +153,11 @@ async function rename(event: Event) {
 
 <style scoped>
 .code { container-type: inline-size }
-.files { grid-auto-columns: minmax(0, 1fr) }
-.files > * { display: grid; min-width: 0; gap: 3px }
-.files small, .source-layer span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.source-layer span { line-height: 30px; font-weight: 650 }
-.source-layer i { display: inline-block; margin-right: 7px }
+.files, .source-layer { display: flex; align-items: center; gap: 8px; min-width: 0 }
+.files :is(select, input) { flex: 1; min-width: 0 }
+.source-layer { max-width: 46%; font-weight: 650 }
+.source-layer b { color: var(--muted); font-weight: 400 }
+.source-layer span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .editor { min-height: 86px }
 .draft { display: flex; align-items: center; color: var(--accent-text) }
-@container (max-width: 465px) {
-  .files { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)) }
-  .files > :only-child, .source-layer { grid-column: 1 / -1 }
-  .files .source-layer { display: flex; align-items: center; gap: 8px }
-  .source-layer span { line-height: inherit }
-}
 </style>

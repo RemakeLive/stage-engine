@@ -1,0 +1,88 @@
+/* Align labels, tracks and motion values along the same two columns. */
+.side .panel.inspector {
+  --row: 21px;
+  --key: min(40%, 109px);
+  gap: 5px; padding: 0 12px 16px; font-size: 12px;
+}
+.panel.inspector > header { margin: 0 -12px -5px; padding: 0 7px; min-height: 34px; top: 0 }
+.panel.inspector > header h2, .panel.inspector > header .title {
+  text-align: center; margin: 0; font: inherit; font-weight: 650;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.panel.inspector > details { padding: 0 12px 8px; margin: 0 -12px -5px; gap: 0 }
+.panel.inspector > details:not([open]) { padding-bottom: 0 }
+.panel.inspector > details > :not(summary) { margin-bottom: 2px }
+.panel.inspector summary { min-height: 30px; user-select: none }
+.panel.inspector summary h3 { font-size: 12px }
+.panel.inspector summary svg:not(.curve) { width: 13px; height: 13px }
+.panel.inspector .grid { grid-template-columns: minmax(0, 1fr); gap: 2px }
+.panel.inspector .field, .panel.inspector .bounds .field, .panel.inspector .prop.compact .field {
+  display: grid; grid-template-columns: var(--key) minmax(0, 1fr); gap: 3px; align-items: center; min-height: var(--row);
+}
+.panel.inspector .field.slider { grid-template-columns: var(--key) minmax(0, 1fr) 56px }
+.panel.inspector .field.slider input[type=range] { width: 100%; min-width: 0 }
+.panel.inspector .field.area { grid-template-columns: minmax(0, 1fr) }
+.panel.inspector .field > span:first-child { white-space: normal; overflow-wrap: anywhere }
+.panel.inspector :is(input:not([type=range], [type=checkbox], [type=color]), select, textarea) {
+  font: 11px/1.4 'JetBrains Mono Variable', monospace; min-height: var(--row);
+  border-radius: 3px; padding-inline: 6px; background: color-mix(in srgb, var(--raised) 85%, var(--panel));
+  border-color: transparent;
+}
+.panel.inspector :is(input:not([type=checkbox], [type=range]), select, textarea):hover { border-color: var(--line-strong) }
+.panel.inspector .field.color input:not([type=color]) { padding-left: 32px }
+.panel.inspector .field.color input[type=color] { width: 17px; height: 17px }
+.panel.inspector .field .box:has(small) input { padding-right: 28px }
+.panel.inspector .field .box > small { right: 6px; font-size: 10px }
+.panel.inspector .field.checkbox input { justify-self: end; margin-right: 1px }
+.panel.inspector .icon, .panel.inspector .prop .tools { min-height: var(--row); border-radius: 3px }
+.panel.inspector .icon { width: var(--row); height: var(--row); padding: 0 }
+.panel.inspector .icon svg { width: 13px; height: 13px }
+.panel.inspector .alignment { gap: 2px }
+.panel.inspector .alignment .icon, .panel.inspector .frame-controls .icon { background: var(--raised); width: 100% }
+.panel.inspector .frame-controls .icon[aria-pressed=true] { color: var(--accent-text); background: var(--hover) }
+.panel.inspector .icon:enabled:hover { background: var(--hover) }
+.panel.inspector .frame-controls, .panel.inspector .easing summary, .panel.inspector .stop {
+  display: grid; align-items: center; gap: 2px; color: var(--muted); min-height: var(--row);
+}
+.panel.inspector .frame-controls { grid-template-columns: var(--key) repeat(5, minmax(0, 1fr)) }
+.panel.inspector .keys { gap: 2px; min-width: 0 }
+.panel.inspector .keys header { margin-top: 4px }
+.panel.inspector .keys header b { overflow: hidden; text-overflow: ellipsis }
+.panel.inspector .stop { grid-template-columns: var(--key) 52px minmax(0, 1fr) auto }
+.panel.inspector .stop.current { outline: none }
+.panel.inspector .frame-jump {
+  display: flex; gap: 4px; padding: 0; min-height: var(--row); justify-content: space-between;
+  color: inherit; font-size: 12px; background: none;
+}
+.frame-jump span { overflow: hidden; text-overflow: ellipsis }
+.frame-jump small { margin-left: auto; font-size: 10px }
+.frame-jump svg { width: var(--row); height: var(--row); padding: 5px; background: var(--raised); border-radius: 3px }
+.frame-jump:hover svg, .current .frame-jump svg { color: var(--accent-text); fill: currentColor }
+.panel.inspector .current input { border-color: color-mix(in srgb, var(--accent) 60%, transparent) }
+.panel.inspector .easing > :not(summary) { margin-top: 3px }
+.panel.inspector .easing summary { grid-template-columns: var(--key) 1fr var(--row) }
+.panel.inspector .easing summary .curve { display: block; width: 100%; height: var(--row); background: var(--raised); border-radius: 3px; rotate: none }
+.panel.inspector .easing summary .curve path { stroke: var(--text); stroke-width: 1px }
+.panel.inspector .easing summary .frame { display: none }
+.panel.inspector .easing summary svg:last-child { justify-self: center }
+.panel.inspector .easing > .curve { height: 84px; border-radius: 3px }
+.panel.inspector .chips { gap: 2px; margin-bottom: 6px }
+.panel.inspector .chips button { padding: 0 }
+.panel.inspector .motions button { padding: 3px 6px; gap: 6px }
+.panel.inspector .motions span { white-space: normal }
+@media (max-width: 900px), (pointer: coarse) {
+  .side .panel.inspector { --row: 34px }
+  .panel.inspector summary { min-height: 38px }
+  .panel.inspector .field.color input[type=color] { width: 22px; height: 22px }
+  .panel.inspector .field.color input:not([type=color]) { padding-left: 37px }
+  .frame-jump svg { padding: 10px }
+}
+.scrub { display: none }
+.panel.inspector .field.number .scrub {
+  display: grid; place-items: center; touch-action: none; cursor: ns-resize;
+  width: var(--row); height: var(--row); flex: none; margin-left: 2px; border-radius: 3px;
+  background: var(--raised); color: var(--muted); user-select: none;
+}
+.panel.inspector .field.number .scrub:hover { background: var(--hover); color: var(--text) }
+.panel.inspector .field.number .scrub svg { width: 13px; height: 13px }
+.panel.inspector .field.number .box > small { right: calc(var(--row) + 8px) }

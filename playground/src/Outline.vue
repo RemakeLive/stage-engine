@@ -1,22 +1,36 @@
 <script setup lang="ts">
 import { t } from './i18n.ts'
-import { ChevronRight, Copy, Eye, EyeOff, FileCode2, GripVertical, ListOrdered, Lock, LockOpen, Plus, Trash2, Zap } from '@lucide/vue'
+import { ChevronRight, Copy, Eye, EyeOff, FileCode2, GripVertical, ListOrdered, Lock, LockOpen, Plus, Trash2, Zap, Search, Activity } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import type { Scene } from '../../src/index.ts'
 import { labelOf } from './colors.ts'
 import type { Studio } from './studio.ts'
 
 const { studio } = defineProps<{ studio: Studio }>()
-const emit = defineEmits<{ code: [component: string]; library: [] }>()
+const emit = defineEmits<{ code: [component: string]; library: []; motion: [] }>()
 const { document, selection, run, state, locked } = studio
 const outline = ref<HTMLElement>()
 watch([outline, () => selection.scene, () => selection.layer], () => {
   outline.value?.querySelector('.layer.chosen')?.scrollIntoView({ block: 'nearest' })
 }, { flush: 'post' })
+const folded = ref(false)
+watch([studio.projectRevision, () => selection.scene], () => { folded.value = false })
+const foldLabel = computed(() => t(folded.value ? 'Mostrar capas de la escena' : 'Ocultar capas de la escena'))
 const component = ref('')
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
 const layers = computed(() => scene.value?.layers ?? [])
 const components = computed(() => Object.keys(document.value.components))
+const filter = ref('')
+const motions = computed(() => {
+  const term = filter.value.trim().toLowerCase()
+  return [...layers.value].reverse().flatMap(layer => (layer.motions ?? []).map((motion, index) => {
+    const name = [layer.name ?? layer.id, motion.target, Object.keys(motion.properties).join(', ')].filter(Boolean).join(' · ')
+    return { name, id: layer.id, index }
+  }).filter(item => item.name.toLowerCase().includes(term)))
+})
+async function editMotion(layer: string, motion: number) {
+  if (await run('select', { scene: selection.scene, layer, motion })) emit('motion')
+}
 const active = computed(() => new Set(state.value?.active.map(item => item.scene)))
 const dragged = ref<{ kind: 'scene' | 'layer'; id: string }>()
 const over = ref('')
@@ -69,19 +83,40 @@ function toggleLock(id: string) {
 
 <template>
   <div ref="outline" class="outline" :aria-label="t('Contenido')" role="region">
-    <section>
-      <header><h2>{{ t('Escenas') }}</h2><button class="icon" :aria-label="t('Añadir escena')" :title="t('Añadir escena')" @click="addScene"><Plus /></button></header>
+    <details class="components">
+      <summary><ChevronRight /><h2>{{ t('Componentes') }}</h2><small>{{ components.length }}</small></summary>
+      <div v-for="name in components" :key="name" class="item">
+        <button class="pick" :title="`${name}.vue`" @click="emit('code', name)"><FileCode2 /><span>{{ name }}.vue</span></button>
+        <span class="tools"><button class="icon" :aria-label="t('Eliminar {name}', { name })" :title="t('Eliminar')" @click="run('remove_component', { id: name })"><Trash2 /></button></span>
+      </div>
+      <button class="add" @click="addComponent"><Plus />{{ t('Componente nuevo') }}</button>
+    </details>
+
+    <details class="animations">
+      <summary><ChevronRight /><h2>{{ t('Animaciones') }}</h2><small>{{ motions.length }}</small></summary>
+      <label class="search"><Search /><input type="search" v-model="filter" :placeholder="t('Buscar animaciones')" :aria-label="t('Buscar animaciones')"></label>
+      <p v-if="!motions.length" class="hint">{{ t('Sin animaciones') }}</p>
+      <div v-for="item in motions" :key="item.id + '/' + item.index" class="item" :class="{ chosen: selection.layer === item.id && selection.motion === item.index }">
+        <button class="pick" :title="item.name" @click="editMotion(item.id, item.index)"><Activity /><span>{{ item.name }}</span></button>
+      </div>
+    </details>
+
+    <div class="sequence-list">
+    <details open class="sequences">
+      <summary><ChevronRight /><h2>{{ t('Líneas de tiempo') }}</h2><small>{{ document.scenes.length }}</small></summary>
       <template v-for="row in document.scenes" :key="row.id">
         <div
           class="item scene" :class="{ chosen: selection.scene === row.id, over: over === `scene/${row.id}` }" draggable="true"
           @dragstart="dragged = { kind: 'scene', id: row.id }" @dragover.prevent="over = `scene/${row.id}`" @dragend="over = ''" @drop.prevent="drop('scene', row.id)"
         >
+          <button v-if="selection.scene === row.id" class="icon" :aria-label="foldLabel" :title="foldLabel"
+            :aria-expanded="!folded" @click="folded = !folded"><ChevronRight :style="{ transform: folded ? undefined : 'rotate(90deg)' }" /></button>
           <button class="pick" :aria-label="row.id" :title="row.name ?? row.id" :aria-pressed="selection.scene === row.id && !selection.layer" @click="open(row.id)">
             <i class="live" :class="{ on: active.has(row.id) }" /><span>{{ row.name ?? row.id }}</span>
             <small v-if="hint(row)" :class="{ signal: typeof row.start === 'object' }"><Zap v-if="typeof row.start === 'object'" /><ListOrdered v-else-if="document.sequence?.scenes.includes(row.id)" />{{ hint(row) }}</small>
           </button>
         </div>
-        <div v-if="selection.scene === row.id" class="layers" role="group" :aria-label="t('Capas')">
+        <div v-if="selection.scene === row.id && !folded" class="layers" role="group" :aria-label="t('Capas')">
           <p v-if="!layers.length" class="hint">{{ t('Esta escena está vacía.') }} <button class="link" :aria-label="t('Añadir desde la biblioteca')" @click="emit('library')">{{ t('Añade un bloque') }}</button> {{ t('o una capa con uno de tus componentes.') }}</p>
           <div
             v-for="layer in [...layers].reverse()" :key="layer.id" class="item layer" :class="{ chosen: selection.layer === layer.id, hidden: layer.hidden, over: over === `layer/${layer.id}` }" :style="{ '--label': labelOf(scene, layer.id) }" draggable="true"
@@ -99,16 +134,9 @@ function toggleLock(id: string) {
           <select v-if="components.length" v-model="component" class="add" :aria-label="t('Añadir capa con un componente')" @change="addLayer(component)"><option value="" disabled>{{ t('Añadir capa con…') }}</option><option v-for="name in components" :key="name">{{ name }}</option></select>
         </div>
       </template>
-    </section>
-
-    <details class="components">
-      <summary><ChevronRight /><h2>{{ t('Componentes') }}</h2><small>{{ components.length }}</small></summary>
-      <div v-for="name in components" :key="name" class="item">
-        <button class="pick" :title="`${name}.vue`" @click="emit('code', name)"><FileCode2 /><span>{{ name }}.vue</span></button>
-        <span class="tools"><button class="icon" :aria-label="t('Eliminar {name}', { name })" :title="t('Eliminar')" @click="run('remove_component', { id: name })"><Trash2 /></button></span>
-      </div>
-      <button class="add" @click="addComponent"><Plus />{{ t('Componente nuevo') }}</button>
     </details>
+    <button class="icon" :aria-label="t('Añadir escena')" :title="t('Añadir escena')" @click="addScene"><Plus /></button>
+    </div>
   </div>
 </template>
 

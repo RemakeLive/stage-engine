@@ -1,0 +1,30 @@
+import { expect, test } from '@playwright/test'
+
+test('the transport loops a marked interval without editing the project', async ({ page }) => {
+  await page.goto('/#animation')
+  const player = page.locator('.transport')
+  await player.getByRole('button', { name: 'Pausar' }).click()
+  const time = player.getByLabel('Posición en milisegundos')
+  const slider = player.getByLabel('Tiempo', { exact: true })
+  const mark = async (value: string, name: string) => {
+    await time.fill(value)
+    await time.press('Enter')
+    await expect(slider).toHaveValue(value)
+    await player.getByRole('button', { name }).click()
+  }
+  await mark('1200', 'Marcar inicio')
+  await mark('1800', 'Marcar fin')
+  const repeat = player.getByRole('button', { name: 'Repetir intervalo' })
+  await expect(repeat).toHaveAttribute('title', /1200 – 1800 ms/)
+  await repeat.click()
+  await expect(repeat).toHaveAttribute('aria-pressed', 'true')
+  await player.getByRole('button', { name: 'Reproducir' }).click()
+  await expect.poll(async () => Number(await slider.inputValue())).toBeLessThan(1800)
+  await page.evaluate(() => (window as any).stageControl.execute('seek', { time: 3000 }))
+  await expect.poll(async () => Number(await slider.inputValue())).toBeLessThan(1800)
+  await player.getByRole('button', { name: 'Pausar' }).click()
+  expect(Number(await slider.inputValue())).toBeGreaterThanOrEqual(1200)
+  await player.getByRole('button', { name: 'Borrar intervalo' }).click()
+  await expect(repeat).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('button', { name: 'Deshacer', exact: true })).toBeDisabled()
+})

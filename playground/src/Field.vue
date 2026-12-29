@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ChevronsUpDown } from '@lucide/vue'
 import { t } from './i18n.ts'
 import { computed, ref, watch } from 'vue'
 
@@ -27,6 +28,32 @@ const hex = computed(() => {
   return /^#[\da-f]{6}/i.test(value) ? value.slice(0, 7) : '#000000'
 })
 
+// Scrub through a number without adding an undo entry for every pointer event.
+let drag: { id: number; y: number; start: number } | undefined
+function begin(event: PointerEvent) {
+  if (drag || !event.isPrimary || event.button !== 0) return
+  event.preventDefault()
+  const handle = event.currentTarget as HTMLElement
+  handle.setPointerCapture(event.pointerId)
+  drag = { id: event.pointerId, y: event.clientY, start: Number.isFinite(number.value) ? number.value : 0 }
+}
+function scrub(event: PointerEvent) {
+  if (!drag || event.pointerId !== drag.id) return
+  const delta = Math.round((drag.y - event.clientY) / 4)
+  const next = drag.start + delta * (props.step ?? 1) * (event.shiftKey ? 10 : 1)
+  live.value = Math.min(props.max ?? Infinity, Math.max(props.min ?? -Infinity, Number(next.toFixed(6))))
+  emit('input', live.value)
+}
+function finish(event: PointerEvent) {
+  if (!drag || event.pointerId !== drag.id) return
+  if (live.value !== undefined && live.value !== drag.start) {
+    if (event.type === 'pointerup') emit('change', live.value)
+    else emit('input', drag.start)
+  }
+  drag = undefined
+  live.value = undefined
+}
+
 function change(event: Event) {
   const input = event.target as HTMLInputElement
   if (props.type === 'checkbox') emit('change', input.checked || null)
@@ -41,9 +68,9 @@ function slide(event: Event) {
 
 <template>
   <label class="field" :class="type">
-    <span>{{ label }}</span>
+    <span :title="label">{{ label }}</span>
     <select v-if="type === 'select'" :value="value ?? ''" @change="change">
-      <option v-for="option in options" :key="option[0]" :value="typeof option === 'string' ? option : option[0]">{{ typeof option === 'string' ? option : option[1] }}</option>
+      <option v-for="option in options" :key="typeof option === 'string' ? option : option[0]" :value="typeof option === 'string' ? option : option[0]">{{ typeof option === 'string' ? option : option[1] }}</option>
     </select>
     <textarea v-else-if="type === 'area'" :value="String(value ?? '')" :placeholder="String(placeholder ?? '')" rows="3" spellcheck="false" @change="change" />
     <input v-else-if="type === 'checkbox'" type="checkbox" :checked="!!value" @change="change">
@@ -53,8 +80,10 @@ function slide(event: Event) {
     </template>
     <span v-else class="box">
       <input v-if="type === 'color'" type="color" tabindex="-1" :aria-label="t('Elegir {name}', { name: label })" :value="hex" @change="change">
-      <input :type="type === 'number' ? 'number' : 'text'" :value="value ?? ''" :placeholder="String(placeholder ?? '')" :step="step ?? 'any'" :min="min" :max="max" :list="list && id" spellcheck="false" autocomplete="off" @change="change" @keydown.enter="($event.target as HTMLInputElement).blur()">
+      <input :type="type === 'number' ? 'number' : 'text'" :value="live ?? value ?? ''" :placeholder="String(placeholder ?? '')" :step="step ?? 'any'" :min="min" :max="max" :list="list && id" spellcheck="false" autocomplete="off" @change="change" @keydown.enter="($event.target as HTMLInputElement).blur()">
       <small v-if="unit">{{ unit }}</small>
+      <i v-if="type === 'number'" class="scrub" aria-hidden="true" :title="t('Arrastra para ajustar el valor')"
+        @pointerdown="begin" @pointermove="scrub" @pointerup="finish" @lostpointercapture="finish" @pointercancel="finish"><ChevronsUpDown /></i>
     </span>
     <datalist v-if="list" :id="id"><option v-for="item in list" :key="item" :value="item" /></datalist>
   </label>

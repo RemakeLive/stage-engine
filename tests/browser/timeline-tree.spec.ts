@@ -1,0 +1,21 @@
+import { test, expect } from '@playwright/test'
+
+test('folding and hiding a track preserves the selected motion and undo restores visibility', async ({ page }) => {
+  await page.goto('/#animation')
+  await page.getByRole('button', { name: 'Pausar' }).click()
+  const timeline = page.locator('.timeline')
+  await timeline.getByRole('button', { name: 'Título', exact: true }).click()
+  await timeline.locator('.branch').first().click()
+  const toggle = timeline.getByRole('button', { name: 'Movimientos de la capa · title' })
+  await expect(timeline.locator('.lane')).toHaveCount(1)
+  await toggle.click()
+  await expect(timeline.locator('.lane')).toHaveCount(0)
+  await toggle.press('Enter')
+  await expect(timeline.locator('.lane')).toHaveCount(1)
+  await timeline.getByRole('checkbox', { name: 'Ocultar Título' }).click()
+  await expect(timeline.locator('[data-bar=title]')).toHaveClass(/hidden/)
+  await page.getByRole('button', { name: 'Deshacer', exact: true }).click()
+  await expect(timeline.getByRole('checkbox', { name: 'Ocultar Título' })).toBeChecked()
+  await expect(timeline.locator('.lane')).toHaveCount(1)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})

@@ -1,4 +1,5 @@
 import { reactive, readonly, ref, shallowRef } from 'vue'
+import { commitPlacement, geometry, placementOnly, type LayerAddress } from './placement.ts'
 import { previewEdit } from './preview-edits.ts'
 import animation from '../../examples/animation/document.ts'
 import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
@@ -20,6 +21,7 @@ export interface LogEntry {
 }
 
 type Args = Record<string, any>
+type HistoryEntry = { document: StageDocument; placement?: LayerAddress }
 type Edit = { name: string; args: Args }
 
 // These are the inputs that determine component code, scoped styles and linked modules.
@@ -85,8 +87,8 @@ export function createStudio(inFrame = false) {
   const document = shallowRef<StageDocument>(emptyDocument())
   const bundle = shallowRef<StageBundle>()
   const state = shallowRef<StageState>()
-  const past = shallowRef<StageDocument[]>([])
-  const future = shallowRef<StageDocument[]>([])
+  const past = shallowRef<HistoryEntry[]>([])
+  const future = shallowRef<HistoryEntry[]>([])
   const samples = shallowRef<Array<{ signal: string; data: Json; button?: string }>>([])
   const busy = ref(false)
   const loading = ref(false)
@@ -95,6 +97,7 @@ export function createStudio(inFrame = false) {
   const error = ref('')
   const log = ref<LogEntry[]>([])
   const selection = reactive<{ scene: string; layer: string | null; motion: number | null }>({ scene: 'main', layer: null, motion: null })
+  const keyframe = shallowRef<{ property: string; index: number }>()
   const opened = new Map<string, Json>()
   const locked = reactive(new Set<string>())
   const audioEnabled = ref(false)
@@ -157,6 +160,18 @@ export function createStudio(inFrame = false) {
     return active.compile(next, { modules: { animejs: anime } })
   }
 
+  async function move(next: StageDocument, placement?: LayerAddress) {
+    if (!placement || !player || !loaded || loadFailed || failures.value.length) return false
+    if (!await commitPlacement(player.element, next, placement)) return false
+    // editDocument already validated this document. Only geometry changed, so
+    // reuse the exact artifacts and source key, including for undo and redo.
+    const { components, theme, ...outline } = next
+    loaded = { ...loaded, document: outline }
+    bundle.value = snapshotBundle(loaded)
+    document.value = next
+    return true
+  }
+
   async function show(next: StageDocument, keepPosition: boolean, edit?: Edit) {
     busy.value = true
     try {
@@ -195,6 +210,7 @@ export function createStudio(inFrame = false) {
     loadedSources = sources
     if (keepPosition) reconcileSelection(next, edit)
     else {
+      keyframe.value = undefined
       projectRevision.value++
       locked.clear()
       Object.assign(selection, { scene: next.scenes[0]?.id ?? '', layer: null, motion: null })
@@ -236,12 +252,12 @@ export function createStudio(inFrame = false) {
   }
 
   async function travel(from: typeof past, to: typeof past, empty: string) {
-    const next = from.value.at(-1)
-    if (!next) throw new Error(empty)
+    const entry = from.value.at(-1)
+    if (!entry) throw new Error(empty)
     const current = document.value
-    await show(next, true)
+    if (!await move(entry.document, entry.placement)) await show(entry.document, true)
     from.value = from.value.slice(0, -1)
-    to.value = [...to.value, current]
+    to.value = [...to.value, { document: current, placement: entry.placement }]
   }
 
   const sampleFor = (id: string): Json => {
@@ -268,7 +284,7 @@ export function createStudio(inFrame = false) {
       const example = await loadExample(name)
       const before = document.value
       await show(example.document, false)
-      if (bundle.value && before.scenes.some(scene => scene.layers.length)) past.value = [...past.value, before].slice(-100)
+      if (bundle.value && before.scenes.some(scene => scene.layers.length)) past.value = [...past.value, { document: before }].slice(-100)
       future.value = []
       samples.value = example.samples.map(({ signal, data = {}, button }) => ({ signal, data, button }))
     },
@@ -278,6 +294,7 @@ export function createStudio(inFrame = false) {
       if (scene) findScene(document.value, scene)
       const row = layer !== null && findLayer(document.value, { scene, layer })
       if (motion !== null && (!row || !row.motions?.[motion])) throw new Error(`No existe el movimiento ${motion} en la capa "${layer}"`)
+      keyframe.value = undefined
       Object.assign(selection, { scene, layer, motion: layer === null ? null : motion })
     },
     play: () => player!.play(),
@@ -360,8 +377,9 @@ export function createStudio(inFrame = false) {
     const next = editDocument(before, name, name === 'add_block' ? { ...args, design: blocks[args.block as BlockName] } : args)
     // The in-editor document.json tab passes through the current component map.
     const replacing = name === 'new_document' || (name === 'set_document' && args.document.components !== before.components)
-    await show(next, !replacing, { name, args })
-    past.value = [...past.value, before].slice(-100)
+    const placement = placementOnly(name, args)
+    if (!await move(next, placement)) await show(next, !replacing, { name, args })
+    past.value = [...past.value, { document: before, placement }].slice(-100)
     future.value = []
     if (replacing) samples.value = []
     const signal = name === 'add_block' && args.scene === undefined ? blocks[args.block as BlockName].signal : undefined
@@ -407,7 +425,7 @@ export function createStudio(inFrame = false) {
         audioEnabled.value = true
       } catch (failure) { error.value = String(failure) }
     },
-    document, bundle, state, past, future, samples, busy, loading, projectRevision, failures, error, log, selection: readonly(selection), execute,
+    document, bundle, state, keyframe, past, future, samples, busy, loading, projectRevision, failures, error, log, selection: readonly(selection), execute,
     /** For the interface: shows the error instead of throwing it. */
     run: (name: string, args: Args = {}) => execute(name, args, 'user').then(() => true, failure => {
       error.value = failure instanceof Error ? failure.message : String(failure)
@@ -417,7 +435,7 @@ export function createStudio(inFrame = false) {
     /** Layers protected from the pointer. It only affects the editor. */
     locked,
     /** Shows a layer in another place while it is dragged, without changing the document. */
-    place: (scene: string, layer: string, placement: Placement) => player?.place(scene, layer, placement),
+    place: (scene: string, layer: string, placement: Placement) => player?.place(scene, layer, geometry(placement)),
     mount(element: HTMLElement) { container = element },
     /** Include pending edits without clearing errors or logging another user command. */
     currentDocument: () => queue.then(() => document.value),
