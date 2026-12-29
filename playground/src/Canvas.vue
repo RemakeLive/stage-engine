@@ -36,7 +36,18 @@ const canPan = computed(() => zoom.value > 100 && size.value.width > 0 && size.v
 watch(canPan, canScroll => { if (!canScroll) panMode.value = false })
 watch(projectRevision, () => { panMode.value = false })
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
-const active = computed(() => state.value?.active.findLast(item => item.scene === selection.scene))
+// A stack can expose both a new instance and part of an older one at once.
+const pickedRun = ref<number>()
+watch([() => selection.scene, () => selection.layer, projectRevision], () => { pickedRun.value = undefined }, { flush: 'sync' })
+const active = computed(() => {
+  const runs = state.value?.active
+  if (pickedRun.value !== undefined) {
+    const picked = runs?.find(item => item.key === pickedRun.value && item.scene === selection.scene)
+    if (picked) return picked
+  }
+  return runs?.findLast(item => item.scene === selection.scene)
+})
+const activeKey = computed(() => active.value?.key)
 const boxOf = (layer: Layer): Box => ({ x: layer.x ?? 0, y: layer.y ?? 0, width: layer.width ?? document.value.width, height: layer.height ?? document.value.height, rotate: layer.rotate ?? 0 })
 const hover = ref<string>()
 let pending: ReturnType<typeof setTimeout> | undefined
@@ -68,11 +79,11 @@ function visible(layer: Layer) {
 const objects = studio.objects
 const selectedLayer = computed(() => scene.value?.layers.find(item => item.id === selection.layer))
 const present = computed(() => selectedLayer.value && visible(selectedLayer.value))
-watch([() => selection.scene, () => selection.layer, projectRevision, present], objects.clear, { flush: 'sync' })
+watch([() => selection.scene, () => selection.layer, projectRevision, activeKey, present], objects.clear, { flush: 'sync' })
 // Bounds are in document coordinates. Read them once at rest, never on playback ticks.
-watch([document, present, () => selection.scene, () => selection.layer, () => state.value?.playing ? null : active.value?.time], () => {
+watch([document, activeKey, present, () => selection.scene, () => selection.layer, () => state.value?.playing ? null : active.value?.time], () => {
   const iframe = stage.value?.querySelector('iframe')
-  if (iframe && present.value && selection.layer) void objects.load(iframe, selection.scene, selection.layer)
+  if (iframe && present.value && selection.layer && activeKey.value !== undefined) void objects.load(iframe, selection.scene, selection.layer, activeKey.value)
 }, { flush: 'post' })
 const objectBox = computed(() => {
   const bounds = objects.current?.bounds
@@ -293,9 +304,14 @@ function drag(event: PointerEvent, direct?: Layer, edges?: [x: number, y: number
       if (!await run('select', address, () => valid() && project === projectRevision.value) || !valid()) return
     }
     if (!direct) {
+      const previousRun = activeKey.value
+      pickedRun.value = at.run
+      if (at.run === undefined || activeKey.value !== at.run) return
       objects.hit(at.matches, event.altKey)
       // A new object may have appeared since this layer was last inspected.
-      if (frame && sameLayer && at.matches?.length && !objects.current) void objects.load(frame, at.scene, at.layer)
+      if (frame && sameLayer && previousRun === at.run && at.matches?.length && !objects.current) {
+        void objects.load(frame, at.scene, at.layer, at.run)
+      }
     }
     if (locked.has(`${at.scene}/${at.layer}`)) return
     return layerDrag(event, layer, address, project, edges)

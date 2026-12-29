@@ -143,3 +143,34 @@ useObjectPicker(panel, {
   await expect(page.locator('.canvas .box.chosen span')).toHaveText('base')
   await expect(picked).toHaveCount(0)
 })
+
+test('stacked scenes inspect the hit instance even when the same object ID is visible twice', async ({ page }) => {
+  await start(page)
+  await command(page, 'set_document', { document: {
+    version: 1, width: 800, height: 600,
+    components: { Card: { source: `<script setup>
+import { useLayer } from '@remakelive/stage-engine/component'
+const { data } = useLayer()
+</script><template><svg width="800" height="600">
+  <rect data-stage-object="card" :data-stage-name="data.label" :x="data.x" y="150" width="300" height="300" fill="red"/>
+</svg></template>` } },
+    scenes: [{ id: 'alert', start: { signal: 'notify' }, overlap: 'stack', limit: 2, layers: [{ id: 'face', component: 'Card' }] }],
+  } })
+  await command(page, 'pause')
+  const send = (label: string, x: number) => command(page, 'send_signal', { name: 'notify', data: { label, x } })
+  await send('First', 100)
+  await send('Second', 300)
+  await expect(page.frameLocator('.stage iframe').locator('[data-stage-object=card]')).toHaveCount(2)
+  const point = await coordinates(page)
+  const picked = page.locator('.object-box')
+  for (const [click, left, name] of [[350, 300, 'Second'], [200, 100, 'First']] as const) {
+    await page.mouse.click(...point(click, 300))
+    await expect(picked).toHaveText(name)
+    await expect(page.locator('.objects [aria-pressed=true]')).toHaveText(name)
+    expect((await picked.boundingBox())!.x).toBeCloseTo(point(left, 150)[0], 0)
+  }
+  // The stack limit evicts the picked instance. Never transfer its selection to a sibling.
+  await send('Third', 500)
+  await expect(picked).toHaveCount(0)
+  await expect(page.locator('.objects [data-object=card]')).toHaveText('Third')
+})

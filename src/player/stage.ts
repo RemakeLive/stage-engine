@@ -74,6 +74,7 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
       if (!view) {
         view = { element: document.createElement('div'), layers: new Map() }
         view.element.dataset.scene = run.scene.id
+        view.element.dataset.run = String(run.key)
         view.element.style.cssText = 'position:absolute;inset:0;isolation:isolate;pointer-events:inherit'
         element.append(view.element)
         views.set(run.key, view)

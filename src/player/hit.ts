@@ -151,8 +151,8 @@ function projection(surface: HTMLCanvasElement) {
 }
 
 /** Metadata is requested only for the selected layer, independently of hit testing. */
-export function layerObjects(stage: HTMLElement, scene: string, layer: string) {
-  const group = [...stage.children].find(node => node.getAttribute('data-scene') === scene)
+export function layerObjects(stage: HTMLElement, scene: string, layer: string, run: number) {
+  const group = [...stage.children].find(node => node.getAttribute('data-scene') === scene && node.getAttribute('data-run') === String(run))
   const root = group && [...group.children].find(node => node.getAttribute('data-layer') === layer)?.shadowRoot
   if (!root) return []
   const objects = new Map<string, StageObject>()
@@ -196,6 +196,7 @@ export function hitLayer(stage: HTMLElement, x: number, y: number) {
     for (const host of document.elementsFromPoint(x, y)) {
       const root = host.shadowRoot
       if (!root || host.parentElement?.parentElement !== stage || !(host instanceof HTMLElement)) continue
+      const { scene, run } = host.parentElement.dataset
       const matches = new Set<string>()
       let found = false
       for (const item of root.elementsFromPoint(x, y)) {
@@ -215,10 +216,10 @@ export function hitLayer(stage: HTMLElement, x: number, y: number) {
         if (!painted(item, x, y)) continue
         const id = idOf(item.closest(marker))
         if (id) matches.add(id)
-        else if (!found) return { scene: host.parentElement.dataset.scene, layer: host.dataset.layer }
+        else if (!found) return { scene, run: Number(run), layer: host.dataset.layer }
         found = true
       }
-      if (found) return { scene: host.parentElement.dataset.scene, layer: host.dataset.layer, matches: [...matches] }
+      if (found) return { scene, run: Number(run), layer: host.dataset.layer, matches: [...matches] }
     }
     return null
   } finally {
