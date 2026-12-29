@@ -25,7 +25,7 @@ const emit = defineEmits<{ declaration: [component: string, name: string] }>()
 const { studio, view } = defineProps<{ studio: Studio; view: 'design' | 'motion' }>()
 const { layout: document, selection, run } = studio
 
-const { scene, layer, markers, motion, point } = useKeyframes(studio)
+const { scene, layer, markers, motion, point, member, inspectMember, time, lanes } = useKeyframes(studio)
 const widthLimit = computed(() => {
   const doc = studio.document.value
   const source = doc.scenes.find(row => row.id === selection.scene)?.layers.find(row => row.id === selection.layer)
@@ -173,6 +173,11 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
       <Field :label="t('Duración')" unit="ms" type="number" :min="0" :step="50" :value="motion.duration" @change="updateMotion({ duration: $event })" />
       <Field :label="t('Escalonado')" unit="ms" type="number" :min="0" :step="50" :value="motion.spread" placeholder="0" @change="updateMotion({ spread: $event })" />
       <Field :label="t('Empezar por')" type="select" :value="motion.spreadFrom ?? 'first'" :options="[['first', t('El primero')], ['last', t('El último')], ['center', t('El centro')]]" @change="updateMotion({ spreadFrom: $event })" />
+      <template v-if="lanes.length && motion.elements && motion.elements > 1 && motion.spread">
+        <Field :label="t('Elemento del desfase')" type="slider" :min="1" :max="motion.elements" :step="1" :value="member + 1"
+          @input="inspectMember(Number($event))" @change="inspectMember($event)" />
+        <output aria-live="polite">{{ t('Elemento {index} · {time} ms', { index: member + 1, time: +time(0).toFixed(2) }) }}</output>
+      </template>
       <Field :label="t('Repetir')" :value="motion.repeat" placeholder="1" :list="['infinite', '2', '3']" @change="updateMotion({ repeat: Number($event) || $event })" />
       <Field :label="t('Ida y vuelta')" type="checkbox" :value="motion.alternate" @change="updateMotion({ alternate: $event })" />
     </div>
