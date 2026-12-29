@@ -6,7 +6,7 @@ import { fitElement } from './fit.ts'
 import { LayerView, type Playback } from './layer.ts'
 import { createModules } from './modules.ts'
 import { createStyles } from './styles.ts'
-import type { PlayerOptions, StagePlayer } from './types.ts'
+import type { Placement, PlacementPlayer, PlayerOptions } from './types.ts'
 
 export interface StageOptions extends PlayerOptions {
   /** CSP nonce for the compiled scripts and styles. */
@@ -22,7 +22,7 @@ interface RunView {
  * Displays a bundle inside the current page. Components run with the permissions of the page:
  * use `createPlayer` when the source is not yours.
  */
-export function mountStage(container: HTMLElement, bundle: StageBundle, options: StageOptions = {}): StagePlayer {
+export function mountStage(container: HTMLElement, bundle: StageBundle, options: StageOptions = {}): PlacementPlayer {
   const { autoplay = true, fit = 'contain', reducedMotion = 'auto', interactive = false, nonce } = options
   const events = new Events()
   const mixer = audioMixer(events, options.audioOrigins)
@@ -34,6 +34,7 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
   const frame = fitElement(container, element, fit)
 
   let views = new Map<number, RunView>()
+  const placements = new Map<string, Map<string, Placement>>()
   let director: Director
   let component: ReturnType<typeof createModules> | undefined
   let styles: ReturnType<typeof createStyles> | undefined
@@ -72,6 +73,7 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
         element.append(view.element)
         views.set(run.key, view)
       }
+      const placed = placements.get(run.scene.id)
       run.scene.layers.forEach((layer, order) => {
         const clock = layerClock(run, layer)
         const current = view.layers.get(layer.id)
@@ -95,6 +97,8 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
                 emit: (name, data = null) => events.emit('message', { scene: run.scene.id, layer: layer.id, name, data }),
               },
             }, clock, playback)
+            const placement = placed?.get(layer.id)
+            if (placement) mounted.place(placement)
             mounted.element.style.zIndex = String(order)
             view.element.append(mounted.element)
             view.layers.set(layer.id, mounted)
@@ -170,6 +174,7 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
       ),
     }
     clear()
+    placements.clear()
     mixer.load(next)
     if (!reuse) {
       styles?.dispose()
@@ -190,7 +195,7 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
   }
 
   const onPreference = () => { if (!closed) render() }
-  const player: StagePlayer = {
+  const player: PlacementPlayer = {
     element,
     get state() { return state },
     enableAudio: () => {
@@ -210,6 +215,16 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
     place(scene, id, placement) {
       if (closed) throw new Error('The player was closed')
       for (const run of director.runs) if (run.scene.id === scene) views.get(run.key)?.layers.get(id)?.place(placement)
+    },
+    async setPlacement(scene, id, placement) {
+      if (closed) throw new Error('The player was closed')
+      const layer = bundle.document.scenes.find(item => item.id === scene)?.layers.find(item => item.id === id)
+      if (!layer) throw new Error(`There is no layer "${id}" in scene "${scene}"`)
+      const saved = { ...placement }
+      player.place(scene, id, saved)
+      const layers = placements.get(scene) ?? new Map<string, Placement>()
+      layers.set(id, saved)
+      placements.set(scene, layers)
     },
     setRate: value => change(() => {
       if (!(value > 0)) throw new RangeError('The rate must be greater than 0')

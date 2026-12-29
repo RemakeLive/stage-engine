@@ -4,7 +4,7 @@ import { Events } from './events.ts'
 import { fitElement } from './fit.ts'
 import runtime from './frame.generated.ts'
 import type { FrameReply, FrameRequest } from './frame.ts'
-import type { PlayerCall, PlayerEvents, PlayerOptions, StagePlayer } from './types.ts'
+import type { PlacementPlayer, PlayerCall, PlayerEvents, PlayerOptions } from './types.ts'
 
 export interface IsolatedOptions extends PlayerOptions {
   /** Origins from which components may load images, fonts, media and data. None by default. */
@@ -27,7 +27,7 @@ const source = (origins?: string[]) => `<!doctype html><meta charset="utf-8"><me
  * Displays a bundle in a sandboxed iframe with an opaque origin. Its viewport has the size of the document,
  * so `vw` and `vh` always refer to the canvas.
  */
-export async function createPlayer(container: HTMLElement, bundle: StageBundle, options: IsolatedOptions = {}): Promise<StagePlayer> {
+export async function createPlayer(container: HTMLElement, bundle: StageBundle, options: IsolatedOptions = {}): Promise<PlacementPlayer> {
   const { origins, title = bundle.document.name ?? 'Stage', fit = 'contain', ...rest } = options
   const events = new Events()
   const mixer = audioMixer(events, options.audioOrigins)
@@ -44,7 +44,9 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
     index: -1, scene: null, step: 0, steps: 0, active: [], queued: 0,
   }
   let revision = 0
+  let placementId = 0
   let settle: ((error?: string) => void) | undefined
+  const placements = new Map<number, (error?: string) => void>()
   let ready = () => {}
   const opened = new Promise<void>(resolve => { ready = resolve })
   const post = (request: FrameRequest) => iframe.contentWindow?.postMessage(request, '*')
@@ -52,10 +54,14 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
   function receive({ source, data }: MessageEvent<FrameReply>) {
     if (source !== iframe.contentWindow) return
     // Earlier documents can still have events and acknowledgements queued on this iframe.
-    if ((data.kind === 'loaded' || data.kind === 'event') && data.revision !== revision) return
+    if ((data.kind === 'loaded' || data.kind === 'placed' || data.kind === 'event') && data.revision !== revision) return
     if (data.kind === 'ready') ready()
     else if (data.kind === 'loaded') settle?.(data.error)
-    else if (data.kind === 'key') iframe.dispatchEvent(new KeyboardEvent('keydown', { key: data.key, bubbles: true, cancelable: true }))
+    else if (data.kind === 'placed') {
+      const complete = placements.get(data.id)
+      placements.delete(data.id)
+      complete?.(data.error)
+    } else if (data.kind === 'key') iframe.dispatchEvent(new KeyboardEvent('keydown', { key: data.key, bubbles: true, cancelable: true }))
     else if (data.kind === 'event') {
       if (data.type === 'state') {
         state = data.detail as StageState
@@ -65,8 +71,14 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
     }
   }
 
+  function cancelPlacements(error: string) {
+    for (const complete of placements.values()) complete(error)
+    placements.clear()
+  }
+
   function load(next: StageBundle, then?: PlayerCall[]) {
     settle?.('Replaced by another document')
+    cancelPlacements('Replaced by another document')
     revision++
     return new Promise<void>((resolve, reject) => {
       settle = error => {
@@ -89,6 +101,7 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
     closed = true
     window.removeEventListener('message', receive)
     settle?.('The player was closed')
+    cancelPlacements('The player was closed')
     mixer.dispose()
     frame.dispose()
     iframe.remove()
@@ -123,6 +136,20 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
     pause: call('pause'),
     seek(time, scene) { mixer.reset(); call('seek')(time, scene) },
     place: call('place'),
+    async setPlacement(scene, layer, placement) {
+      if (closed) throw new Error('The player was closed')
+      const target = iframe.contentWindow
+      if (!iframe.isConnected || !target) throw new Error('The player iframe is disconnected')
+      const id = ++placementId
+      await new Promise<void>((resolve, reject) => {
+        const message: FrameRequest = { kind: 'placement', revision, id, scene, layer, placement: { ...placement } }
+        target.postMessage(message, '*')
+        placements.set(id, error => {
+          if (error === undefined) resolve()
+          else reject(new Error(error))
+        })
+      })
+    },
     setRate: call('setRate'),
     next: call('next'),
     previous: call('previous'),
