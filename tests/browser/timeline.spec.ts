@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 
 test('scrubbing keeps the final position ahead of the next command', async ({ page }) => {
   await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
   await page.getByRole('button', { name: 'Pausar' }).click()
   const result = await page.getByLabel('Tiempo', { exact: true }).evaluate(async (slider: HTMLInputElement) => {
     for (let time = 10; time <= 500; time += 10) {
