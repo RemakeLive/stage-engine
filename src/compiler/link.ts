@@ -1,6 +1,7 @@
 import { parse } from '@babel/parser'
-import type { Expression, Identifier, ObjectProperty, Pattern, StringLiteral } from '@babel/types'
+import type { Identifier, StringLiteral } from '@babel/types'
 import { sourceMapReplacement } from '../core/source-map.ts'
+import { boundNames, importReferences } from './references.ts'
 
 export interface LinkedModule {
   code: string
@@ -9,78 +10,71 @@ export interface LinkedModule {
 
 const nameOf = (node: Identifier | StringLiteral) => (node.type === 'Identifier' ? node.name : node.value)
 
-function boundNames(node: Pattern | Identifier | Expression | null): string[] {
-  if (!node) return []
-  if (node.type === 'Identifier') return [node.name]
-  if (node.type === 'AssignmentPattern') return boundNames(node.left as Identifier)
-  if (node.type === 'ArrayPattern') return node.elements.flatMap(item => boundNames((item?.type === 'RestElement' ? item.argument : item) as Identifier))
-  if (node.type === 'ObjectPattern') return node.properties.flatMap(item => boundNames((item.type === 'RestElement' ? item.argument : (item as ObjectProperty).value) as Identifier))
-  return []
-}
-
 /**
  * Turns an ES module into a function expression that receives its imports. The result does not depend on
  * import maps, bundlers or URLs, so it travels inside a JSON document.
  */
 export function linkModule(source: string): LinkedModule {
-  const { program, comments } = parse(source, { sourceType: 'module', createImportExpressions: true })
-  const imports = new Set<string>()
-  const header: string[] = []
-  const footer: string[] = []
-  const edits: Array<{ start: number; end: number; text: string }> = []
-  const publish = (name: string, value: string) => footer.push(`__exports[${JSON.stringify(name)}] = ${value};`)
-  const load = (name: string) => {
-    imports.add(name)
-    return `__import(${JSON.stringify(name)})`
+  const { program, comments } = parse(source, { sourceType: 'module', createImportExpressions: true, createParenthesizedExpressions: true })
+  let prefix = '__stage'
+  while (source.includes(prefix)) prefix += '_'
+  const imports = new Map<string, string>()
+  const bindings = new Map<string, string>()
+  const exports: string[] = []
+  const stars: string[] = []
+  const publish = (name: string, value: string) => exports.push(`${prefix}define(${JSON.stringify(name)}, () => ${value});`)
+
+  // Imports and re-exports are hoisted, even if they follow the code that uses them.
+  for (const node of program.body) {
+    if (node.type !== 'ImportDeclaration' && node.type !== 'ExportNamedDeclaration' && node.type !== 'ExportAllDeclaration') continue
+    if (!node.source) continue
+    const name = node.source.value
+    const module = imports.get(name) ?? `${prefix}${imports.size}`
+    imports.set(name, module)
+    if (node.type !== 'ImportDeclaration') continue
+    for (const item of node.specifiers) {
+      const local = item.local.name
+      if (item.type === 'ImportNamespaceSpecifier') bindings.set(local, module)
+      else {
+        const key = item.type === 'ImportDefaultSpecifier' ? 'default' : nameOf(item.imported)
+        bindings.set(local, `${module}[${JSON.stringify(key)}]`)
+      }
+    }
   }
 
-  const walk = (node: { type?: string; start?: number | null; end?: number | null; [key: string]: unknown } | null) => {
-    if (!node || typeof node !== 'object') return
-    if (node.type === 'ImportExpression') {
-      throw new Error('dynamic import() is not supported inside stage components; use a static import')
-    }
-    for (const value of Object.values(node)) {
-      if (Array.isArray(value)) value.forEach(item => walk(item as typeof node))
-      else if (value && typeof value === 'object' && 'type' in (value as object)) walk(value as typeof node)
-    }
-  }
-  walk(program as never)
-
+  const edits = importReferences(program, bindings, prefix)
   for (const node of program.body) {
     const start = node.start!
     const end = node.end!
     if (node.type === 'ImportDeclaration') {
-      const module = load(node.source.value)
-      const names: string[] = []
-      for (const item of node.specifiers) {
-        if (item.type === 'ImportNamespaceSpecifier') header.push(`const ${item.local.name} = ${module};`)
-        else names.push(`${JSON.stringify(item.type === 'ImportDefaultSpecifier' ? 'default' : nameOf(item.imported))}: ${item.local.name}`)
-      }
-      if (names.length) header.push(`const { ${names.join(', ')} } = ${module};`)
-      if (!node.specifiers.length) header.push(`${module};`)
-      edits.push({ start, end, text: '' })
+      edits.push({ start, end, text: ';' })
     } else if (node.type === 'ExportDefaultDeclaration') {
       const { declaration } = node
-      const name = 'id' in declaration && declaration.type !== 'ClassExpression' && declaration.type !== 'FunctionExpression' ? (declaration.id as Identifier | null)?.name : undefined
-      edits.push({ start, end: declaration.start!, text: name ? '' : '__exports.default = ' })
-      if (name) publish('default', name)
+      const name = declaration.type === 'ClassDeclaration' || declaration.type === 'FunctionDeclaration' ? declaration.id?.name : undefined
+      // Default expressions are evaluated once. A named declaration exports its binding.
+      edits.push({ start, end: declaration.start!, text: name ? '' : `const ${prefix}default = ` })
+      if (!name && (declaration.type === 'ClassDeclaration' || declaration.type === 'FunctionDeclaration')) edits.push({ start: end, end, text: ';' })
+      publish('default', name ?? `${prefix}default`)
     } else if (node.type === 'ExportNamedDeclaration') {
       if (node.declaration) {
         const { declaration } = node
         edits.push({ start, end: declaration.start!, text: '' })
-        const names = declaration.type === 'VariableDeclaration' ? declaration.declarations.flatMap(item => boundNames(item.id as Identifier)) : [((declaration as { id: Identifier }).id).name]
+        const names = declaration.type === 'VariableDeclaration' ? declaration.declarations.flatMap(item => boundNames(item.id)) : [((declaration as { id: Identifier }).id).name]
         names.forEach(name => publish(name, name))
       } else {
-        const module = node.source && load(node.source.value)
+        const module = node.source && imports.get(node.source.value)
         for (const item of node.specifiers) {
-          if (item.type === 'ExportSpecifier') publish(nameOf(item.exported), module ? `${module}[${JSON.stringify(item.local.name)}]` : item.local.name)
-          else if (item.type === 'ExportNamespaceSpecifier') publish(item.exported.name, module!)
+          if (item.type === 'ExportSpecifier') {
+            const local = nameOf(item.local)
+            publish(nameOf(item.exported), module ? `${module}[${JSON.stringify(local)}]` : bindings.get(local) ?? local)
+          } else if (item.type === 'ExportNamespaceSpecifier') publish(item.exported.name, module!)
         }
-        edits.push({ start, end, text: '' })
+        edits.push({ start, end, text: ';' })
       }
     } else if (node.type === 'ExportAllDeclaration') {
-      footer.push(`for (const [key, value] of Object.entries(${load(node.source.value)})) if (key !== 'default') __exports[key] ??= value;`)
-      edits.push({ start, end, text: '' })
+      const module = imports.get(node.source.value)
+      stars.push(`for (const key of ${prefix}Object.keys(${module})) if (key !== 'default' && !${prefix}Object.hasOwn(${prefix}exports, key)) ${prefix}define(key, () => ${module}[key]);`)
+      edits.push({ start, end, text: ';' })
     }
   }
 
@@ -91,10 +85,23 @@ export function linkModule(source: string): LinkedModule {
     if (edits.some(edit => edit.start <= start && edit.end >= end)) continue
     edits.push({ start, end, text })
   }
-  let body = source
-  for (const { start, end, text } of edits.sort((a, b) => b.start - a.start)) body = body.slice(0, start) + text + body.slice(end)
+  // Define accessors before loading dependencies so cycles can observe hoisted functions.
+  const header = [
+    `const ${prefix}define = (key, get) => ${prefix}Object.defineProperty(${prefix}exports, key, { enumerable: true, get });`,
+    `const ${prefix}read = value => value;`,
+    ...exports,
+    ...Array.from(imports, ([name, module]) => `const ${module} = ${prefix}import(${JSON.stringify(name)});`),
+    ...stars,
+  ]
+  let body = ''
+  let offset = 0
+  for (const { start, end, text } of edits.sort((a, b) => a.start - b.start || a.end - b.end)) {
+    body += source.slice(offset, start) + text
+    offset = end
+  }
   return {
-    code: `(__import, __exports) => {\n"use strict";\n${header.join('\n')}\n${body}\n${footer.join('\n')}\n}`,
-    imports: [...imports],
+    // Capture the intrinsic outside the module, which may declare its own Object.
+    code: `(${prefix}Object => (${prefix}import, ${prefix}exports) => {\n"use strict";\n${header.join('\n')}\n${body}${source.slice(offset)}\n})(Object)`,
+    imports: [...imports.keys()],
   }
 }

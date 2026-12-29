@@ -20,3 +20,21 @@ test('edited v-bind utilities survive HTML export with the other attributes', as
   await expect(card).toHaveCSS('gap', '16px')
   await expect(card).toHaveCSS('padding', '16px')
 })
+
+test('a Vue setup reads the current value of a mutable export in standalone HTML', async ({ page }, info) => {
+  const compiler = await createNodeCompiler()
+  const source = `<script setup>
+import { count, inc, read } from 'counter'
+inc()
+const value = count + "/" + read()
+</script>
+<template><div>{{ value }}</div></template>`
+  const bundle = await compiler.compile({
+    version: 1, width: 400, height: 400, components: { card: { source } },
+    scenes: [{ id: 'main', start: 'load', layers: [{ id: 'card', component: 'card' }] }],
+  }, { modules: { counter: 'export let count = 0; export function inc() { count++ } export function read() { return count }' } })
+  const file = info.outputPath('counter.html')
+  await writeFile(file, exportHtml(bundle))
+  await page.goto(pathToFileURL(file).href)
+  await expect(page.frameLocator('iframe').getByText('1/1', { exact: true })).toBeVisible()
+})
