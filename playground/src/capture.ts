@@ -1,6 +1,6 @@
 import { createWorkerCompiler } from '../../src/compiler/client.ts'
 import type { Json, StageBundle, StageDocument } from '../../src/index.ts'
-import { createPlayer, type StagePlayer } from '../../src/player/index.ts'
+import { createPlayer, type IsolatedPlayer } from '../../src/player/index.ts'
 import { restorePosition, restTime, type Position } from './position.ts'
 
 export interface CaptureRequest {
@@ -8,16 +8,26 @@ export interface CaptureRequest {
   position: Position
 }
 
-let player: StagePlayer | undefined
+let player: IsolatedPlayer | undefined
+let failures: string[] = []
 
 async function renderStage({ bundle, position }: CaptureRequest) {
-  const failures: string[] = []
+  failures = []
   player?.dispose()
-  player = await createPlayer(document.body, { ...bundle, document: { ...bundle.document } }, { autoplay: false })
-  player.on('error', ({ layer, message }) => failures.push(`${layer}: ${message}`))
+  player = await createPlayer(document.body, { ...bundle, document: { ...bundle.document } }, {
+    autoplay: false,
+    onError: ({ scene, layer, message }) => failures.push(`${scene}/${layer}: ${message}`),
+  })
   restorePosition(player, bundle.document, position)
-  await new Promise(resolve => setTimeout(resolve, 200))
-  return failures as Json
+  await player.flush()
+  return failures.splice(0) as Json
+}
+
+async function stageSeek(time: number) {
+  if (!player) throw new Error('The capture player has not been initialized')
+  player.seek(time)
+  await player.flush()
+  return failures.splice(0) as Json
 }
 
 /** Pictures of the playground: every block on its own and the most telling instant of every example. */
@@ -65,6 +75,6 @@ let ready: ReturnType<typeof thumbnails> | undefined
 const prepared = () => (ready ??= thumbnails())
 Object.assign(globalThis, {
   renderStage,
-  stageSeek: (time: number) => player?.seek(time),
+  stageSeek,
   ...(import.meta.env.DEV && { listThumbnails: async () => (await prepared()).names, renderThumbnail: async (name: string) => (await prepared()).render(name) }),
 })
