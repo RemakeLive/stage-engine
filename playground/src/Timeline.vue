@@ -212,19 +212,19 @@ function openAtStart(event: Event) {
   }
 }
 
-const { lanes, layer: selectedLayer, markers, motion: selectedMotion } = useKeyframes(studio)
+const { lanes, layer: selectedLayer, markers, member, baseTime, motion: selectedMotion } = useKeyframes(studio)
 const guides = computed(() => [...markers.value].map(([id, ms]) => ({ id, at: ms + (selectedLayer.value?.start ?? 0) })).filter(m => m.at <= length.value))
 const offsets = computed(() => {
   const m = selectedMotion.value
-  if (!m?.elements || !m.spread || m.at === 'end' || typeof m.at === 'number') return []
-  const base = (selectedLayer.value?.start ?? 0) + motionDelay(m, markers.value)
+  const base = baseTime.value
+  if (!m?.elements || !m.spread || base === undefined) return []
   // Render at most 64 representative ticks, including both endpoints.
   const n = Math.min(m.elements, 64)
   const count = m.elements
-  return Array.from({ length: n }, (_, i) => {
-    const index = n === 1 ? 0 : Math.round(i * (count - 1) / (n - 1))
-    return { index, at: base + offsetOf(m, index, count) }
-  }).filter(item => item.at <= length.value)
+  const indices = Array.from({ length: n }, (_, i) => n === 1 ? 0 : Math.round(i * (count - 1) / (n - 1)))
+  if (!indices.includes(member.value)) indices[Math.max(1, Math.min(n - 2, Math.round(member.value * (n - 1) / (count - 1))))] = member.value
+  return indices.map(index => ({ index, at: base + offsetOf(m, index, count) }))
+    .filter(item => item.at >= 0 && item.at <= length.value)
 })
 const folded = ref(new Set<string>())
 const motions = computed(() => selectedLayer.value?.motions ?? [])
@@ -311,7 +311,7 @@ const targetOf = (motion: Motion) => motion.name ?? motion.channel ?? motion.tar
           <template v-if="selection.layer === layer.id"><span>{{ typeof motion.at === 'number' ? `${motion.at} · ` : '' }}{{ targetOf(motion) }} <small>{{ Object.keys(motion.properties).join(', ') }}</small></span><i v-if="motion.repeat !== 'infinite'" class="edge end" @pointerdown.stop="grab($event, layer, i, 'end')" /></template>
         </div>
         <template v-if="selection.layer === layer.id && selection.motion !== null && rows.tops.has(selection.motion)">
-          <i v-for="tick in offsets" :key="tick.index" class="stagger-tick"
+          <i v-for="tick in offsets" :key="tick.index" class="stagger-tick" :class="{ current: tick.index === member }"
             :style="{ top: motionTop(selection.motion) + 18 + 'px', left: percent(tick.at) }"
             :title="t('Elemento {index} · {time} ms', { index: tick.index + 1, time: +tick.at.toFixed(2) })" />
         </template>
@@ -349,6 +349,7 @@ const targetOf = (motion: Motion) => motion.name ?? motion.channel ?? motion.tar
 .layer-name.active { background: var(--raised) }
 .lane-labels { position: absolute; inset-inline: 36px 8px; pointer-events: none }
 .lane-labels code { display: block; line-height: 26px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted) }
+.stagger-tick.current { z-index: 4; width: 3px; height: 10px; transform: translateY(-5px); background: var(--text) }
 .stagger-tick { position: absolute; width: 2px; height: 5px; z-index: 3; background: var(--label); pointer-events: none }
 .marker-guide { position: absolute; pointer-events: none; top: 30px; bottom: 0; border-left: 1px dashed var(--accent); z-index: 3 }
 .marker-guide span { position: absolute; top: -1px; left: 0; color: var(--accent-text); background: var(--panel); font-size: 10px; padding-inline: 4px; max-width: 80px; overflow: hidden; text-overflow: ellipsis }
