@@ -37,7 +37,12 @@ const format = computed(() => formats.findIndex(([, width, height]) => width ===
 const ratio = computed(() => ['16:9', '9:16', '1:1', '4:5', '16:9'][format.value])
 const backdrops = [['studio', 'Estudio'], ['checkers', 'Transparente'], ['black', 'Negro'], ['white', 'Blanco'], ['green', 'Croma']] as const
 
-const bleed = computed(() => motion && zoom.value === 100 && !handlesVisible && scene.value?.id === 'engine')
+const bleed = computed(() => {
+  if (!motion || handlesVisible || zoom.value !== 100 || scene.value?.id !== 'engine') return false
+  // Keep the assembly pickable when a panel leaves a very tall or wide viewport.
+  const aspect = size.value.width * document.value.height / (size.value.height * document.value.width)
+  return aspect >= .75 && aspect <= 1.25
+})
 const scale = computed(() => {
   const fit = bleed.value ? Math.max : Math.min
   return fit(size.value.width / document.value.width, size.value.height / document.value.height) * zoom.value / 100

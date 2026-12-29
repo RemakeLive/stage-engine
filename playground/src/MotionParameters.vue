@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { ChevronsUpDown, ChevronDown, Crosshair, Diamond, GitFork, Move, PanelLeft, Pencil, Spline, X } from '@lucide/vue'
 import { createTracks, easings, exitLength, parseEasing, sampleTracks, type Motion, type MotionStop, type MotionValue } from '../../src/index.ts'
 import type { Studio } from './studio.ts'
+import { isTimeline } from './position.ts'
 import { t } from './i18n.ts'
 
 const { studio } = defineProps<{ studio: Studio }>()
@@ -51,7 +52,13 @@ const tracks = computed(() => {
 })
 const clock = computed(() => {
   const active = state.value?.active.findLast(row => row.scene === selection.scene)
-  return { time: (active?.time ?? 0) - (start.value ?? 0), leaving: null, steps: [] }
+  const end = scene.value?.duration
+  let time = active?.time ?? 0
+  // seekScene reserves the exact chapter boundary for the next scene.
+  if (end && time === end - 1 && start.value !== undefined && motion.value
+    && start.value + motion.value.duration === end && isTimeline(document.value)
+    && document.value.sequence!.scenes.at(-1) !== selection.scene) time = end
+  return { time: time - (start.value ?? 0), leaving: null, steps: [] }
 })
 const progress = computed(() => Number(sampleTracks(tracks.value?.get('clock')?.get('offset') ?? [], clock.value) ?? 0))
 const round = (n: number) => Number(n.toFixed(4))
@@ -125,7 +132,10 @@ const parameters = computed<Parameter[]>(() => [
   { key: 'playbackRate', value: state.value?.rate ?? 1, set: (rate: number) => run('set_rate', { rate }) },
   ...reference('frameRate'),
   ...reference('composition'),
-  { key: 'time position', value: layer.value?.start ?? 0, set: (n: number) => patch({ start: n || null }) },
+  { key: 'time position', value: start.value ?? '—',
+    ...(start.value !== undefined && motion.value?.at !== 'end' && {
+      set: (n: number) => change({ delay: Math.max(0, n - (layer.value?.start ?? 0)) || null }),
+    }) },
 ])
 function commit(input: HTMLInputElement, previous: number | string, set: (value: number) => void) {
   if (input.validity.valid && Number.isFinite(input.valueAsNumber)) set(input.valueAsNumber)
@@ -240,7 +250,7 @@ function scrub(event: PointerEvent) {
           <div v-else-if="param.toggle" class="control">
             <button class="flag" :aria-label="param.key" :aria-pressed="!!param.value" @click="param.toggle"><span>{{ param.value }}</span><ChevronsUpDown /><Pencil /></button>
           </div>
-          <div v-else class="control info" title="Read-only reference setting. Not supported by the Stage motion format.">
+          <div v-else class="control info" :title="param.key === 'time position' ? 'Position is determined by the step or end of the layer.' : 'Read-only reference setting. Not supported by the Stage motion format.'">
             <code :class="{ marker: typeof param.value === 'number' }">{{ param.value }}</code><Pencil aria-hidden="true" />
           </div>
         </div>

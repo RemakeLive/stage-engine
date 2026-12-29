@@ -205,7 +205,7 @@ dd { color: var(--muted) }
 .app.motion-view {
   grid-template-rows: 39px minmax(0, 1fr) auto;
   border: 1px solid var(--line); border-radius: 9px 9px 0 0;
-  font-family: Cantarell, "Hanken Grotesk Variable", system-ui, sans-serif;
+  font-family: Cantarell, "Motion Cantarell", "Hanken Grotesk Variable", system-ui, sans-serif;
   overflow: hidden; --line: #33312f; background: #403e3b; --text: #cec1b4; --muted: #b7aba0;
 }
 :root[data-theme=light] .app.motion-view { --text: #373431; --muted: #625f5c }

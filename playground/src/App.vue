@@ -294,6 +294,7 @@ function shortcut(event: KeyboardEvent) {
     run('update_layer', { ...place, changes: { [axis]: (layer[axis] ?? 0) + step } })
   } else if (key === ' ' && (motion.value || !document.value.sequence) && !(event.target as HTMLElement).closest('button')) {
     event.preventDefault()
+    event.stopImmediatePropagation()
     toggle()
   }
 }

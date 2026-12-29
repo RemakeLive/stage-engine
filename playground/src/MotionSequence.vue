@@ -123,7 +123,8 @@ const rows = computed(() => {
   }
   return result.sort((a, b) => a.order - b.order)
 })
-const current = computed(() => rows.value.find(row => row.marker === undefined && row.layer.id === selection.layer && row.index === selection.motion))
+const current = computed(() => rows.value.find(row => row.marker === undefined && row.layer.id === selection.layer
+  && row.index === (selection.motion ?? (row.motion ? 0 : null))))
 watch(() => current.value?.key, (key, before) => {
   if (expanded.value === before) expanded.value = undefined
   if (key) folded.value = false

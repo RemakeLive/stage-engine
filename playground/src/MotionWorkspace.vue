@@ -41,7 +41,7 @@ watch([studio.projectRevision, () => selection.scene, duration], () => {
 })
 let returning = false
 watch([time, playing, loop, start, end, active], async () => {
-  if (!playing.value || returning || !loop.value || !duration.value || studio.loading.value) return
+  if (!state.value?.playing || returning || !loop.value || !duration.value || studio.loading.value) return
   if (active.value && time.value >= start.value && time.value < (end.value ?? duration.value)) return
   returning = true
   if (!await seek(start.value)) loop.value = false
@@ -141,6 +141,13 @@ const motions = computed(() => layers.value.flatMap(layer => (layer.motions ?? [
 </template>
 
 <style scoped>
+/* Keep the desktop metrics on systems without Cantarell. Only this workspace loads it. */
+@font-face {
+  font-family: "Motion Cantarell";
+  src: url("./fonts/Cantarell-VF.otf") format("opentype");
+  font-weight: 100 800;
+  font-display: swap;
+}
 .motion-list header, .sequence-tools, .sequence-tools > div, .transport-strip > div {
   display: flex; align-items: center; gap: 2px;
 }
@@ -181,7 +188,7 @@ const motions = computed(() => layers.value.flatMap(layer => (layer.motions ?? [
 .magnification input[type=range] { width: 60px; background: repeating-linear-gradient(90deg,#403e3b 0 1px,transparent 1px 3px) 0 50% / 100% 7px no-repeat; margin-inline: 10px }
 .magnification input::-webkit-slider-thumb { width: 2px; height: 8px; background: var(--muted) }
 @container (width < 620px) {
-  .magnification { display: none !important }
+  .magnification input { display: none }
   .sequence-tools .transport-strip { position: static; transform: none }
 }
 </style>
