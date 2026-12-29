@@ -10,10 +10,11 @@ test('linkModule drops source maps and rejects dynamic import', () => {
 })
 
 test('sanitize-compatible empty sourceMappingURL never reaches linked output', () => {
-  const linked = linkModule('const n = 1\nexport { n }\n//@ sourceMappingURL=')
+  const linkedSource = 'const n = 1\nexport { n }\n//@ sourceMappingURL='
+  const linked = linkModule(linkedSource)
   expect(linked.code).not.toMatch(/sourceMappingURL/)
   expect(linked.code).toContain('const n = 1')
-  expect(linked.code).toContain('__exports["n"] = n')
+  expect(evaluate(linkedSource).n).toBe(1)
 })
 
 test('preserves source-map text inside strings, templates and regular expressions', () => {
@@ -76,4 +77,114 @@ test('legacy modules preserve regex statements after control flow and division a
   const cleaned = sanitizeModuleCode(source)
   expect(cleaned).toBe(source.replace(directive, ''))
   expect(await new Function(`return (${cleaned})()`)()).toBe(4)
+})
+
+function evaluate(source: string, imports: Record<string, Record<string, unknown>> = {}) {
+  const result: Record<string, any> = {}
+  new Function(`return ${linkModule(source).code}`)()((id: string) => imports[id], result)
+  return result
+}
+
+test('module bindings stay live through aliases, namespaces, defaults and re-exports', () => {
+  const counter = evaluate(`
+    export let count = 0
+    export function inc() { count++ }
+    export function read() { return count }
+    export { count as default }
+  `)
+  const bridge = evaluate(`
+    export * from 'counter'
+    export * as ns from 'counter'
+    export * as 'my-key' from 'counter'
+    export { count as direct } from 'counter'
+    import { count as local } from 'counter'
+    export { local as indirect }
+    export default local
+  `, { counter })
+  const consumer = evaluate(`
+    import current, { count, count as alias, read } from 'counter'
+    import * as ns from 'counter'
+    import snapshot, { inc, direct, indirect, ns as relayed, 'my-key' as quoted, count as star } from 'bridge'
+    export const before = count
+    inc()
+    export const values = () => [current, count, alias, ns.count, direct, indirect, relayed.count, quoted.count, star, read()]
+    export { snapshot }
+  `, { counter, bridge })
+  expect(consumer.before).toBe(0)
+  expect(consumer.values()).toEqual(Array(10).fill(1))
+  counter.inc()
+  expect(consumer.values()).toEqual(Array(10).fill(2))
+  expect(consumer.snapshot).toBe(0)
+})
+
+test('rewriting import references respects lexical scope, property keys and receivers', () => {
+  const counter = evaluate('export let count = 2; export const receiver = function () { return this }')
+  const subject = evaluate(`
+    import { count, receiver } from 'counter'
+    const object = { count, [count]: count, receiver() { return count } }
+    const shadow = ({ count }) => () => count
+    function hoisted() { if (false) { var count = 3 } return count }
+    let block, caught, loop
+    { const count = 4; block = count }
+    try { throw 5 } catch (count) { caught = count }
+    for (let count of [6]) loop = count
+    export const result = [count, object.count, object[2], object.receiver(), shadow({count: 3})(),
+      hoisted(), block, caught, loop, receiver(), receiver?.()]
+  `, { counter })
+  expect(subject.result).toEqual([2, 2, 2, 2, 3, undefined, 4, 5, 6, undefined, undefined])
+})
+
+test('rejects unsupported module operations while linking', () => {
+  for (const statement of ['count++', 'count = 1', '({ count } = {})']) {
+    expect(() => linkModule(`import { count } from 'counter'; ${statement}`)).toThrow(/assign.*import/)
+  }
+  expect(() => linkModule('export const pending = await ready')).toThrow(/top-level await/)
+  expect(() => linkModule('export const url = import.meta.url')).toThrow(/import.meta/)
+})
+
+test('generated identifiers do not capture local names, imports or parameter defaults', () => {
+  const result = evaluate(`
+    export const Object = null
+    const __stage0 = 8
+    export function lookup(n = value) { var value = 9; return [n, value, __stage0] }
+    import { value } from 'extra'
+  `, { extra: { value: 7 } })
+  expect(result.Object).toBeNull()
+  expect(result.lookup()).toEqual([7, 9, 8])
+})
+
+test('an imported __proto__ shorthand creates an enumerable own property', () => {
+  const extra = { value: { id: 7 } }
+  const { object } = evaluate(`
+    import { value as __proto__ } from 'extra'
+    export const object = { __proto__ }
+  `, { extra })
+  expect(Object.getPrototypeOf(object)).toBe(Object.prototype)
+  expect(Object.keys(object)).toEqual(['__proto__'])
+  expect(object.__proto__).toBe(extra.value)
+  expect(JSON.stringify(object)).toBe('{"__proto__":{"id":7}}')
+})
+
+test('escaped generated names cannot collide with module or nested bindings', () => {
+  const result = evaluate(String.raw`
+    import { value } from 'extra'
+    const __st\u0061ge0 = 4
+    export const total = value + __st\u0061ge0
+    export const read = (__sta\u{67}e_0) => value + __sta\u{67}e_0
+  `, { extra: { value: 7 } })
+  expect(result.total).toBe(11)
+  expect(result.read(8)).toBe(15)
+})
+
+test('direct eval with imported bindings fails at link time, indirect calls and methods still work', () => {
+  for (const call of ["eval('value')", "((eval))('value')"]) {
+    expect(() => linkModule(`import { value } from 'extra'; export const read = () => ${call}`)).toThrow(/direct eval.*import/)
+  }
+  const { result } = evaluate(`
+    import { value } from 'extra'
+    const reader = { eval() { return value } }
+    export const result = [reader.eval(), (0, eval)('2 + 1'), eval?.('2 + 2')]
+  `, { extra: { value: 7 } })
+  expect(result).toEqual([7, 3, 4])
+  expect(evaluate("const value = 5; export const local = eval('value')").local).toBe(5)
 })

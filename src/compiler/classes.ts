@@ -1,4 +1,5 @@
 import { parse, parseExpression, type ParserOptions } from '@babel/parser'
+import type { Expression } from '@babel/types'
 import { parseTemplate } from '@vizejs/wasm'
 
 interface TemplateNode {
@@ -24,6 +25,23 @@ function literals(root: unknown, found: string[]) {
   }
 }
 
+/** Inspect literal v-bind objects without treating e.g. a title of "hidden" as a class. */
+function boundClasses(node: Expression, found: string[]) {
+  if (node.type === 'ConditionalExpression') {
+    boundClasses(node.consequent, found)
+    boundClasses(node.alternate, found)
+  }
+  if (node.type !== 'ObjectExpression') return
+  for (const prop of node.properties) {
+    if (prop.type === 'SpreadElement') boundClasses(prop.argument, found)
+    if (prop.type !== 'ObjectProperty') continue
+    const { key } = prop
+    if (key.type === 'StringLiteral' ? key.value === 'class' : !prop.computed && key.type === 'Identifier' && key.name === 'class') {
+      literals(prop.value, found)
+    }
+  }
+}
+
 /** Class candidates of a component. WindRust decides which of them are utilities. */
 export function classCandidates(template: string, script: string) {
   const found: string[] = []
@@ -31,6 +49,7 @@ export function classCandidates(template: string, script: string) {
     for (const prop of node.props ?? []) {
       if (prop.type === 'ATTRIBUTE' && prop.name === 'class' && prop.value) found.push(prop.value)
       if (prop.name === 'bind' && prop.arg === 'class' && prop.exp) literals(parseExpression(prop.exp, options), found)
+      if (prop.name === 'bind' && !prop.arg && prop.exp) boundClasses(parseExpression(prop.exp, options), found)
     }
     node.children?.forEach(visit)
   }
