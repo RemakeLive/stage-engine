@@ -1,4 +1,4 @@
-import { parseEasing, type Easing } from './easing.ts'
+import { DEFAULT_MOTION_EASING, parseEasing, type Easing } from './easing.ts'
 import { interpolator } from './interpolate.ts'
 import type { Layer, Motion, MotionValue, Scene } from './types.ts'
 
@@ -67,7 +67,7 @@ export function createTracks(motions: Motion[]): TrackMap {
       const segments = stops.slice(1).map((stop, i): Segment => ({
         from: stops[i]!.offset,
         to: stop.offset,
-        ease: parseEasing(stop.ease ?? motion.ease ?? 'outCubic')!,
+        ease: parseEasing(stop.ease ?? motion.ease ?? DEFAULT_MOTION_EASING)!,
         value: interpolator(stops[i]!.value, stop.value),
       }))
       properties.set(property, [...(properties.get(property) ?? []), { motion, segments }])

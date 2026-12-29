@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { parseEasing } from '../../src/index.ts'
+import { DEFAULT_MOTION_EASING, parseEasing } from '../../src/index.ts'
 
-const { ease = 'linear' } = defineProps<{ ease?: string }>()
+const { ease = DEFAULT_MOTION_EASING } = defineProps<{ ease?: string }>()
 const line = computed(() => {
   const curve = parseEasing(ease) ?? (t => t)
   return `M${Array.from({ length: 81 }, (_, i) => `${(i / 80) * 100} ${(100 - curve(i / 80) * 100).toFixed(2)}`).join('L')}`

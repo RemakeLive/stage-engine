@@ -84,10 +84,20 @@ function clipChanges(layer: Layer, edge: Edge, delta: number) {
   if (distance) return { start: start + distance, ...(layer.end !== undefined && { end: layer.end + distance }) }
 }
 
-function motionChanges(motion: Motion, edge: Edge, delta: number) {
+function motionChanges(layer: Layer, motion: Motion, edge: Edge, delta: number) {
   if (edge === 'move') {
-    const delay = Math.max(0, (motion.delay ?? 0) + delta)
-    return delay === (motion.delay ?? 0) ? undefined : { delay }
+    const previous = motion.delay ?? 0
+    if (motion.at === 'end') {
+      // Exit motions share an anchor set by the longest one. Keep it fixed
+      // so moving this bar does not shift the rest of the layer's exits.
+      const siblings = layer.motions!.filter(item => item !== motion && item.at === 'end')
+      const room = Math.max(0, ...siblings.map(motionLength)) - motionLength(motion)
+      if (room < 0) return
+      delta = Math.min(delta, room)
+    }
+    const delay = Math.max(0, previous + delta)
+    if (delay !== previous) return { delay }
+    return
   }
   // The handle controls the whole bar. Spread is fixed and duration is per iteration.
   if (motion.repeat === 'infinite') return
@@ -105,7 +115,7 @@ function preview(layer: Layer, motion: number | null, edge: Edge, delta: number)
   }
   const motions = [...layer.motions!]
   const row = motions[motion]!
-  const changes = motionChanges(row, edge, delta)
+  const changes = motionChanges(layer, row, edge, delta)
   if (!changes) return
   motions[motion] = { ...row, ...changes }
   return { source: layer, preview: { ...layer, motions }, changes }
