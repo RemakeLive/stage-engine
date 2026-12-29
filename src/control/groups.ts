@@ -1,9 +1,9 @@
 import type { Layer, LayerGroup, LayerLayout, Scene, StageDocument } from '../core/types.ts'
-import { groupFor, groupVector, layoutFor, layoutKey, layoutScene } from '../core/layout.ts'
+import { type ContentSizes, groupFor, groupVector, layoutFor, layoutKey, layoutScene } from '../core/layout.ts'
 
 /** A gesture gives us document coordinates, even in a rotated group. Convert
  * only after resizing and reflow, so the final position stays under the pointer. */
-export function groupEdit(scene: Scene, canvas: StageDocument, layer: Layer, source: LayerGroup, changes: Record<string, unknown>) {
+export function groupEdit(scene: Scene, canvas: StageDocument, layer: Layer, source: LayerGroup, changes: Record<string, unknown>, sizes?: ContentSizes) {
   const key = layoutKey(canvas)
   const group = groupFor(source, canvas)
   const target = layer.layouts?.[key] ?? layer
@@ -25,7 +25,7 @@ export function groupEdit(scene: Scene, canvas: StageDocument, layer: Layer, sou
   if (changes.x === null) delete target[x]
   if (changes.y === null) delete target[y]
   if (typeof changes.x === 'number' || typeof changes.y === 'number') {
-    const current = layoutScene(scene, canvas).layers[scene.layers.indexOf(layer)]!
+    const current = layoutScene(scene, canvas, sizes).layers[scene.layers.indexOf(layer)]!
     const [dx, dy] = groupVector(
       typeof changes.x === 'number' ? changes.x - current.x! : 0,
       typeof changes.y === 'number' ? changes.y - current.y! : 0, group, true)
@@ -39,13 +39,13 @@ export function groupEdit(scene: Scene, canvas: StageDocument, layer: Layer, sou
 
 /** Bake the composed pose for the base and every authored format before
  * detaching. Never derive one format from an already flattened sibling. */
-export function detachGroup(scene: Scene, canvas: StageDocument, group: LayerGroup) {
+export function detachGroup(scene: Scene, canvas: StageDocument, group: LayerGroup, sizes?: ContentSizes) {
   const members = scene.layers.filter(row => group.layers.includes(row.id))
   const formats = new Set([...Object.keys(group.layouts ?? {}), ...members.flatMap(row => Object.keys(row.layouts ?? {}))])
   const local = { ...scene, layers: members, groups: [group] }
   const base = layoutScene({
     ...local, groups: [{ ...group, layouts: undefined }], layers: members.map(row => ({ ...row, layouts: undefined })),
-  }, canvas)
+  }, canvas, formats.has(layoutKey(canvas)) ? undefined : sizes)
   const pose = ({ x, y, scale, rotate }: Layer): LayerLayout => ({ x, y, scale, rotate })
   const flat = members.map((row, index) => {
     const { layouts, stackX, stackY, ...rest } = row
@@ -54,7 +54,7 @@ export function detachGroup(scene: Scene, canvas: StageDocument, group: LayerGro
   })
   for (const format of formats) {
     const [width = 0, height = 0] = format.split('x').map(Number)
-    const projected = layoutScene(local, { width, height })
+    const projected = layoutScene(local, { width, height }, format === layoutKey(canvas) ? sizes : undefined)
     flat.forEach((row, index) => {
       const { stackX, stackY, ...rest } = members[index]!.layouts?.[format] ?? {}
       const layouts = row.layouts ??= {}

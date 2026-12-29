@@ -10,6 +10,7 @@ import { useKeyframes } from './keyframes.ts'
 import Effects from './Effects.vue'
 import Variants from './Variants.vue'
 import { variantControls, variantFor } from '../../src/core/variants.ts'
+import { layoutFor } from '../../src/core/layout.ts'
 import GroupLayout from './GroupLayout.vue'
 import LayoutScope from './LayoutScope.vue'
 import Field from './Field.vue'
@@ -25,6 +26,11 @@ const { studio, view } = defineProps<{ studio: Studio; view: 'design' | 'motion'
 const { layout: document, selection, run } = studio
 
 const { scene, layer, markers, motion, point } = useKeyframes(studio)
+const widthLimit = computed(() => {
+  const doc = studio.document.value
+  const source = doc.scenes.find(row => row.id === selection.scene)?.layers.find(row => row.id === selection.layer)
+  return source && layoutFor(source, doc).width
+})
 const picked = computed(() => studio.objects.current?.id)
 const layerControls = computed(() => Object.fromEntries(Object.entries(controls.value).filter(([, control]) => !control.object)))
 const objectControls = computed(() => Object.fromEntries(Object.entries(controls.value).filter(([, control]) => control.object && control.object === picked.value)))
@@ -245,9 +251,11 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
       <div class="grid bounds">
         <Field label="X" type="number" :value="layer.x" placeholder="0" @change="updateLayer({ x: $event })" />
         <Field label="Y" type="number" :value="layer.y" placeholder="0" @change="updateLayer({ y: $event })" />
-        <Field :label="t('Ancho')" type="number" :min="0" :value="layer.width" :placeholder="document.width" @change="updateLayer({ width: $event })" />
-        <Field :label="t('Alto')" type="number" :min="0" :value="layer.height" :placeholder="document.height" @change="updateLayer({ height: $event })" />
+        <Field :label="layer.fitContent ? t('Ancho máximo') : t('Ancho')" type="number" :min="0" :value="layer.fitContent ? widthLimit : layer.width" :placeholder="document.width" @change="updateLayer({ width: $event })" />
+        <output v-if="layer.fitContent">{{ Math.round(layer.width ?? document.width) }} × {{ Math.round(layer.height ?? document.height) }} px</output>
+        <Field v-else :label="t('Alto')" type="number" :min="0" :value="layer.height" :placeholder="document.height" @change="updateLayer({ height: $event })" />
       </div>
+      <Field :label="t('Ajustar al contenido')" type="checkbox" :value="layer.fitContent" @change="updateLayer({ fitContent: !!$event })" />
       <Field :label="t('Escala')" type="slider" :min="0" :max="3" :step="0.01" :value="layer.scale" placeholder="1" @input="preview({ scale: $event })" @change="updateLayer({ scale: $event })" />
       <Field :label="t('Rotación')" type="slider" :min="-180" :max="180" :step="1" :value="layer.rotate" placeholder="0" @input="preview({ rotate: $event })" @change="updateLayer({ rotate: $event })" />
       <Field :label="t('Opacidad')" type="slider" :min="0" :max="1" :step="0.01" :value="layer.opacity" placeholder="1" @input="preview({ opacity: $event })" @change="updateLayer({ opacity: $event })" />

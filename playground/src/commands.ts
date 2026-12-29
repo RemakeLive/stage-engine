@@ -2,6 +2,7 @@ import { blockNames, catalog, type BlockName } from '../../examples/blocks/catal
 import type { Block } from '../../examples/blocks/index.ts'
 import { boundedTime, pointsOf } from './keyframe-sampling.ts'
 import { commands as base, editDocument as edit, findLayer, findScene, free, input, insert, type Args, type Command } from '../../src/control/commands.ts'
+import type { ContentSizes } from '../../src/core/layout.ts'
 import { layoutScene, type Layer, type StageDocument } from '../../src/index.ts'
 
 export { checkArgs, emptyDocument, findLayer, findScene, restoreStyles, shortenStyles } from '../../src/control/commands.ts'
@@ -86,12 +87,12 @@ export const commands: Record<string, Command> = {
       scene: { type: 'string' }, layer: { type: 'string' },
       axis: { type: 'string', enum: ['x', 'y'] }, delta: { type: 'number' },
     }, 'scene', 'layer', 'axis', 'delta'),
-    edit(document, args) {
+    edit(document, args, sizes) {
       // Resolve the position when this command reaches the front of the queue.
-      const scene = layoutScene(findScene(document, args.scene), document)
+      const scene = layoutScene(findScene(document, args.scene), document, sizes)
       const layer = scene.layers.find(row => row.id === args.layer)
       const axis: 'x' | 'y' = args.axis
-      base.update_layer!.edit!(document, { scene: args.scene, layer: args.layer, changes: { [axis]: (layer?.[axis] ?? 0) + args.delta } })
+      base.update_layer!.edit!(document, { scene: args.scene, layer: args.layer, changes: { [axis]: (layer?.[axis] ?? 0) + args.delta } }, sizes)
     },
   },
 }
@@ -105,4 +106,4 @@ const localCommands = {
     input: input({ ...commands.add_block!.input.properties, design: { type: 'object' } }, 'block', 'design'),
   },
 }
-export const editDocument = (document: StageDocument, name: string, args: Args) => edit(document, name, args, localCommands)
+export const editDocument = (document: StageDocument, name: string, args: Args, sizes?: ContentSizes) => edit(document, name, args, localCommands, sizes)
