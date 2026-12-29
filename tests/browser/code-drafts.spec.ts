@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/#animation')
@@ -63,4 +64,31 @@ test('applying an in-editor JSON draft restores its own embedded CSS assets', as
   await expect(page.getByLabel('Nombre del proyecto')).toHaveValue('Edited project')
   expect(await page.evaluate(() => (window as any).stageControl.execute('get_document', { sources: true })))
     .toMatchObject({ name: 'Edited project', styles: css })
+})
+
+test('editing an imported JSON preserves literal URLs that match embedded CSS aliases', async ({ page }) => {
+  const original = await page.evaluate(() => (window as any).stageControl.execute('get_document', { sources: true }))
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg"><desc>${'Embedded SVG '.repeat(12)}</desc></svg>`
+  const css = `.image { background-image: url("data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}") }\n.literal { background-image: url("embedded-1") }`
+  await page.locator('input[type=file][accept*=json]').setInputFiles({
+    name: 'literal-css.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...original, styles: css })),
+  })
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('stage-engine:document') ?? 'null'))
+  await expect.poll(stored).toMatchObject({ styles: css })
+
+  await page.getByLabel('Archivo', { exact: true }).selectOption('document.json')
+  const source = page.getByLabel('Código fuente')
+  const draft = JSON.parse(await source.inputValue())
+  expect(draft.styles).toBe('.image { background-image: url("embedded-2") }\n.literal { background-image: url("embedded-1") }')
+  await source.fill(JSON.stringify({ ...draft, name: 'Edited title' }, null, 2))
+  await page.getByRole('button', { name: 'Aplicar' }).click()
+  await expect.poll(stored).toMatchObject({ name: 'Edited title', styles: css })
+
+  await page.getByRole('button', { name: 'Proyecto', exact: true }).click()
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByText('Guardar como JSON', { exact: true }).click(),
+  ])
+  expect(JSON.parse(await readFile(await download.path(), 'utf8'))).toMatchObject({ name: 'Edited title', styles: css })
 })

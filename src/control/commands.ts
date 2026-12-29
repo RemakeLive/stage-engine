@@ -80,14 +80,25 @@ const presets = {
 }
 
 const embedded = /url\(["']?data:[^)]{200,}\)/g
-/** Embedded fonts and images are long: they are shown as a number that `restoreStyles` understands. */
-export const shortenStyles = (css = '') => {
+const embeddedAlias = /url\("embedded-\d+"\)/g
+
+function embeddedAliases(css: string) {
+  const reserved = new Set(css.match(embeddedAlias) ?? [])
   let count = 0
-  return css.replace(embedded, () => `url("embedded-${++count}")`)
+  return () => {
+    let alias: string
+    do { alias = `url("embedded-${++count}")` } while (reserved.has(alias))
+    return alias
+  }
 }
+
+/** Embedded fonts and images are long: they are shown as a number that `restoreStyles` understands. */
+export const shortenStyles = (css = '') => css.replace(embedded, embeddedAliases(css))
+
 export const restoreStyles = (css: string, previous = '') => {
-  const files = previous.match(embedded) ?? []
-  return css.replace(/url\("embedded-(\d+)"\)/g, (text, index) => files[index - 1] ?? text)
+  const nextAlias = embeddedAliases(previous)
+  const files = new Map((previous.match(embedded) ?? []).map(file => [nextAlias(), file]))
+  return css.replace(embeddedAlias, alias => files.get(alias) ?? alias)
 }
 
 export function free(base: string, used: string[]) {
