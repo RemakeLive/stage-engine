@@ -129,8 +129,8 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
             view.element.append(mounted.element)
             view.layers.set(layer.id, mounted)
             mounted.mount()
-            mounting = false
             mounted.update(clock, { ...playback, jumped: jumped || clock.time > 50 })
+            mounting = false
           } else mounted.update(clock, playback)
         } catch (error) {
           mounted?.element.remove()
