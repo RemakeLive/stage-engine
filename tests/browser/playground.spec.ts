@@ -69,7 +69,15 @@ test('text and scoped CSS survive reload without WASM, then markup starts the co
   await file.selectOption('station')
   expect(binaries).toEqual([])
 
-  await source.fill((await source.inputValue()).replace('RADIO FM', 'Señal local').replace('82px', '95px'))
+  // A quick delete and replacement emits two inputs. The intermediate empty
+  // header alone would require a structural compile.
+  await source.evaluate((field: HTMLTextAreaElement) => {
+    const original = field.value
+    for (const value of ['', 'Señal local']) {
+      field.value = original.replace('RADIO FM', value).replace('82px', '95px')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+  })
   await page.getByRole('button', { name: 'Aplicar' }).click()
   await expect(stage(page).locator('header')).toContainText('Señal local')
   await expect(stage(page).locator('header')).toHaveCSS('top', '95px')
