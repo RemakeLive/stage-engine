@@ -24,10 +24,12 @@ export interface Position {
 }
 
 const durations = (document: Outline) => (document.sequence?.scenes ?? []).map(id => document.scenes.find(scene => scene.id === id)!)
-export const isTimeline = (document: Outline) => {
+export function timelineDuration(document: Outline) {
   const scenes = durations(document)
-  return scenes.length > 0 && scenes.every(scene => scene.duration != null && !scene.loop)
+  return scenes.length && scenes.every(scene => scene.duration != null && !scene.loop)
+    ? scenes.reduce((time, scene) => time + scene.duration!, 0) : null
 }
+export const isTimeline = (document: Outline) => timelineDuration(document) !== null
 const offset = (document: Outline, index: number) => durations(document).slice(0, index).reduce((total, scene) => total + scene.duration!, 0)
 
 export function readPosition(document: Outline, state: StageState, inputs: SceneInput[]): Position {

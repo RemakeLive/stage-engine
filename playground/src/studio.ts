@@ -5,11 +5,11 @@ import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/cl
 import { acceptSignalId } from '../../src/core/data.ts'
 import { DocumentError, validateDocument } from '../../src/core/validate.ts'
 import { matchesSignal, sceneSteps, type Json, type SceneInput, type SignalSample, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
-import { createPlayer, type IsolatedPlayer, type Placement } from '../../src/player/index.ts'
+import { createPlayer, type IsolatedPlayer, type Placement, type PlaybackRange } from '../../src/player/index.ts'
 import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, restoreStyles, shortenStyles } from './commands.ts'
 import { blocks, type BlockName } from '../../examples/blocks/index.ts'
 import { loadExample } from './examples.ts'
-import { isTimeline, positionCalls, readPosition, restTime, seekScene } from './position.ts'
+import { isTimeline, positionCalls, readPosition, restTime, seekScene, timelineDuration } from './position.ts'
 
 export interface LogEntry {
   id: number
@@ -151,6 +151,7 @@ export function createStudio(inFrame = false) {
   /** Owned copy of the last previewed artifacts so in-place edits to `bundle` cannot fake a match. */
   let loaded: StageBundle | undefined
   let loadedSources: string | undefined
+  const playbackRange = shallowRef<PlaybackRange | null>(null)
 
   const report = ({ layer, message }: { layer: string; message: string }) => {
     const line = `${layer}: ${message}`
@@ -224,6 +225,8 @@ export function createStudio(inFrame = false) {
     const sources = sourceKey(next)
     const result = await compile(next, sources)
     const position = keepPosition && bundle.value && state.value && readPosition(bundle.value.document, state.value, inputs)
+    const range = keepPosition && playbackRange.value
+    const restoredRange = range && range.end <= (timelineDuration(result.document) ?? 0) ? range : null
     // Retry failed previews, and restart when the user explicitly opens a document.
     const unchanged = keepPosition && !!player && !loadFailed && !failures.value.length && sameBundle(result)
     const rename = sceneRename(edit)
@@ -247,9 +250,12 @@ export function createStudio(inFrame = false) {
     } else if (!unchanged) {
       loadFailed = true
       inputs = []
-      await player.load(result, position ? positionCalls(result.document, position) : undefined)
+      const calls = position ? positionCalls(result.document, position) : []
+      if (restoredRange) calls.push({ method: 'setPreviewRange', args: [restoredRange] })
+      await player.load(result, calls.length ? calls : undefined)
       loadFailed = false
     }
+    playbackRange.value = restoredRange
     // load() already acknowledges the restored state. Only a separate play call needs a reply.
     const restart = !position && !unchanged
     if (restart) {
@@ -441,6 +447,17 @@ export function createStudio(inFrame = false) {
       if (!(rate > 0)) throw new Error('La velocidad debe ser mayor que 0')
       player!.setRate(rate)
     },
+    set_playback_range({ start, end }) {
+      const limit = timelineDuration(bundle.value!.document)
+      if ((start !== undefined || end !== undefined) &&
+        (limit === null || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end > limit || end <= start)) {
+        throw new Error('El tramo debe quedar dentro de una secuencia finita y tener una duración mayor que cero.')
+      }
+      const range = start === undefined ? null : { start, end }
+      player!.setPreviewRange(range)
+      playbackRange.value = range
+      return range
+    },
     next: () => player!.next(),
     previous: () => player!.previous(),
     go_to({ scene, step }) {
@@ -579,7 +596,7 @@ export function createStudio(inFrame = false) {
         audioEnabled.value = true
       } catch (failure) { error.value = String(failure) }
     },
-    document, bundle, state, past, future, samples, currentExample, busy, loading, projectRevision, failures, error,
+    document, bundle, state, playbackRange: readonly(playbackRange), past, future, samples, currentExample, busy, loading, projectRevision, failures, error,
     validationError: computed(() => draftValidationError.value || validationError.value),
     clearDraftValidation() {
       if (draftValidationError.value && error.value === draftValidationError.value) error.value = validationError.value
