@@ -66,12 +66,17 @@ function json(value: unknown, path: string, depth = 0): void {
 }
 
 function motion(value: unknown, path: string) {
-  const row = fields(value, path, ['name', 'channel', 'elements', 'marker', 'target', 'at', 'delay', 'duration', 'ease', 'spread', 'spreadFrom', 'repeat', 'alternate', 'properties'])
+  const row = fields(value, path, ['name', 'channel', 'elements', 'members', 'marker', 'target', 'at', 'delay', 'duration', 'ease', 'spread', 'spreadFrom', 'repeat', 'alternate', 'properties'])
   optional(row, path, ['target', 'channel', 'marker'], identifier)
   optional(row, path, ['name'], text)
   if (row.elements !== undefined) {
     if (!row.channel) fail(path + '.elements', 'requires a component channel')
     count(row.elements, path + '.elements')
+  }
+  if (row.members !== undefined) {
+    const members = list(row.members, path + '.members')
+    if (!row.channel || !row.target || members.length !== (row.elements ?? 1)) fail(path + '.members', 'expected one picker ID per member of a targeted channel')
+    members.forEach((id, i) => identifier(id, path + '.members[' + i + ']'))
   }
   if (row.marker && row.at !== undefined && row.at !== 'start') fail(path + '.marker', 'requires a start motion')
   optional(row, path, ['at'], (at, where) => at === 'start' || at === 'end' || count(at, where))

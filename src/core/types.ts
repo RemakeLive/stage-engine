@@ -25,6 +25,8 @@ export interface Motion {
   name?: string
   /** Number of staggered members in a component track. Defaults to one. */
   elements?: number
+  /** Picker ID for each channel member, in sampling order. IDs can repeat. */
+  members?: string[]
   /** Layer-local marker to add to delay. Only for start motions. */
   marker?: string
   /** `root` moves the whole layer. Any other name matches `data-motion` in the component. */

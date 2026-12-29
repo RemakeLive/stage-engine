@@ -109,3 +109,40 @@ test('selecting a channel before its layer resolves the target once the object t
   await expect(page.locator('.objects [data-object=shell]')).toHaveAttribute('aria-pressed', 'true')
   expect((await call(page, 'get_state')).selection.object).toBe('shell')
 })
+
+test('object rows collapse without reindexing shared tracks or losing the selected part', async ({ page }) => {
+  await start(page)
+  await call(page, 'seek', { time: 4717 })
+  const lens = page.locator('.objects [data-object=lens]')
+  await lens.click()
+  const cartridges = page.locator('.group-name[data-target=core]')
+  await expect(cartridges).toContainText('Lente')
+  const out = page.locator('[data-channel=modulesOut]')
+  await cartridges.click()
+  await expect(out).toBeHidden()
+  const shell = page.locator('[data-channel=shellOut]')
+  await expect(shell).toBeVisible()
+  await cartridges.press('Enter')
+  const label = page.locator('.target-name[data-motion-index="6"]')
+  await label.click()
+  await expect(out).toHaveClass(/selected/)
+  await expect(lens).toHaveAttribute('aria-pressed', 'true')
+  expect((await call(page, 'get_state')).selection).toMatchObject({ layer: 'motor', object: 'lens', motion: 6 })
+  const aligned = async () => page.locator('.timeline').evaluate(root => {
+    const y = (el: Element) => el.getBoundingClientRect().top
+    const tracks = root.querySelectorAll('.track.chosen .motion')
+    return [...root.querySelectorAll<HTMLElement>('[data-motion-index]')].every(row =>
+      Math.abs(y(row) - y(tracks[Number(row.dataset.motionIndex)]!)) <= 1)
+      && Math.abs(y(root.querySelector('.lane-labels code')!) - y(root.querySelector('.lane')!)) < 6
+  })
+  await expect.poll(aligned).toBe(true)
+  await page.locator('.group-name[data-target=shell]').click()
+  await page.setViewportSize({ width: 1100, height: 720 })
+  await page.locator('.timeline').evaluate(el => { el.scrollTop = 120 })
+  await expect.poll(aligned).toBe(true)
+  // At 4717 the casing has already left the stage.
+  await call(page, 'seek', { time: 2700 })
+  await call(page, 'select', { scene: 'engine', layer: 'motor', motion: 4 })
+  await expect(shell).toBeVisible()
+  await expect(page.locator('.objects [data-object=shell]')).toHaveAttribute('aria-pressed', 'true')
+})
