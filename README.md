@@ -84,6 +84,12 @@ Open `/#webgl`, enable audio and press **Simular sismo**. The 26-second scene lo
 
 To expose a manual signal in a standalone export, pass `samples: [{ signal: 'quake', button: 'Simular sismo', data: { magnitude: 5.4 } }]` to `exportHtml`. Samples without `button` stay hidden. `#demo` still cycles automatically.
 
+### Engine build
+
+[Watch the motor](https://remakelive.github.io/stage-engine/engine.html) or [open its Vue source in Stage](https://remakelive.github.io/stage-engine/#engine). The 5.4 s cycle assembles twelve mechanisms, nine housing panels and thirty cooling fins. Pause at 1500 ms for the gear train, 2700 ms for the closed case or 4717 ms for the separated optics. The WebGL 2 component derives each pose from `onFrame`, so a seek works in either direction. Reduced motion shows the assembled motor.
+
+The [Anime.js demo](https://animejs.com/editor) is the visual and timing reference. The example builds its meshes procedurally. It requires no external model, editor package or network connection in the exported HTML. Run `bun run build:playground` to generate `dist-playground/engine.html`.
+
 ### Collision-driven example: Resonancia
 
 Open `/#impact` in the playground and activate audio. Five spheres rebound inside a 3D box. A fixed 2 ms simulation records ballistic segments and one event per impact. The Canvas 2D renderer projects those segments in perspective. Each sphere counts its own contacts; a sphere pair increments both counters but produces one event and one note. The score uses the first sphere’s counter for pitch, the closing speed for gain and the surface for timbre. Mute individual stems in Audio to isolate floor, walls (including ceiling) or pairs.

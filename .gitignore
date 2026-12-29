@@ -6,3 +6,4 @@ test-results/
 playwright-report/
 *.generated.ts
 dist-playground/
+/playground/public/engine.html
