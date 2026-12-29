@@ -15,6 +15,7 @@ interface ChapterPosition {
   index?: number
   time: number
   step: number
+  stepTimes?: readonly number[]
 }
 
 /** What is on the canvas, so that it can be reproduced in another player or after an edit. */
@@ -34,7 +35,7 @@ export function readPosition(document: Outline, state: StageState, inputs: Scene
   const current = document.sequence?.scenes[state.index]
   const time = current && isTimeline(document) ? state.time - offset(document, state.index) : state.time
   return {
-    current: current ? { scene: current, index: state.index, time, step: state.step } : null,
+    current: current ? { scene: current, index: state.index, time, step: state.step, stepTimes: state.stepTimes } : null,
     // Only independent runs have inputs. A sequence's outgoing chapter can still be visible.
     open: state.active.flatMap(({ key, scene, time }) => {
       const input = inputs.find(item => item.key === key && item.scene === scene)
@@ -43,12 +44,12 @@ export function readPosition(document: Outline, state: StageState, inputs: Scene
   }
 }
 
-function seekSequence(player: StagePlayer, document: Outline, currentIndex: number, { scene, time, step, index: preferred = -1 }: ChapterPosition) {
+function seekSequence(player: StagePlayer, document: Outline, currentIndex: number, { scene, time, step, stepTimes, index: preferred = -1 }: ChapterPosition) {
   const order = document.sequence?.scenes
   if (!order) return false
   const index = order[preferred] === scene ? preferred : order.indexOf(scene)
   if (index < 0) return false
-  if (step) player.goTo(index, step)
+  if (step) player.goTo(index, stepTimes ?? step)
   if (isTimeline(document)) {
     // The end of a chapter belongs to the next one.
     const last = index === order.length - 1

@@ -269,6 +269,36 @@ describe('director', () => {
     expect(events.map(event => [event.type, event.scene])).toEqual([['leave', 'b'], ['enter', 'c']])
   })
 
+  test('a timed chapter restores each step at its own local trigger and respects removed steps', () => {
+    const layer = { id: 'a', component: 'a', motions: [linear({ at: 1 }), linear({ at: 2 })] }
+    const intro = scene('intro', { duration: 1000 })
+    const main = scene('main', { duration: 5000, layers: [layer] })
+    const sequence = { scenes: ['intro', 'main'] }
+    const { director } = direct([intro, main], sequence)
+    director.seek(1010)
+    director.next()
+    director.seek(1050)
+    director.next()
+    director.seek(1090)
+    const snapshot = director.state()
+    director.previous()
+    expect(snapshot.stepTimes).toEqual([10, 50])
+
+    const { director: restored } = direct([intro, main], sequence)
+    restored.goTo(snapshot.index, snapshot.stepTimes)
+    restored.seek(snapshot.time)
+    expect(layerClock(restored.runs[0]!, layer)?.steps).toEqual([80, 40])
+    restored.advance(20)
+    expect(layerClock(restored.runs[0]!, layer)?.steps).toEqual([100, 60])
+
+    const shorter = scene('main', { layers: [{ ...layer, motions: [linear({ at: 1 })] }] })
+    const { director: edited } = direct([intro, shorter], sequence)
+    edited.goTo(snapshot.index, snapshot.stepTimes)
+    expect(edited.state()).toMatchObject({ step: 1, steps: 1, stepTimes: [10] })
+    edited.goTo(snapshot.index, 1)
+    expect(layerClock(edited.runs[0]!, layer)?.steps[0]).toBeGreaterThan(100)
+  })
+
   test('steps come before the next slide and going back restores them', () => {
     const steps = scene('a', { layers: [{ id: 'a', component: 'a', motions: [linear({ at: 1 }), linear({ at: 2 })] }] })
     const { director } = direct([steps, scene('b')], { scenes: ['a', 'b'] })

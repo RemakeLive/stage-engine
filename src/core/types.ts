@@ -169,6 +169,8 @@ export interface StageState {
   index: number
   scene: string | null
   step: number
+  /** Scene-local times when each revealed step was triggered. Absent before the first step. */
+  stepTimes?: readonly number[]
   steps: number
   active: ActiveScene[]
   queued: number
