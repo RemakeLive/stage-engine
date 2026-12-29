@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t, type Message } from './i18n.ts'
 import { ChevronDown, Grid3X3, Hand, Ratio, Magnet, Maximize, Minimize, Minus, Plus, ScanLine } from '@lucide/vue'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { Layer } from '../../src/index.ts'
 import { pick, type Hit } from './pick.ts'
 import { labelOf } from './colors.ts'
@@ -22,8 +22,9 @@ const zoom = ref(100)
 const backdrop = ref('studio')
 const panMode = ref(false)
 type Box = { x: number; y: number; width: number; height: number; rotate: number }
-const moved = ref<Box>()
-const guides = ref<{ x: number[]; y: number[] }>({ x: [], y: [] })
+const moved = shallowRef<Box>()
+type Guides = { x?: number; y?: number }
+const guides = shallowRef<Guides>({})
 
 const formats: Array<[Message, number, number]> = [['Horizontal', 1920, 1080], ['Vertical', 1080, 1920], ['Cuadrado', 1080, 1080], ['Retrato', 1080, 1350], ['HD', 1280, 720]]
 const format = computed(() => formats.findIndex(([, width, height]) => width === document.value.width && height === document.value.height))
@@ -116,30 +117,58 @@ onMounted(() => {
 onBeforeUnmount(() => { cancelGesture?.(); clearHover(); observer.disconnect() })
 watch([document, loading, projectRevision], () => { cancelGesture?.(); clearHover() }, { flush: 'sync' })
 
-/** Distance to the closest edge or centre of the canvas and of the other layers. */
-function snap(points: number[], axis: 'x' | 'y') {
-  const length = axis === 'x' ? 'width' : 'height'
-  const others = (scene.value?.layers ?? []).filter(layer => layer.id !== selection.layer && visible(layer)).map(boxOf)
-  const lines = [0, document.value[length] / 2, document.value[length], ...others.flatMap(box => [box[axis], box[axis] + box[length] / 2, box[axis] + box[length]])]
-  let closest: number | undefined
+/** One pass for both axes, including the visual edges of rotated or scaled layers. */
+function edgesOf(box: Box, scale: number) {
+  const angle = box.rotate * Math.PI / 180
+  const cos = Math.abs(Math.cos(angle)) * scale / 2
+  const sin = Math.abs(Math.sin(angle)) * scale / 2
+  const w = box.width * cos + box.height * sin
+  const h = box.height * cos + box.width * sin
+  const x = box.x + box.width / 2, y = box.y + box.height / 2
+  return { x: [x - w, x, x + w], y: [y - h, y, y + h] }
+}
+
+function snapLines() {
+  const { width, height } = document.value
+  const lines = { x: [0, width / 2, width], y: [0, height / 2, height] }
+  for (const layer of scene.value?.layers ?? []) {
+    if (layer.id === selection.layer || !visible(layer)) continue
+    const edges = edgesOf(boxOf(layer), layer.scale ?? 1)
+    lines.x.push(...edges.x)
+    lines.y.push(...edges.y)
+  }
+  return lines
+}
+
+function snap(points: number[], lines: number[], guide: Guides, axis: 'x' | 'y') {
   let delta = 0
   let bestDistance = 7 / scale.value
   for (const line of lines) {
     for (const point of points) {
       const distance = Math.abs(line - point)
       if (distance >= bestDistance) continue
-      closest = line
+      guide[axis] = line
       delta = line - point
       bestDistance = distance
     }
   }
-  guides.value[axis] = closest === undefined ? [] : [closest]
   return delta
+}
+
+const sameBox = (a: Box, b: Box) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height && a.rotate === b.rotate
+
+function preview(at: { scene: string; layer: string }, layer: Layer, next: Box, lines: Guides = {}) {
+  // Subpixel motion, snapping and Shift can produce the same result across many frames.
+  if (guides.value.x !== lines.x || guides.value.y !== lines.y) guides.value = lines
+  if (moved.value && sameBox(moved.value, next)) return true
+  moved.value = next
+  place(at.scene, at.layer, { ...next, scale: layer.scale, opacity: layer.opacity })
+  return true
 }
 
 type Gesture = {
   move(event: PointerEvent): boolean
-  commit?(): Promise<boolean>
+  commit?(valid: () => boolean): Promise<boolean>
   restore?(): void
 }
 
@@ -161,6 +190,11 @@ async function capture(
   let starting = true
   let queued = false
   const valid = () => cancelGesture === cancel
+  // The hit itself may select a layer during prepare. Once ready the gesture
+  // belongs to that selection, even if another selection is queued on release.
+  const stopWatching = watch([() => selection.scene, () => selection.layer], () => {
+    if (gesture) cancel()
+  }, { flush: 'sync' })
   function applyMove() {
     if (!gesture || !buffered) return false
     applied = buffered
@@ -220,10 +254,11 @@ async function capture(
     if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId)
   }
   function clear() {
+    stopWatching()
     clearMove()
     window.removeEventListener('keydown', onKey, true)
     cancelGesture = undefined
-    guides.value = { x: [], y: [] }
+    guides.value = {}
     moved.value = undefined
   }
   function cancel() {
@@ -238,9 +273,9 @@ async function capture(
     if (up.clientX !== applied.clientX || up.clientY !== applied.clientY || up.altKey !== applied.altKey || up.shiftKey !== applied.shiftKey) {
       gesture?.move(up)
     }
-    guides.value = { x: [], y: [] }
+    guides.value = {}
     if (gesture?.commit) {
-      const committed = await gesture.commit()
+      const committed = await gesture.commit(valid)
       if (!committed && moved.value && valid()) gesture.restore?.()
     }
     if (valid()) clear()
@@ -325,7 +360,7 @@ function restorePlacement({ scene, layer }: { scene: string; layer: string }) {
   const current = boxOf(committed)
   const provisional = moved.value
   // A successful commit already applied the provisional geometry in the iframe.
-  if (provisional && (Object.keys(current) as (keyof Box)[]).every(key => current[key] === provisional[key])) return
+  if (provisional && sameBox(provisional, current)) return
   const { x, y, width, height, rotate, scale, opacity } = committed
   place(scene, layer, { x, y, width, height, rotate, scale, opacity })
 }
@@ -337,24 +372,30 @@ function layerDrag(event: PointerEvent, layer: Layer, at: { scene: string; layer
     let x = (clientX - origin[0]) / scale.value
     let y = (clientY - origin[1]) / scale.value
     if (!moved.value && Math.hypot(clientX - origin[0], clientY - origin[1]) < 4) return false
-    guides.value = { x: [], y: [] }
+    const guide: Guides = {}
     const sticky = magnet.value && !altKey
     let next: Box
     if (!edges) {
-      if (shiftKey) Math.abs(x) > Math.abs(y) ? (y = 0) : (x = 0)
-      next = { ...start, x: start.x + x, y: start.y + y }
+      const lock = shiftKey && (Math.abs(x) > Math.abs(y) ? 'y' : 'x')
+      next = { ...start, x: start.x + (lock === 'x' ? 0 : x), y: start.y + (lock === 'y' ? 0 : y) }
       if (sticky) {
-        next.x += snap([next.x, next.x + next.width / 2, next.x + next.width], 'x')
-        next.y += snap([next.y, next.y + next.height / 2, next.y + next.height], 'y')
+        const lines = snapLines()
+        const points = edgesOf(next, layer.scale ?? 1)
+        if (lock !== 'x') next.x += snap(points.x, lines.x, guide, 'x')
+        if (lock !== 'y') next.y += snap(points.y, lines.y, guide, 'y')
       }
+      if (lock !== 'x') next.x = Math.round(next.x)
+      if (lock !== 'y') next.y = Math.round(next.y)
+      return preview(at, layer, next, guide)
     } else {
       const angle = -start.rotate * Math.PI / 180
       ;[x, y] = [(x * Math.cos(angle) - y * Math.sin(angle)) / (layer.scale ?? 1), (x * Math.sin(angle) + y * Math.cos(angle)) / (layer.scale ?? 1)]
       next = { ...start }
       const [h, v] = edges
       if (sticky && !start.rotate && (layer.scale ?? 1) === 1) {
-        if (h) x += snap([(h > 0 ? start.x + start.width : start.x) + x], 'x')
-        if (v) y += snap([(v > 0 ? start.y + start.height : start.y) + y], 'y')
+        const lines = snapLines()
+        if (h) x += snap([(h > 0 ? start.x + start.width : start.x) + x], lines.x, guide, 'x')
+        if (v) y += snap([(v > 0 ? start.y + start.height : start.y) + y], lines.y, guide, 'y')
       }
       next.width = Math.max(10, start.width + x * h)
       next.height = Math.max(10, start.height + y * v)
@@ -364,16 +405,14 @@ function layerDrag(event: PointerEvent, layer: Layer, at: { scene: string; layer
       next.x += (layer.scale ?? 1) * (h * dx * Math.cos(angle) + v * dy * Math.sin(angle)) - dx
       next.y += (layer.scale ?? 1) * (v * dy * Math.cos(angle) - h * dx * Math.sin(angle)) - dy
     }
-    moved.value = { ...next, x: Math.round(next.x), y: Math.round(next.y), width: Math.round(next.width), height: Math.round(next.height) }
-    place(at.scene, at.layer, { ...moved.value, scale: layer.scale, opacity: layer.opacity })
-    return true
+    return preview(at, layer, { ...next, x: Math.round(next.x), y: Math.round(next.y), width: Math.round(next.width), height: Math.round(next.height) }, guide)
   }
   return {
     move,
-    async commit() {
-      if (!moved.value) return true
+    async commit(valid) {
+      if (!moved.value || sameBox(moved.value, start)) return true
       const { x, y, width, height } = moved.value
-      return run('update_layer', { ...at, changes: edges ? { x, y, width, height } : { x, y } }, project)
+      return run('update_layer', { ...at, changes: edges ? { x, y, width, height } : { x, y } }, () => valid() && project === projectRevision.value)
     },
     restore: () => restorePlacement(at),
   }
@@ -393,12 +432,10 @@ function turn(event: PointerEvent, layer: Layer) {
         rotate = ((rotate + 540) % 360 + 360) % 360 - 180
         if (shiftKey) rotate = Math.round(rotate / 15) * 15
         else if (magnet.value && !altKey && Math.abs(rotate) < 3) rotate = 0
-        moved.value = { ...boxOf(layer), rotate }
-        place(at.scene, at.layer, { ...moved.value, scale: layer.scale, opacity: layer.opacity })
-        return true
+        return preview(at, layer, { ...boxOf(layer), rotate })
       },
-      async commit() {
-        return !moved.value || run('update_layer', { ...at, changes: { rotate: moved.value.rotate || null } }, project)
+      async commit(valid) {
+        return !moved.value || moved.value.rotate === (layer.rotate ?? 0) || run('update_layer', { ...at, changes: { rotate: moved.value.rotate || null } }, () => valid() && project === projectRevision.value)
       },
       restore: () => restorePlacement(at),
     }
@@ -457,7 +494,7 @@ const handles: Array<[string, number, number]> = [['nw', -1, -1], ['n', 0, -1], 
         <div v-if="objectBox" class="object-box" :style="objectBox" :data-object="objects.current?.id">
           <span>{{ objects.current?.name }}</span>
         </div>
-        <u v-for="x in guides.x" :key="`x${x}`" class="x" :style="{ left: `${x * scale}px` }" /><u v-for="y in guides.y" :key="`y${y}`" class="y" :style="{ top: `${y * scale}px` }" />
+        <u v-if="guides.x !== undefined" class="x" :style="{ left: `${guides.x * scale}px` }" /><u v-if="guides.y !== undefined" class="y" :style="{ top: `${guides.y * scale}px` }" />
         <output v-if="moved" class="measure">{{ moved.x }}, {{ moved.y }} · {{ moved.width }} × {{ moved.height }}{{ moved.rotate ? ` · ${moved.rotate}°` : '' }}</output>
       </div>
     </div>

@@ -292,3 +292,9 @@ the development control server. Scripts run in the player's separate sandbox.
 On an open, unassigned issue, post a new comment containing only `/claim`.
 Check the Assignees field before starting work. The workflow assigns the person
 who commented, skips pull requests and leaves existing assignments intact.
+
+### Measure placement latency
+
+Serve a production build with `bun run build:playground && bun x --no-install vite preview --config playground/vite.config.ts --port 4261`. In a second terminal run `node scripts/measure-placement.mjs http://localhost:4261/ 100 12 > drag.json`. The last two arguments specify the zoom relative to fit (50, 100 or 150 percent) and the measured gesture count per playback state. Set `SWIFTSHADER=1` to enable Chromium's software fallback and check the reported renderer before comparing machines.
+
+The script opens Engine build in fresh browser contexts, seeks to 2700 ms and moves the selected layer by ±48 × 20 CSS pixels in eight steps with snapping disabled. After two warmups it records each trial and reports median and p95 for the first pressed pointer move to iframe placement (`applyMs`), through two subsequent animation callbacks (`paintMs`), and release to player acknowledgment (`confirmMs`). Two callbacks bracket a paint opportunity, not physical display latency. `missed60Hz` estimates missed host callback slots relative to 60 Hz during each drag. The script also counts preview messages and fails on canvas replacement or a WASM request.
