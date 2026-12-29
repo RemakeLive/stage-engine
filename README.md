@@ -194,7 +194,11 @@ An empty entry activates local editing. While it exists, `update_layer` writes p
 
 ### Groups and stacks
 
-Select a layer and open **Design → Group layers**. Check the other layers in the preferred flow order. Free mode preserves the original boxes. Choose a row or column to pack their explicit sizes with a gap, padding and cross-axis alignment. The stack fits the layer boxes, including their scale. Text and font changes inside those boxes do not alter the flow. Hidden and timed layers keep their slots to avoid jumps. Anchors position the stack against the canvas and set the pivot for rotation and scale. In free mode the anchor is only a pivot.
+Select a layer and open **Design → Group layers**. Check the other layers in the preferred flow order. Free mode preserves the original boxes. Choose a row or column to pack their explicit sizes with a gap, padding and cross-axis alignment. The stack fits the layer boxes, including their scale. By default, text and font changes inside those boxes do not alter the flow. Hidden and timed layers keep their slots to avoid jumps. Anchors position the stack against the canvas and set the pivot for rotation and scale. In free mode the anchor is only a pivot.
+
+Enable **Design → Fit to content** on a text layer to size it to its contents. The editor and exported HTML wrap at the authored width (or the canvas width) and reflow the stack when signal text changes or a font finishes loading. The option can be set per format. Turn it off to restore the fixed box and resize handles. Use fixed boxes for components drawn entirely with absolute positioning.
+
+Set `fitContent: true` with `update_layer` to enable this behavior programmatically. Each scene instance keeps its own measurements. Until the first measurement, or in tools without a renderer, layout uses the authored dimensions. Measured sizes are never written to the project.
 
 ```sh
 stage-engine edit project.json group_layers '{"scene":"main","group":"header","layers":["title","cta"]}'

@@ -26,7 +26,7 @@ export type FrameReply =
   | { kind: 'event'; revision: number; type: string; detail: unknown }
   | { kind: 'key'; key: string }
 
-const types = ['enter', 'leave', 'loop', 'step', 'end', 'state', 'message', 'sceneInputs', 'previewLoop'] as const
+const types = ['enter', 'leave', 'loop', 'step', 'end', 'state', 'message', 'sceneInputs', 'previewLoop', 'contentSizes'] as const
 const post = (reply: FrameReply) => parent.postMessage(reply, '*')
 let player: PlacementPlayer | undefined
 let activeRevision = 0

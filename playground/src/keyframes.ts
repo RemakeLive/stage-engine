@@ -1,5 +1,5 @@
 import { computed } from 'vue'
-import { markerTimes, motionDelay, exitLength, type MotionStop } from '../../src/index.ts'
+import { markerTimes, motionDelay, offsetOf, exitLength, type MotionStop } from '../../src/index.ts'
 import { boundedTime, editTime, pointsOf, sampler, type Point } from './keyframe-sampling.ts'
 import type { Studio } from './studio.ts'
 
@@ -10,13 +10,25 @@ export function useKeyframes(studio: Studio) {
   const end = computed(() => Math.min(layer.value?.end ?? Infinity, scene.value?.duration ?? Infinity))
   const motion = computed(() => selection.motion === null ? undefined : layer.value?.motions?.[selection.motion])
   const markers = computed(() => markerTimes(layer.value?.markers))
-  const origin = computed(() => {
+  const count = computed(() => motion.value?.elements ?? 1)
+  const member = computed(() => Math.min(studio.memberIndex.value, count.value - 1))
+  function inspectMember(value: number) {
+    const index = Math.max(0, Math.min(count.value - 1, Math.round(value) - 1))
+    if (!Number.isFinite(index)) return
+    studio.memberIndex.value = index
+    const id = motion.value?.members?.[index]
+    if (id) studio.objects.choose(id)
+  }
+  const baseTime = computed(() => {
     const m = motion.value, row = layer.value
     if (!row || !m || !m.duration || typeof m.at === 'number') return
     if (m.at === 'end' && !Number.isFinite(end.value)) return
     const base = m.at === 'end' ? end.value - exitLength(row) : row.start ?? 0
     return base + motionDelay(m, markers.value)
   })
+  // Runtime staggers shift the entire iteration, including every repeat.
+  const origin = computed(() => baseTime.value === undefined ? undefined :
+    baseTime.value + offsetOf(motion.value!, member.value, count.value))
   const lanes = computed(() => !motion.value || origin.value === undefined ? [] :
     Object.entries(motion.value.properties).map(([key, stops]) => ({ key, points: pointsOf(stops) })))
   const active = computed(() => lanes.value.find(lane => lane.key === keyframe.value?.key))
@@ -41,9 +53,9 @@ export function useKeyframes(studio: Studio) {
   // Committing an edit replaces the document. A selection queued while the
   // preview was updating may also have run before we're ready to seek.
   function editTarget() {
-    const revision = studio.projectRevision.value
+    const revision = studio.projectRevision.value, index = member.value
     const args = { scene: selection.scene, layer: selection.layer, index: selection.motion }
-    const current = () => !fixed.value && studio.projectRevision.value === revision &&
+    const current = () => !fixed.value && studio.projectRevision.value === revision && member.value === index &&
       selection.scene === args.scene && selection.layer === args.layer && selection.motion === args.index
     return { args, current }
   }
@@ -133,5 +145,5 @@ export function useKeyframes(studio: Studio) {
     points.splice(index, 1)
     return write(key, Math.min(index, points.length - 1), points)
   }
-  return { scene, layer, markers, motion, lanes, active, point, fixed, now, time, offset, read, visit, insert, movePoint, editPoint, nudge, duplicate, remove }
+  return { scene, layer, markers, motion, member, inspectMember, baseTime, lanes, active, point, fixed, now, time, offset, read, visit, insert, movePoint, editPoint, nudge, duplicate, remove }
 }
