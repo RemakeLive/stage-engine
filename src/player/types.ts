@@ -33,14 +33,16 @@ export interface LayerMessage {
 
 export type PlayerEvents = Record<StageEventType, StageEvent> & {
   state: StageState
+  previewLoop: number
   sceneInputs: SceneInput[]
   message: LayerMessage
   error: LayerFailure
 }
 
 export type Placement = Pick<Layer, 'x' | 'y' | 'width' | 'height' | 'scale' | 'rotate' | 'opacity'>
+export type PlaybackRange = { start: number; end: number }
 
-export type PlayerMethod = 'play' | 'pause' | 'seek' | 'place' | 'setRate' | 'next' | 'previous' | 'goTo' | 'show' | 'hide' | 'signal'
+export type PlayerMethod = 'play' | 'pause' | 'seek' | 'place' | 'setRate' | 'setPreviewRange' | 'next' | 'previous' | 'goTo' | 'show' | 'hide' | 'signal'
 export interface PlayerCall {
   method: PlayerMethod
   args: unknown[]
@@ -78,4 +80,6 @@ export interface StagePlayer {
 export interface PlacementPlayer extends StagePlayer {
   /** Replaces the geometry for current and future instances until the next `load()`. Omitted fields use their defaults. */
   setPlacement(scene: string, layer: string, placement: Placement): Promise<void>
+  /** Repeat a half-open part of a finite sequence for this preview. A load clears it. */
+  setPreviewRange(range: PlaybackRange | null): void
 }

@@ -196,10 +196,21 @@ export class Director {
     return index >= 0 && this.goTo(index, Infinity)
   }
 
-  advance(elapsed: number) {
+  /** Repeats the sequence while independently triggered scenes keep their own clocks. */
+  wrapPreview(time: number, elapsed: number) {
+    const instance = this.current?.key
+    this.advance(elapsed, false)
+    this.seek(time)
+    const run = this.current
+    if (run) run.steps = run.steps.filter(at => at <= run.time)
+    return instance
+  }
+
+  advance(elapsed: number, sequence = true) {
     const pending = this.runs.map(run => ({ run, elapsed }))
     for (const item of pending) {
       const { run } = item
+      if (!sequence && run.sequenced) continue
       if (run.sequenced && this.ended && run.closesAt === null) continue
       run.time += item.elapsed
       const end = sceneEnd(run)
