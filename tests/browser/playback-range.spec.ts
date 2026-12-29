@@ -76,6 +76,16 @@ test('the editor loops a bounded range across two chapters and keeps the documen
 test('range wrap restarts sequence audio and leaves an independent scene audio source running', async ({ page }) => {
   await page.addInitScript(() => {
     if (window !== window.top) return
+    // Keep the audio clock in step with the independent scene. A busy runner can
+    // otherwise trigger the mixer's unrelated 85 ms hardware drift correction.
+    let clock = 0
+    window.addEventListener('message', ({ data, source }) => {
+      if (source !== document.querySelector<HTMLIFrameElement>('.stage iframe')?.contentWindow ||
+          data?.kind !== 'event' || data.type !== 'state') return
+      const overlay = (data.detail as StageState).active.find(run => run.scene === 'overlay')
+      if (overlay) clock = overlay.time / 1000
+    })
+    Object.defineProperty(AudioContext.prototype, 'currentTime', { get: () => clock })
     const notes: number[] = []
     Object.assign(window, { notes })
     const { start } = AudioBufferSourceNode.prototype
