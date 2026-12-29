@@ -33,6 +33,19 @@ function createFrameCompiler(): WorkerCompiler {
 export function createStudio(inFrame = false) {
   let compiler: WorkerCompiler | undefined
   const getCompiler = () => compiler ??= inFrame ? createFrameCompiler() : createWorkerCompiler(new Worker(new URL('../../src/compiler/worker.ts', import.meta.url), { type: 'module' }))
+  let warming: Promise<void> | undefined
+
+  async function warmup() {
+    // An empty compile observes both worker startup and WASM failures before Apply.
+    try {
+      await getCompiler().compile(emptyDocument())
+    } catch {
+      // Discard a failed speculative instance so the real edit can retry.
+      compiler?.dispose()
+      compiler = undefined
+    }
+  }
+
   const document = shallowRef<StageDocument>(emptyDocument())
   const bundle = shallowRef<StageBundle>()
   const state = shallowRef<StageState>()
@@ -98,6 +111,7 @@ export function createStudio(inFrame = false) {
       const artifacts = cached ?? (await import('./animation.generated.ts')).default
       return snapshotBundle({ ...artifacts, version: 1, document: structuredClone(scene) })
     }
+    if (warming) await warming
     const active = getCompiler()
     const { default: anime } = await import('../../node_modules/animejs/dist/bundles/anime.esm.min.js?raw')
     return active.compile(next, { modules: { animejs: anime } })
@@ -292,6 +306,9 @@ export function createStudio(inFrame = false) {
 
   return {
     audioEnabled, volume,
+    prepareCompiler() {
+      if (!compiler) warming = warmup()
+    },
     async enableAudio() {
       if (!player) return
       try {
