@@ -171,8 +171,8 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
               observed.set(mounted.fitContent(width ?? bundle.document.width, view.observer), layer.id)
             }
             needsReflow = true
-            mounting = false
             mounted.update(clock, { ...playback, jumped: jumped || clock.time > 50 })
+            mounting = false
           } else mounted.update(clock, playback)
         } catch (error) {
           mounted?.element.remove()
