@@ -98,3 +98,14 @@ test('retiming the shell survives reload and only changes late frames in offline
   expect(a.assembly.equals(b.assembly)).toBe(true)
   expect(a.exit.equals(b.exit)).toBe(false)
 })
+
+test('selecting a channel before its layer resolves the target once the object tree arrives', async ({ page }) => {
+  await page.goto('/#engine')
+  await page.waitForFunction(() => 'stageControl' in window)
+  await call(page, 'pause')
+  await call(page, 'seek', { time: 2700 })
+  await call(page, 'select', { scene: 'engine' })
+  await call(page, 'select', { scene: 'engine', layer: 'motor', motion: 4 })
+  await expect(page.locator('.objects [data-object=shell]')).toHaveAttribute('aria-pressed', 'true')
+  expect((await call(page, 'get_state')).selection.object).toBe('shell')
+})
