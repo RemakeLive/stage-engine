@@ -73,13 +73,17 @@ test('live samples follow reduced motion and paused step changes while explicit 
   await page.goto('/#animation')
   await page.waitForFunction(() => 'stageControl' in window)
   const source = `<script setup>
-    import { useLayer } from '@remakelive/stage-engine/component'
+    import { useLayer, onFrame } from '@remakelive/stage-engine/component'
+    import { ref } from 'vue'
     const layer = useLayer()
-  </script><template><b>{{ layer.sample('step', 'x') }}</b><i>{{ layer.sample('loop', 'x') }}</i><u>{{ layer.sample('loop', 'x', 0, 500) }}</u></template>`
+    const pose = ref('')
+    onFrame(() => { pose.value = [layer.sample('step', 'x'), layer.sample('loop', 'x')].join('/') })
+  </script><template><strong>{{ pose }}</strong><em>{{ layer.sample('step', 'x', 0, 250) }}/{{ layer.sample('exit', 'x', 0, 2500) }}</em><b>{{ layer.sample('step', 'x') }}</b><i>{{ layer.sample('loop', 'x') }}</i><u>{{ layer.sample('loop', 'x', 0, 500) }}</u></template>`
   const motion = { duration: 1000, ease: 'linear', properties: { x: [0, 100] } }
   await call(page, 'set_document', { document: {
     version: 1, width: 800, height: 600, components: { Card: { source } },
-    scenes: [{ id: 'manual', layers: [{ id: 'card', component: 'Card', motions: [
+    scenes: [{ id: 'manual', layers: [{ id: 'card', component: 'Card', end: 3000, motions: [
+      { ...motion, channel: 'exit', at: 'end' },
       { ...motion, channel: 'step', at: 1 }, { ...motion, channel: 'loop', repeat: 'infinite' },
     ] }] }], sequence: { scenes: ['manual'] },
   } })
@@ -88,10 +92,19 @@ test('live samples follow reduced motion and paused step changes while explicit 
   await call(page, 'next')
   await call(page, 'seek', { time: 500 })
   const values = page.frameLocator('.stage iframe').locator('[data-layer=card] :is(b,i,u)')
+  const frame = page.frameLocator('.stage iframe').locator('[data-layer=card] strong')
+  const still = page.frameLocator('.stage iframe').locator('[data-layer=card] em')
   await expect(values).toHaveText(['50', '50', '50'])
+  await expect(frame).toHaveText('50/50')
+  await expect(still).toHaveText('25/50')
+  await call(page, 'seek', { time: 2500 })
+  await expect(still).toHaveText('25/50')
+  await call(page, 'seek', { time: 500 })
   await call(page, 'previous')
   await expect(values).toHaveText(['0', '50', '50'])
+  await expect(frame).toHaveText('0/50')
   await call(page, 'next')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(values).toHaveText(['100', '0', '50'])
+  await expect(frame).toHaveText('100/0')
 })
