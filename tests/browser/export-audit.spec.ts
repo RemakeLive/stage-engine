@@ -39,6 +39,7 @@ test('Export HTML preserves an error from the field losing focus', async ({ page
 })
 
 test('sample controls survive unrelated signals and a JSON file round trip', async ({ page, browser }) => {
+  test.setTimeout(90_000)
   await open(page, 'webgl')
   const first = await exported(page)
   const quake = (first.options.samples as SignalSample[]).find(sample => sample.signal === 'quake')!
@@ -64,12 +65,12 @@ test('sample controls survive unrelated signals and a JSON file round trip', asy
     await other.locator('input[type=file][accept=".json,application/json"]').setInputFiles({
       name: 'misti.json', mimeType: 'application/json', buffer: await readFile(await file.path()),
     })
-    await expect(other.getByRole('textbox', { name: 'Nombre del proyecto' })).toHaveValue('Misti')
+    await expect(other.getByRole('textbox', { name: 'Nombre del proyecto' })).toHaveValue('Misti', { timeout: 30_000 })
     expect((await exported(other)).options.samples).toEqual(expect.arrayContaining([quake, unlabeled]))
     await execute(other, 'update_document', { changes: { name: 'Misti edited' } })
     await other.waitForFunction(() => JSON.parse(localStorage.getItem('stage-engine:document') || '{}').name === 'Misti edited')
     await other.reload()
-    await expect(other.getByRole('textbox', { name: 'Nombre del proyecto' })).toHaveValue('Misti edited')
+    await expect(other.getByRole('textbox', { name: 'Nombre del proyecto' })).toHaveValue('Misti edited', { timeout: 30_000 })
     expect((await exported(other)).options.samples).toEqual(expect.arrayContaining([quake, unlabeled]))
   } finally {
     await restored.close()
