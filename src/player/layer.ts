@@ -25,6 +25,16 @@ export interface LayerHost {
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] }
 
+function changesTargets(record: MutationRecord) {
+  if (record.type === 'attributes') return true
+  for (const nodes of [record.addedNodes, record.removedNodes]) {
+    for (const node of nodes) {
+      if (node instanceof Element && (node.hasAttribute('data-motion') || node.querySelector('[data-motion]'))) return true
+    }
+  }
+  return false
+}
+
 /** One visible layer: a shadow root with its component and its motions. */
 export class LayerView {
   readonly element = document.createElement('div')
@@ -33,6 +43,8 @@ export class LayerView {
   private tracks: TrackMap
   private app: App
   private settled = ''
+  private iteration?: number
+  private clock: LayerClock
   private run: Run
   private layer: Layer
   private props: Record<string, unknown>
@@ -41,6 +53,7 @@ export class LayerView {
 
   constructor(run: Run, layer: Layer, host: LayerHost, clock: LayerClock, playback: Playback) {
     this.run = run
+    this.clock = clock
     this.layer = layer
     const { width, height } = host.document
     this.tracks = createTracks(layer.motions ?? [])
@@ -61,6 +74,14 @@ export class LayerView {
     this.app.config.errorHandler = error => host.fail(error)
     this.app.provide(layerKey, this.context)
     this.app.provide(stageKey, host.actions)
+    if (this.tracks.size > 1 || (this.tracks.size === 1 && !this.tracks.has('root'))) {
+      this.observer = new MutationObserver(records => {
+        if (!records.some(changesTargets)) return
+        this.targets = undefined
+        // Vue can insert a target after update(). A paused seek has no next frame to pose it.
+        try { this.move() } catch (error) { host.fail(error) }
+      })
+    }
   }
 
   place(layer: Placement) {
@@ -75,10 +96,7 @@ export class LayerView {
   /** Requires the element to be in the document, so that components can measure themselves. */
   mount() {
     this.app.mount(this.root)
-    if (this.tracks.size > 1 || (this.tracks.size === 1 && !this.tracks.has('root'))) {
-      this.observer = new MutationObserver(() => { this.targets = undefined })
-      this.observer.observe(this.root, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-motion'] })
-    }
+    this.observer?.observe(this.root, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-motion'] })
   }
 
   private duration() {
@@ -87,12 +105,13 @@ export class LayerView {
   }
 
   update(clock: LayerClock, playback: Playback) {
+    this.clock = clock
     Object.assign(this.context, {
       time: clock.time, duration: this.duration(), data: this.run.data, step: this.run.steps.length,
       playing: playback.playing, reducedMotion: playback.reduced,
     })
     Object.assign(this.props, resolveProps(this.layer.props, this.run.data))
-    this.move(clock, playback.reduced)
+    this.move()
     this.syncAnimations(clock.time, playback)
   }
 
@@ -102,15 +121,19 @@ export class LayerView {
     if (this.tracks.size > 1 || !this.tracks.has('root')) {
       for (const element of this.root.querySelectorAll<HTMLElement | SVGElement>('[data-motion]')) {
         const name = element.dataset.motion!
-        groups.set(name, [...(groups.get(name) ?? []), element])
+        const group = groups.get(name)
+        if (group) group.push(element)
+        else groups.set(name, [element])
       }
     }
     this.targets = groups
     return groups
   }
 
-  private move(clock: LayerClock, reduced: boolean) {
+  private move() {
     if (!this.tracks.size) return
+    const clock = this.clock
+    const reduced = this.context.reducedMotion
     const groups = this.motionGroups()
     for (const [target, properties] of this.tracks) {
       const elements = groups.get(target) ?? []
@@ -125,14 +148,18 @@ export class LayerView {
   /** The CSS animations of the component also follow pauses, jumps and the playback rate. */
   private syncAnimations(time: number, { playing, rate, jumped }: Playback) {
     const state = `${playing}:${rate}`
-    if (playing && !jumped && state === this.settled) return
+    // A run can wrap more than once in a tick, even when its local time appears to increase.
+    const resync = jumped || this.iteration !== this.run.iteration || state !== this.settled
+    if (playing && !resync) return
+    this.iteration = this.run.iteration
     this.settled = state
     for (const animation of this.root.getAnimations({ subtree: true })) {
       if (!(animation instanceof CSSAnimation)) continue
       if (animation.playbackRate !== rate) animation.playbackRate = rate
-      if (jumped) animation.currentTime = time
       if (playing && animation.playState === 'paused') animation.play()
       if (!playing && animation.playState !== 'paused') animation.pause()
+      // Set the hold time after pause() so a pending pause cannot advance one more frame.
+      if (resync) animation.currentTime = time
     }
   }
 

@@ -4,14 +4,14 @@ import { mountStage } from './stage.ts'
 import type { PlayerCall, PlayerOptions, StagePlayer } from './types.ts'
 
 export type FrameRequest =
-  | { kind: 'load'; bundle: StageBundle; options: PlayerOptions; then?: PlayerCall[] }
+  | { kind: 'load'; revision: number; bundle: StageBundle; options: PlayerOptions; then?: PlayerCall[] }
   | { kind: 'hit'; x: number; y: number }
-  | ({ kind: 'call' } & PlayerCall)
+  | ({ kind: 'call'; revision: number } & PlayerCall)
 
 export type FrameReply =
   | { kind: 'ready' }
-  | { kind: 'loaded'; error?: string }
-  | { kind: 'event'; type: string; detail: unknown }
+  | { kind: 'loaded'; revision: number; error?: string }
+  | { kind: 'event'; revision: number; type: string; detail: unknown }
   | { kind: 'key'; key: string }
 
 const types = ['enter', 'leave', 'loop', 'step', 'end', 'state', 'message', 'error', 'sceneInputs'] as const
@@ -21,17 +21,18 @@ let player: StagePlayer | undefined
 addEventListener('message', ({ source, data, ports }: MessageEvent<FrameRequest>) => {
   if (source !== parent) return
   if (data.kind === 'load') {
+    const { revision } = data
     let error: string | undefined
     try {
       player?.dispose()
       player = mountStage(document.body, data.bundle, { ...data.options, fit: 'none' })
-      for (const type of types) player.on(type, detail => post({ kind: 'event', type, detail }))
+      for (const type of types) player.on(type, detail => post({ kind: 'event', revision, type, detail }))
       for (const { method, args } of data.then ?? []) (player[method] as (...args: unknown[]) => void)(...args)
-      post({ kind: 'event', type: 'state', detail: player.state })
+      post({ kind: 'event', revision, type: 'state', detail: player.state })
     } catch (failure) {
       error = failure instanceof Error ? failure.message : String(failure)
     }
-    post({ kind: 'loaded', error })
+    post({ kind: 'loaded', revision, error })
   } else if (data.kind === 'hit' && ports[0]) {
     try {
       ports[0].postMessage(player && hitLayer(player.element, data.x, data.y))
@@ -42,7 +43,7 @@ addEventListener('message', ({ source, data, ports }: MessageEvent<FrameRequest>
     try {
       (player?.[data.method] as ((...args: unknown[]) => void) | undefined)?.(...data.args)
     } catch (failure) {
-      post({ kind: 'event', type: 'error', detail: { scene: '', layer: '', message: String(failure) } })
+      post({ kind: 'event', revision: data.revision, type: 'error', detail: { scene: '', layer: '', message: String(failure) } })
     }
   }
 })

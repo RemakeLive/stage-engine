@@ -17,6 +17,8 @@ interface Voice {
   rate: number
 }
 
+type Decoding = { state: 'pending' | 'failed' } | { state: 'ready'; buffer: AudioBuffer }
+
 /** Lives on the host, never inside the untrusted component iframe. */
 export function audioMixer(events: Events, origins: string[] = []) {
   let context: AudioContext | undefined
@@ -24,7 +26,7 @@ export function audioMixer(events: Events, origins: string[] = []) {
   let volume = 1
   let latest: StageState | undefined
   const tracks = new Map<string, AudioClip[]>()
-  const buffers = new Map<string, AudioBuffer | null>()
+  const buffers = new Map<string, Decoding>()
   const voices = new Map<string, Voice>()
   const abort = new AbortController()
 
@@ -37,7 +39,9 @@ export function audioMixer(events: Events, origins: string[] = []) {
 
   async function decode(ctx: AudioContext, scene: string, clip: AudioClip) {
     const src = clip.src
-    buffers.set(src, null)
+    // A removed URL can be added again before the first request finishes.
+    const pending: Decoding = { state: 'pending' }
+    buffers.set(src, pending)
     try {
       let bytes: ArrayBuffer
       if (src.startsWith('data:audio/')) bytes = embeddedBytes(src)
@@ -49,12 +53,15 @@ export function audioMixer(events: Events, origins: string[] = []) {
         bytes = await response.arrayBuffer()
       }
       const buffer = await ctx.decodeAudioData(bytes)
-      if (!buffers.has(src)) return
-      buffers.set(src, buffer)
-      if (latest) sync(latest)
+      if (buffers.get(src) !== pending) return
+      buffers.set(src, { state: 'ready', buffer })
     } catch (error) {
-      if (buffers.has(src)) events.emit('error', { scene, layer: clip.id, message: `Audio: ${String(error)}` })
+      if (buffers.get(src) !== pending) return
+      buffers.set(src, { state: 'failed' })
+      events.emit('error', { scene, layer: clip.id, message: `Audio: ${String(error)}` })
+      return
     }
+    if (latest) sync(latest)
   }
 
   function sync(state: StageState) {
@@ -65,9 +72,10 @@ export function audioMixer(events: Events, origins: string[] = []) {
     if (state.playing && !document.hidden) for (const run of state.active) {
       for (const clip of tracks.get(run.scene) ?? []) {
         if (clip.muted || run.time >= (clip.end ?? Infinity)) continue
-        if (!buffers.has(clip.src)) void decode(context, run.scene, clip)
-        const buffer = buffers.get(clip.src)
-        if (!buffer) continue
+        const entry = buffers.get(clip.src)
+        if (!entry) void decode(context, run.scene, clip)
+        if (entry?.state !== 'ready') continue
+        const { buffer } = entry
         const frame = sampleAudio(clip, run.time, buffer.duration)
         if (!frame) continue
         const key = `${run.key}:${clip.id}`
@@ -111,9 +119,10 @@ export function audioMixer(events: Events, origins: string[] = []) {
         }))
         for (const clip of scene.audio) used.add(clip.src)
       }
-      for (const src of buffers.keys()) if (!used.has(src)) buffers.delete(src)
+      for (const [src, entry] of buffers) if (!used.has(src) || entry.state === 'failed') buffers.delete(src)
     },
     async enableAudio() {
+      for (const [src, entry] of buffers) if (entry.state === 'failed') buffers.delete(src)
       if (!context) {
         context = new AudioContext()
         master = context.createGain()
