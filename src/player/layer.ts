@@ -1,4 +1,4 @@
-import { createApp, h, nextTick, shallowReactive, type App, type Component } from 'vue'
+import { createApp, h, nextTick, shallowReactive, shallowRef, type ShallowRef, type App, type Component } from 'vue'
 import { layerKey, stageKey, type LayerContext, type StageActions } from '../component.ts'
 import { variantControls, variantFor } from '../core/variants.ts'
 import { resolveProps } from '../core/data.ts'
@@ -48,6 +48,7 @@ export class LayerView {
   private settled = ''
   private iteration?: number
   private clock: LayerClock
+  private channelClock?: ShallowRef<LayerClock>
   private playback: Playback
   private run: Run
   private layer: Layer
@@ -65,15 +66,18 @@ export class LayerView {
     const motions = timedMotions(layer)
     this.tracks = createTracks(motions.filter(m => !m.channel))
     const channels = createTracks(motions.filter(m => m.channel).map(m => ({ ...m, target: m.channel! })))
+    if (channels.size) this.channelClock = shallowRef(clock)
     this.context = shallowReactive<Writable<LayerContext>>({
       sample: (channel, property, index = 0, time) => {
         const tracks = channels.get(channel)?.get(property)
         if (!tracks?.length) return
         const count = tracks[0]!.motion.elements ?? 1
         if (!Number.isInteger(index) || index < 0 || index >= count) return
-        const current = this.context.time
-        const sample = time === undefined || time === current ? this.clock : { ...this.clock, time }
-        return sampleTracks(tracks, sample, index, count)
+        // A paused previous() can change step anchors without changing layer time.
+        const current = this.channelClock!.value
+        const sample = time === undefined || time === current.time ? current : { ...current, time }
+        // Explicit poses select an exact still, including a component's reduced-motion poster.
+        return sampleTracks(tracks, sample, index, count, time === undefined && this.context.reducedMotion)
       },
       time: clock.time, duration: this.duration(), data: run.data, step: run.steps.length,
       playing: playback.playing, reducedMotion: playback.reduced, width, height,
@@ -135,6 +139,7 @@ export class LayerView {
 
   update(clock: LayerClock, playback: Playback) {
     this.clock = clock
+    if (this.channelClock) this.channelClock.value = clock
     this.playback = playback
     Object.assign(this.context, {
       time: clock.time, duration: this.duration(), data: this.run.data, step: this.run.steps.length,

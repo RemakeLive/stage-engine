@@ -67,3 +67,31 @@ test('manual scene previews include late markers and a full pass of repeating tr
   await expect.poll(async () => (await call(page, 'get_state')).state.active.find((s: any) => s.scene === 'manual')?.time).toBe(5500)
   await expect(page.locator('.seekable input')).toHaveAttribute('max', '6700')
 })
+
+test('live samples follow reduced motion and paused step changes while explicit stills stay exact', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  const source = `<script setup>
+    import { useLayer } from '@remakelive/stage-engine/component'
+    const layer = useLayer()
+  </script><template><b>{{ layer.sample('step', 'x') }}</b><i>{{ layer.sample('loop', 'x') }}</i><u>{{ layer.sample('loop', 'x', 0, 500) }}</u></template>`
+  const motion = { duration: 1000, ease: 'linear', properties: { x: [0, 100] } }
+  await call(page, 'set_document', { document: {
+    version: 1, width: 800, height: 600, components: { Card: { source } },
+    scenes: [{ id: 'manual', layers: [{ id: 'card', component: 'Card', motions: [
+      { ...motion, channel: 'step', at: 1 }, { ...motion, channel: 'loop', repeat: 'infinite' },
+    ] }] }], sequence: { scenes: ['manual'] },
+  } })
+  await call(page, 'pause')
+  await call(page, 'seek', { time: 0 })
+  await call(page, 'next')
+  await call(page, 'seek', { time: 500 })
+  const values = page.frameLocator('.stage iframe').locator('[data-layer=card] :is(b,i,u)')
+  await expect(values).toHaveText(['50', '50', '50'])
+  await call(page, 'previous')
+  await expect(values).toHaveText(['0', '50', '50'])
+  await call(page, 'next')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(values).toHaveText(['100', '0', '50'])
+})
