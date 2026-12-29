@@ -142,7 +142,9 @@ export function createStudio(inFrame = false) {
   const selection = reactive<{ scene: string; layer: string | null; motion: number | null }>({ scene: 'main', layer: null, motion: null })
   // Selected point is an editor cursor, never part of the project or export.
   const keyframe = shallowRef<{ key: string; index: number }>()
-  watch([selection, projectRevision], () => { keyframe.value = undefined }, { flush: 'sync' })
+  const memberIndex = ref(0)
+  watch([selection, projectRevision], () => { memberIndex.value = 0 }, { flush: 'sync' })
+  watch([selection, projectRevision, memberIndex], () => { keyframe.value = undefined }, { flush: 'sync' })
   const opened = shallowReactive(new Map<string, Json>())
   let inputs: SceneInput[] = []
   // The player is recreated after edits, but deliveries belong to the project.
@@ -448,6 +450,8 @@ export function createStudio(inFrame = false) {
       const part = selection.scene === scene && selection.layer === layer ? objects.current?.id : undefined
       const target = part && track?.members?.includes(part) ? part : track?.target
       Object.assign(selection, { scene, layer, motion: layer === null ? null : motion })
+      if (target && track?.members && track.members[memberIndex.value] !== target)
+        memberIndex.value = Math.max(0, track.members.indexOf(target))
       // Changing the selected layer synchronously clears its old object list.
       objects.choose(track?.channel ? target : undefined)
     },
@@ -640,7 +644,7 @@ export function createStudio(inFrame = false) {
       if (draftValidationError.value && error.value === draftValidationError.value) error.value = validationError.value
       draftValidationError.value = ''
     },
-    log, selection: readonly(selection), keyframe, objects, execute, sampleFor,
+    log, selection: readonly(selection), keyframe, memberIndex, objects, execute, sampleFor,
     /** For the interface: shows the error instead of throwing it. */
     run,
     /** Build a field edit at the head of the command queue, before logging and validation.
