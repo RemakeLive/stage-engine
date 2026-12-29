@@ -31,6 +31,18 @@ runCli('new', 'scene.json')
 assert.deepEqual(JSON.parse(runCli('validate', 'scene.json')), { ok: true, scenes: 1 })
 const output = JSON.parse(runCli('build', 'scene.json', 'scene.html'))
 assert.equal(output.bytes, (await readFile(path.join(consumer, 'scene.html'))).length)
+assert.match(await readFile(path.join(consumer, 'scene.html'), 'utf8'), /"modules":\{\}/)
+const project = JSON.parse(await readFile(path.join(consumer, 'scene.json'), 'utf8'))
+const source = await readFile(path.join(root, 'examples/nadir/05-medusa.vue'), 'utf8')
+project.components.jellyfish = { source }
+project.scenes[0].layers.push({ id: 'jellyfish', component: 'jellyfish' })
+await writeFile(path.join(consumer, 'jellyfish.json'), JSON.stringify(project))
+runCli('build', 'jellyfish.json', 'jellyfish.html')
+assert.match(await readFile(path.join(consumer, 'jellyfish.html'), 'utf8'), /"modules":\{"animejs":/)
+project.components.jellyfish.source = source.replace("'animejs'", "'unknown-package'")
+await writeFile(path.join(consumer, 'unknown.json'), JSON.stringify(project))
+assert.throws(() => execFileSync(process.execPath, [cli, 'build', 'unknown.json', 'unknown.html'], { cwd: consumer, stdio: 'pipe' }),
+  /jellyfish: cannot resolve "unknown-package"/)
 
 await writeFile(path.join(consumer, 'index.mts'), `
 import { enter, type StageDocument } from '@remakelive/stage-engine'

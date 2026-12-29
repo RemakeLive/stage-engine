@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFileSync } from 'node:fs'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { checkArgs, commands, editDocument, emptyDocument } from './control/commands.ts'
@@ -142,7 +143,13 @@ try {
       throw new Error('Elige otro archivo de salida para conservar el proyecto')
     }
     const [{ createNodeCompiler }, { exportHtml }] = await Promise.all([import('./compiler/node.ts'), import('./export.ts')])
-    const html = exportHtml(await (await createNodeCompiler()).compile((await read(input)).document), { keyboard: true })
+    // The linker reads only modules actually imported by a component.
+    const modules = {
+      get animejs() { return readFileSync(new URL('../dist/anime.mjs', import.meta.url), 'utf8') },
+    }
+    const compiler = await createNodeCompiler()
+    const bundle = await compiler.compile((await read(input)).document, { modules })
+    const html = exportHtml(bundle, { keyboard: true })
     await writeFile(output, html)
     print({ ok: true, file: output, bytes: Buffer.byteLength(html) })
   } else if (order === 'commands') print(Object.entries(commands).map(([name, { description, input, edit }]) => ({ name, description, input, file: !!edit })))

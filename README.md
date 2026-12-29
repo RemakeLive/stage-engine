@@ -126,6 +126,8 @@ The isolated player has an opaque origin: there is no `localStorage`, cookies, c
 
 To import other libraries, pass their source as an ES module: `compiler.compile(document, { modules: { animejs: source } })`.
 
+The CLI also supplies the editor's local `animejs` module. Save NADIR as JSON, then run `stage-engine build stage.json nadir.html`. The exported file runs offline. Trigger its reward scene with `dispatchEvent(new CustomEvent('stage:signal', { detail: { name: 'gift', data: { name: 'Luna', gift: 'Rosa' } } }))`. Projects that don't import `animejs` omit the library entirely. For other external modules, use the compiler API above.
+
 ## Entry points
 
 | Import | Contents |
