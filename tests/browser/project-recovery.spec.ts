@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
+import type { StageDocument } from '../../src/index.ts'
 
 async function ready(page: Page) {
   await page.waitForFunction(() => 'stageControl' in window)
@@ -10,6 +11,34 @@ const command = (page: Page, name: string, args = {}) =>
   page.evaluate(([name, args]) => (window as any).stageControl.execute(name, args), [name, args])
 
 const stored = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('stage-engine:document') ?? 'null'))
+
+test('opening a JSON preserves its literal CSS URLs in the preview and saved project', async ({ page }) => {
+  await page.goto('/#animation')
+  await ready(page)
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><desc>${'Private asset '.repeat(12)}</desc><rect width="40" height="40"/></svg>`
+  const asset = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
+  const project = (name: string, styles: string): StageDocument => ({
+    version: 1, name, styles, width: 500, height: 500, components: {},
+    scenes: [{ id: 'main', start: 'load', layers: [] }],
+  })
+  const open = (document: StageDocument) => page.locator('input[type=file][accept*=json]').setInputFiles({
+    name: `${document.name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(document)),
+  })
+  const previous = project('Project A', `.image { background-image: url("${asset}") }`)
+  const next = project('Project B', '.image { background-image: url("embedded-1") }')
+  await open(previous)
+  await expect.poll(() => command(page, 'get_document', { sources: true })).toEqual(previous)
+  await open(next)
+  await expect.poll(() => command(page, 'get_document', { sources: true })).toEqual(next)
+  await expect.poll(() => stored(page)).toEqual(next)
+
+  await page.getByRole('button', { name: 'Proyecto', exact: true }).click()
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByText('Guardar como JSON', { exact: true }).click(),
+  ])
+  expect(JSON.parse(await readFile(await download.path(), 'utf8'))).toEqual(next)
+})
 
 test('a recovered project starts with clean history and the first edit can be undone', async ({ page }) => {
   await page.goto('/#animation')
@@ -208,6 +237,24 @@ test('renaming Frecuencia keeps the inspector, preview and playhead together thr
   await check('prueba', state.time - 200)
   await command(page, 'update_scene', { scene: 'program', changes: { id: 'inactive' } })
   await check('prueba', state.time - 200)
+})
+
+test('renaming a locked layer preserves its selection and motion through undo and redo', async ({ page }) => {
+  await page.goto('/#animation')
+  await ready(page)
+  const scene = 'name'
+  await command(page, 'select', { scene, layer: 'title', motion: 0 })
+  await page.getByRole('button', { name: 'Bloquear title', exact: true }).click()
+  async function check(layer: string) {
+    expect(await command(page, 'get_state')).toMatchObject({ selection: { scene, layer, motion: 0 } })
+    await expect(page.getByRole('button', { name: `Desbloquear ${layer}`, exact: true })).toBeVisible()
+  }
+  await command(page, 'update_layer', { scene, layer: 'title', changes: { id: 'renamed' } })
+  await check('renamed')
+  await command(page, 'undo')
+  await check('title')
+  await command(page, 'redo')
+  await check('renamed')
 })
 
 test('a single-scene sequence stays paused at the same frame after an ID change', async ({ page }) => {

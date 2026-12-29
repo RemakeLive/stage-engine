@@ -67,6 +67,56 @@ test('imports a file, an HTTPS response and a generated sound', async ({ page })
   await expect(page.locator('.waveform')).toHaveCount(4)
 })
 
+for (const timing of ['after the switch', 'behind a queued switch']) {
+  test(`an audio import completing ${timing} stays out of a new project with the same scene ID`, async ({ page }) => {
+    const url = 'https://music.example/project-a.wav'
+    let release!: () => void
+    const pending = new Promise<void>(resolve => { release = resolve })
+    await page.route(url, async route => {
+      await pending
+      await route.fulfill({ body: wav, contentType: 'audio/wav', headers: { 'Access-Control-Allow-Origin': '*' } })
+    })
+    await page.goto('/#animation')
+    await page.waitForFunction(() => 'stageControl' in window)
+    const command = (name: string, args = {}) =>
+      page.evaluate(([name, args]) => (window as any).stageControl.execute(name, args), [name, args])
+    await command('new_document', { name: 'Project A' })
+    await page.evaluate(queued => {
+      const scope = window as any
+      const decode = OfflineAudioContext.prototype.decodeAudioData
+      OfflineAudioContext.prototype.decodeAudioData = function (data) {
+        return decode.call(this, data).then(buffer => {
+          if (queued) {
+            const { execute } = scope.stageControl
+            // Keep the switch pending while the decode continuation prepares its edit.
+            void execute('pause')
+            void execute('new_document', { name: 'Project B' })
+          }
+          setTimeout(() => { scope.importDecoded = true }, 0)
+          return buffer
+        })
+      }
+    }, timing === 'behind a queued switch')
+    await page.getByRole('tab', { name: 'Audio' }).click()
+    await page.getByRole('button', { name: 'URL', exact: true }).click()
+    await page.getByLabel('URL de audio').fill(url)
+    const requested = page.waitForRequest(url)
+    await page.getByRole('button', { name: 'Incrustar' }).click()
+    await requested
+    if (timing === 'after the switch') await command('new_document', { name: 'Project B' })
+    release()
+    await page.waitForFunction(() => (window as any).importDecoded)
+    const project = await command('get_document', { sources: true })
+    expect(project.name).toBe('Project B')
+    expect(project.scenes[0]).toMatchObject({ id: 'main' })
+    expect(project.scenes[0]).not.toHaveProperty('audio')
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('stage-engine:document') ?? 'null'))).toEqual(project)
+    await expect(page.getByLabel('URL de audio')).toHaveCount(0)
+    await page.getByRole('tab', { name: 'Control' }).click()
+    await expect(page.locator('.log')).not.toContainText('project-a.wav')
+  })
+}
+
 test('direct mount fetches only authorized origins and stops loops at the scene end', async ({ page }) => {
   const { outputFiles } = await build({ entryPoints: ['src/player/stage.ts'], bundle: true, write: false, format: 'iife', globalName: 'engine', define: { 'process.env.NODE_ENV': '"production"' } })
   const requests: string[] = []

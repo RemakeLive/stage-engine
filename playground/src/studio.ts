@@ -6,7 +6,7 @@ import { acceptSignalId } from '../../src/core/data.ts'
 import { validateDocument } from '../../src/core/validate.ts'
 import { matchesSignal, sceneSteps, type Json, type SceneInput, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
 import { createPlayer, type Placement, type StagePlayer } from '../../src/player/index.ts'
-import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, shortenStyles } from './commands.ts'
+import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, restoreStyles, shortenStyles } from './commands.ts'
 import { blocks, type BlockName } from '../../examples/blocks/index.ts'
 import { loadExample } from './examples.ts'
 import { isTimeline, positionCalls, readPosition, restTime, seekScene } from './position.ts'
@@ -120,6 +120,7 @@ export function createStudio(inFrame = false) {
   let loadFailed = false
   let container: HTMLElement
   let queue: Promise<unknown> = Promise.resolve()
+  const skipped = Symbol('project changed')
   let count = 0
   /** Owned copy of the last previewed artifacts so in-place edits to `bundle` cannot fake a match. */
   let loaded: StageBundle | undefined
@@ -288,6 +289,10 @@ export function createStudio(inFrame = false) {
     // not the time at which the original rename was committed.
     const rename = sceneRename(edit)
     if (rename) previous.rename = { name: 'update_scene', args: { scene: rename.to, changes: { id: rename.from } } }
+    if (edit?.name === 'update_layer') {
+      const { scene, layer, changes } = edit.args
+      if (changes.id && changes.id !== layer) previous.rename = { name: 'update_layer', args: { scene, layer: changes.id, changes: { id: layer } } }
+    }
     await show(next.document, !replacing, edit)
     if (next.samples) samples.value = next.samples
     currentExample.value = next.example ?? ''
@@ -429,8 +434,10 @@ export function createStudio(inFrame = false) {
     }
     const before = document.value
     const next = editDocument(before, name, name === 'add_block' ? { ...args, design: blocks[args.block as BlockName] } : args)
-    // The in-editor document.json tab passes through the current component map.
-    const replacing = name === 'new_document' || (name === 'set_document' && args.document.components !== before.components)
+    // Only the in-editor document.json tab passes through the current component map.
+    const applyingDraft = name === 'set_document' && args.document.components === before.components
+    if (applyingDraft && next.styles) next.styles = restoreStyles(next.styles, before.styles)
+    const replacing = name === 'new_document' || (name === 'set_document' && !applyingDraft)
     await commit({ document: next, samples: replacing ? [] : undefined }, { name, args })
     const signal = name === 'add_block' && args.scene === undefined ? blocks[args.block as BlockName].signal : undefined
     if (signal && !samples.value.some(sample => sample.signal === signal.name)) samples.value = [...samples.value, { signal: signal.name, data: signal.data }]
@@ -438,11 +445,14 @@ export function createStudio(inFrame = false) {
   }
 
   /** Runs one command at a time, in order, whether it comes from the interface or from outside. */
-  function execute(name: string, args: Args = {}, source: LogEntry['source'] = 'program'): Promise<unknown> {
-    const last = log.value.at(-1)
+  function execute(name: string, args: Args = {}, source: LogEntry['source'] = 'program', expectedProjectRevision?: number): Promise<unknown> {
     const entry = reactive<LogEntry>({ id: ++count, source, name, args, done: false })
-    const repeated = last && last.name === name && last.source === source && ['seek', 'get_state'].includes(name)
-    log.value = [...(repeated ? log.value.slice(0, -1) : log.value), entry].slice(-200)
+    const record = () => {
+      const last = log.value.at(-1)
+      const repeated = last && last.name === name && last.source === source && ['seek', 'get_state'].includes(name)
+      log.value = [...(repeated ? log.value.slice(0, -1) : log.value), entry].slice(-200)
+    }
+    if (expectedProjectRevision === undefined) record()
     // Disable edits as soon as a switch is queued, including time spent behind other commands.
     const openingProject = ['load_example', 'new_document', 'set_document'].includes(name)
     if (openingProject) {
@@ -452,6 +462,10 @@ export function createStudio(inFrame = false) {
     const revision = projectRevision.value
     const task = queue.then(async () => {
       try {
+        if (expectedProjectRevision !== undefined) {
+          if (expectedProjectRevision !== projectRevision.value) return skipped
+          record()
+        }
         // A form submission or trigger already dispatched by the old UI belongs to that project.
         // Programmatic batches can intentionally open a document and then signal it.
         if (source === 'user' && revision !== projectRevision.value && (name === 'send_signal' || name === 'play')) {
@@ -464,7 +478,7 @@ export function createStudio(inFrame = false) {
     })
     queue = task.catch(() => {})
     return task.then(result => {
-      if (source === 'user') error.value = ''
+      if (source === 'user' && result !== skipped) error.value = ''
       return result
     }, failure => {
       entry.error = failure instanceof Error ? failure.message : String(failure)
@@ -473,7 +487,9 @@ export function createStudio(inFrame = false) {
     }).finally(() => { entry.done = true })
   }
 
-  const run = (name: string, args: Args = {}) => execute(name, args, 'user').then(() => true, () => false)
+  /** Optionally bind work prepared by the interface to its originating project. */
+  const run = (name: string, args: Args = {}, expectedProjectRevision?: number) =>
+    execute(name, args, 'user', expectedProjectRevision).then(result => result !== skipped, () => false)
   return {
     audioEnabled, volume,
     prepareCompiler(id: string, source: string) {

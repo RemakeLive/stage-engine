@@ -7,7 +7,7 @@ import type { Studio } from '../studio.ts'
 import { embed, fromUrl, sounds } from './assets.ts'
 import Waveform from './Waveform.vue'
 const { studio } = defineProps<{ studio: Studio }>()
-const { selection, document, run, state, volume, audioEnabled, enableAudio, error } = studio
+const { selection, document, run, state, volume, audioEnabled, enableAudio, error, projectRevision } = studio
 const scene = computed(() => document.value.scenes.find(s => s.id === selection.scene))
 const clips = computed(() => scene.value?.audio ?? [])
 const time = computed(() => state.value?.active.find(s => s.scene === selection.scene)?.time ?? -1)
@@ -17,8 +17,8 @@ const mode = ref('')
 const loading = ref(false)
 const expanded = ref('')
 const fields = { start: 'Inicio', end: 'Fin', offset: 'Recorte', fadeIn: 'Fundido de entrada', fadeOut: 'Fundido de salida' } as const
-function save(audio: AudioClip[]) {
-  return run('update_scene', { scene: selection.scene, changes: { audio } })
+function save(audio: AudioClip[], revision = projectRevision.value) {
+  return run('update_scene', { scene: selection.scene, changes: { audio } }, revision)
 }
 function patch(clip: AudioClip, changes: Partial<AudioClip>) {
   return save(clips.value.map(c => c.id === clip.id ? { ...c, ...changes } : c))
@@ -26,21 +26,24 @@ function patch(clip: AudioClip, changes: Partial<AudioClip>) {
 async function add(input: File | keyof typeof sounds | null) {
   if (!scene.value || loading.value) return
   const target = scene.value.id
+  const revision = projectRevision.value
   loading.value = true
   try {
     const item = input ?? await fromUrl(url.value)
     const name = typeof item === 'string' ? item : item.name
     const src = typeof item === 'string' ? sounds[item]() : await embed(item)
+    if (revision !== projectRevision.value) return
     if (target !== scene.value?.id) throw new Error(t('Cambiaste de escena. Vuelve a añadir la pista.'))
     let n = 1
     while (clips.value.some(c => c.id === `audio${n}`)) n++
     const id = `audio${n}`
-    if (await save([...clips.value, { id, name, src, volume: .8 }])) {
+    if (await save([...clips.value, { id, name, src, volume: .8 }], revision)) {
       mode.value = url.value = ''
       expanded.value = id
     }
-  } catch (e) { error.value = t('No se pudo importar. Comprueba el formato y los permisos CORS. {error}', { error: String(e) }) }
-  finally { loading.value = false; if (file.value) file.value.value = '' }
+  } catch (e) {
+    if (revision === projectRevision.value) error.value = t('No se pudo importar. Comprueba el formato y los permisos CORS. {error}', { error: String(e) })
+  } finally { loading.value = false; if (file.value) file.value.value = '' }
 }
 </script>
 <template>
