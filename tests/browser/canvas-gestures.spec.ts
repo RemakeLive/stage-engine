@@ -53,7 +53,12 @@ test('a drag queued behind cross-project undo cannot commit into the restored pr
   await page.mouse.down()
   await page.mouse.move(...point(570, 330))
   await expect(page.locator('.canvas .measure')).toBeVisible()
-  await page.evaluate(() => { void (window as any).stageControl.execute('undo') })
+  await page.evaluate(() => {
+    // Queue undo from the capture phase, before canvas handles this pointer-up.
+    document.addEventListener('pointerup', () => {
+      void (window as any).stageControl.execute('undo')
+    }, { capture: true, once: true })
+  })
   await page.mouse.up()
   expect(await position(page)).toEqual({ x: 100, y: 105 })
   expect((await command(page, 'get_state')).canRedo).toBe(true)
@@ -95,5 +100,55 @@ test.describe('touch', () => {
     expect(await position(page)).toEqual(moved)
     await command(page, 'undo')
     expect(await position(page)).toEqual({ x: 100, y: 105 })
+  })
+})
+
+test.describe('mobile canvas at high zoom', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('swipes pan blank canvas and the hand can pan over a layer', async ({ page }) => {
+    const zoom = page.getByRole('button', { name: 'Acercar', exact: true })
+    for (let i = 0; i < 12; i++) await zoom.tap()
+    const view = page.locator('.viewport')
+    const point = await points(page)
+    const cdp = await page.context().newCDPSession(page)
+    const scroll = () => view.evaluate(el => [el.scrollLeft, el.scrollTop])
+    const resetScroll = () => view.evaluate(el => el.scrollTo(0, 0))
+    const hand = page.getByRole('button', { name: 'Desplazar el lienzo', exact: true })
+    const chosen = page.locator('.canvas .box.chosen span')
+    const swipe = async ([x, y]: readonly [number, number], dx: number, dy: number) => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx, y: y + dy, id: 1 }] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    }
+
+    await command(page, 'select', { scene: 'main', layer: 'box' })
+    await expect(chosen).toHaveText('box')
+    await hand.tap()
+    await expect(hand).toHaveAttribute('aria-pressed', 'true')
+    await hand.press('Enter')
+    expect(await scroll()).toEqual([0, 0])
+    await swipe(point(140, 60), -85, -55)
+    await expect.poll(scroll).toEqual([85, 55])
+    await expect(chosen).toHaveText('box')
+
+    await resetScroll()
+    await hand.press('Enter')
+    await expect(hand).toHaveAttribute('aria-pressed', 'true')
+    await swipe(point(140, 145), -90, -70)
+    await expect.poll(scroll).toEqual([90, 70])
+    expect(await position(page)).toEqual({ x: 100, y: 105 })
+    await expect(chosen).toHaveText('box')
+
+    await resetScroll()
+    await hand.press('Enter')
+    await swipe(point(140, 145), 75, 0)
+    await expect.poll(async () => (await position(page)).x).toBeGreaterThan(125)
+    expect(await scroll()).toEqual([0, 0])
+    await hand.press('Enter')
+    await page.getByRole('button', { name: 'Ajustar al espacio', exact: true }).press('Enter')
+    await expect(hand).toHaveCount(0)
+    await zoom.press('Enter')
+    await expect(hand).toHaveAttribute('aria-pressed', 'false')
   })
 })
