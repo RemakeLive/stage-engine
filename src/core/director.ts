@@ -7,6 +7,8 @@ export interface Run {
   scene: Scene
   data: Json
   time: number
+  /** Completed cycles of this looping scene. Absent until its first wrap. */
+  iteration?: number
   /** Time at which each step was reached. */
   steps: number[]
   /** Final instant of a scene that is closing. */
@@ -204,6 +206,7 @@ export class Director {
       if (end === null || run.time < end) continue
       const rest = run.time - end
       if (run.closesAt === null && run.scene.loop) {
+        run.iteration = (run.iteration ?? 0) + Math.floor(run.time / end)
         run.time = rest % end
         run.steps = []
         this.notify('loop', run)

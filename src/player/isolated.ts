@@ -43,6 +43,7 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
     playing: rest.autoplay ?? true, ended: false, rate: rest.rate ?? 1, time: 0, duration: null,
     index: -1, scene: null, step: 0, steps: 0, active: [], queued: 0,
   }
+  let revision = 0
   let settle: ((error?: string) => void) | undefined
   let ready = () => {}
   const opened = new Promise<void>(resolve => { ready = resolve })
@@ -50,6 +51,8 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
 
   function receive({ source, data }: MessageEvent<FrameReply>) {
     if (source !== iframe.contentWindow) return
+    // Earlier documents can still have events and acknowledgements queued on this iframe.
+    if ((data.kind === 'loaded' || data.kind === 'event') && data.revision !== revision) return
     if (data.kind === 'ready') ready()
     else if (data.kind === 'loaded') settle?.(data.error)
     else if (data.kind === 'key') iframe.dispatchEvent(new KeyboardEvent('keydown', { key: data.key, bubbles: true, cancelable: true }))
@@ -64,6 +67,7 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
 
   function load(next: StageBundle, then?: PlayerCall[]) {
     settle?.('Replaced by another document')
+    revision++
     return new Promise<void>((resolve, reject) => {
       settle = error => {
         settle = undefined
@@ -75,7 +79,7 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
       mixer.load(next)
       const scenes = next.document.scenes.map(({ audio, ...scene }) => scene)
       const visual = { ...next, document: { ...next.document, scenes } }
-      post({ kind: 'load', bundle: JSON.parse(JSON.stringify(visual)), options: { ...rest, autoplay: state.playing, rate: state.rate }, then })
+      post({ kind: 'load', revision, bundle: JSON.parse(JSON.stringify(visual)), options: { ...rest, autoplay: state.playing, rate: state.rate }, then })
     })
   }
 
@@ -92,7 +96,7 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
 
   const call = (method: Extract<FrameRequest, { kind: 'call' }>['method']) => (...args: unknown[]) => {
     if (closed) throw new Error('The player was closed')
-    post({ kind: 'call', method, args })
+    post({ kind: 'call', revision, method, args })
   }
   window.addEventListener('message', receive)
   container.append(iframe)
