@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { t } from './i18n.ts'
 import { Check, Pencil, Undo2 } from '@lucide/vue'
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import type { StageDocument } from '../../src/index.ts'
 import Field from './Field.vue'
 import { labelOf } from './colors.ts'
 import { shortenStyles } from './commands.ts'
 import { highlight } from './highlight.ts'
-import { mergeDraft, type Draft } from './drafts.ts'
+import { mergeComponentDraft, mergeDraft, type Draft } from './drafts.ts'
 import type { Studio } from './studio.ts'
 
 const { studio, drafts, declaration } = defineProps<{ studio: Studio; drafts: Map<string, Draft>; declaration?: { name: string } }>()
@@ -128,14 +128,25 @@ watch(() => declaration, async (request, _, onCleanup) => {
   pane.scrollLeft = column * parseFloat(style.fontSize) * .6 - pane.clientWidth / 3
 }, { immediate: true })
 
+// A text replacement may briefly remove the whole label. Avoid compiling
+// that intermediate template, or scanning a large SFC on every keystroke.
+let warmup: ReturnType<typeof setTimeout> | undefined
+onDeactivated(() => clearTimeout(warmup))
+onBeforeUnmount(() => clearTimeout(warmup))
 function edited() {
   missing.value = false
-  if (!isDocument.value) studio.prepareCompiler(file.value, input.value!.value)
+  clearTimeout(warmup)
+  if (isDocument.value) return
+  const id = file.value, value = input.value!.value
+  warmup = setTimeout(() => {
+    if (file.value === id && draft.value?.text === value) studio.prepareCompiler(id, value)
+  }, 250)
 }
 
 async function apply() {
   const id = file.value
   if (pending.value || !draft.value) return
+  clearTimeout(warmup)
   pending.value = id
   try {
     // Clicking Apply can also commit another focused field. Check its result first.
@@ -151,8 +162,18 @@ async function apply() {
       if (conflicts.length && !window.confirm(t('Campos en conflicto: {paths}', { paths: conflicts.join(', ') }) + '\n' + overwrite)) return
       done = await run('set_document', { document: { ...(merged as object), components: origin.components } }, valid)
     } else {
-      if (conflict.value && !window.confirm(overwrite)) return
-      done = await run('set_component', { id, source: item.text }, valid)
+      let source = item.text
+      if (conflict.value) {
+        const merged = mergeComponentDraft(item, saved.value)
+        if (!merged) {
+          if (!window.confirm(overwrite)) return
+        } else {
+          const blocks = merged.conflicts.map(name => '<' + name + '>').join(', ')
+          if (blocks && !window.confirm(t('¿Usar el borrador en los bloques en conflicto de {file} ({blocks})?', { file: id + '.vue', blocks }))) return
+          source = merged.source
+        }
+      }
+      done = await run('set_component', { id, source }, valid)
     }
     // An edit made during compilation belongs to a newer draft.
     if (done && drafts.get(id) === item) drafts.delete(id)

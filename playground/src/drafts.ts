@@ -38,6 +38,42 @@ export function mergeDraft(base: Json, draft: Json, current: Json) {
   return { document: merge(base, draft, current, '')!, conflicts }
 }
 
+// Split only simple SFCs whose top-level boundaries we can identify without a
+// compiler. Nested templates, repeated blocks and custom sections stay opaque.
+function blocks(source: string) {
+  const tags = [...source.matchAll(/<(\/?)(script|template|style)(?:\s[^<>]*)?>/g)]
+  if (!tags.length || tags.length % 2) return
+  const parts: { name: string; prefix: string; body: string }[] = []
+  let offset = 0
+  for (let i = 0; i < tags.length; i += 2) {
+    const start = tags[i]!, end = tags[i + 1]!
+    const name = start[2]!
+    if (start[1] || end[0] !== '</' + name + '>' || parts.some(part => part.name === name)) return
+    if (source.slice(offset, start.index).trim() || start[0].endsWith('/>')) return
+    const body = start.index + start[0].length
+    parts.push({ name, prefix: source.slice(offset, body), body: source.slice(body, end.index) })
+    offset = end.index + end[0].length
+  }
+  const tail = source.slice(offset)
+  if (!tail.trim()) return { parts, tail }
+}
+
+/** Keep concurrent CLI edits to other Vue blocks, even if the user overrides one block. */
+export function mergeComponentDraft({ base, text }: Draft, current: string) {
+  const before = blocks(base), local = blocks(text), latest = blocks(current)
+  if (!before || !local || !latest) return
+  const aligned = (file: typeof before) => file.tail === before.tail && file.parts.length === before.parts.length &&
+    file.parts.every((part, i) => part.prefix === before.parts[i]!.prefix)
+  if (!aligned(local) || !aligned(latest)) return
+  const conflicts: string[] = []
+  const source = before.parts.map(({ name, prefix, body }, i) => {
+    const mine = local.parts[i]!.body, theirs = latest.parts[i]!.body
+    if (mine !== body && theirs !== body && mine !== theirs) conflicts.push(name)
+    return prefix + (mine === body ? theirs : mine) + '</' + name + '>'
+  }).join('') + before.tail
+  return { source, conflicts }
+}
+
 const storage = 'stage-engine:pending-drafts'
 
 /** Reload recovery is tab-local. Never add unapplied code to project files or exports. */

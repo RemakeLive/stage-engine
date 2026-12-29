@@ -176,7 +176,14 @@ async function exportHtml() {
 function flushSave() { if (pendingSave) store(pendingSave.file, pendingSave.source) }
 function onPageHide() {
   flushSave()
-  if (!embedded) saveDrafts(studio.projectFile(), file.value, drafts)
+  if (embedded) return
+  const project = studio.projectFile()
+  // Typing a draft alone schedules no autosave. If another tab has since saved,
+  // preserve this tab's applied document too, so reload can recover its drafts.
+  if (hasDrafts.value && !currentExample.value && !saveConflict.value && storedValue(storage) !== savedSnapshot) {
+    store(project, document.value)
+  }
+  saveDrafts(project, file.value, drafts)
 }
 function store(project: StageDocument, source: StageDocument) {
   clearTimeout(timer)

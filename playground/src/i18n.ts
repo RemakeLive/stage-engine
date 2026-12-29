@@ -24,6 +24,7 @@ const translations = {
   "Nombre del proyecto": "Project name",
   "Descartar borrador": "Discard draft",
   "El archivo cambió": "File changed",
+  "¿Usar el borrador en los bloques en conflicto de {file} ({blocks})?": "Use the draft for conflicting blocks in {file} ({blocks})?",
   "Campos en conflicto: {paths}": "Conflicting fields: {paths}",
   "Vue · {count} capas": "Vue · {count} layers",
   "El archivo cambió. ¿Sobrescribir los cambios con este borrador?": "The file changed. Overwrite the changes with this draft?",
