@@ -1,6 +1,6 @@
 import { parseEasing } from './easing.ts'
-import { isBinding } from './data.ts'
-import type { StageDocument } from './types.ts'
+import { acceptsControl, isBinding } from './data.ts'
+import type { ComponentSource, PropertyControl, StageDocument } from './types.ts'
 
 type Fields = Record<string, unknown>
 
@@ -89,6 +89,32 @@ function motion(value: unknown, path: string) {
   }
 }
 
+function validateControls(value: unknown, path: string) {
+  const attributes = ['type', 'label', 'default', 'group']
+  for (const [name, item] of Object.entries(fields(value, path))) {
+    const at = path + '.' + name
+    identifier(name, at)
+    if (['key', 'ref', 'constructor', 'ref_for', 'ref_key'].includes(name)) fail(at, 'reserved prop name')
+    const row = fields(item, at)
+    oneOf('number', 'color', 'option', 'boolean')(row.type, at + '.type')
+    const extras = row.type === 'number' ? ['min', 'max', 'step', 'unit'] : row.type === 'option' ? ['options'] : []
+    fields(item, at, [...attributes, ...extras])
+    optional(row, at, ['label', 'group', 'unit'], (value, path) => text(value, path).trim() || fail(path, 'expected non-empty text'))
+    if (row.type === 'number') {
+      optional(row, at, ['min', 'max', 'step'], finite)
+      if (row.min !== undefined && row.max !== undefined && Number(row.min) >= Number(row.max)) fail(at + '.max', 'expected max above min')
+      if (Number(row.step) <= 0) fail(at + '.step', 'expected a positive step')
+    }
+    if (row.type === 'option') {
+      const options = list(row.options, at + '.options')
+      if (!options.length || options.some(item => typeof item !== 'string' || !item.trim()) || new Set(options).size !== options.length) {
+        fail(at + '.options', 'expected distinct, non-empty strings')
+      }
+    }
+    if (!acceptsControl(item as PropertyControl, row.default)) fail(at + '.default', 'invalid default for this control')
+  }
+}
+
 function layer(value: unknown, path: string, components: Fields) {
   const row = fields(value, path, ['id', 'name', 'component', 'hidden', 'start', 'end', 'x', 'y', 'width', 'height', 'justify', 'align', 'scale', 'rotate', 'opacity', 'props', 'motions'])
   const component = text(row.component, `${path}.component`)
@@ -102,7 +128,17 @@ function layer(value: unknown, path: string, components: Fields) {
   if (row.end !== undefined && (row.end as number) <= ((row.start as number | undefined) ?? 0)) fail(`${path}.end`, 'must be after the start')
   if (row.props !== undefined) {
     for (const [name, prop] of Object.entries(fields(row.props, `${path}.props`))) {
-      json(isBinding(prop) ? (prop.default ?? null) : prop, `${path}.props.${name}`)
+      const where = `${path}.props.${name}`
+      const controls = (components[component] as ComponentSource).controls
+      const control = controls && Object.hasOwn(controls, name) && controls[name]
+      if (control) {
+        if (isBinding(prop)) {
+          fields(prop, where, ['$from', 'default'])
+          if (!prop.$from.trim()) fail(where + '.$from', 'empty signal path')
+          if (prop.default === undefined) continue
+        }
+        if (!acceptsControl(control, isBinding(prop) ? prop.default : prop)) fail(where, 'invalid value for ' + control.type + ' control')
+      } else json(isBinding(prop) ? (prop.default ?? null) : prop, where)
     }
   }
   if (row.motions !== undefined) list(row.motions, `${path}.motions`).forEach((item, i) => motion(item, `${path}.motions[${i}]`))
@@ -135,7 +171,9 @@ export function validateDocument(input: unknown): StageDocument {
   const components = fields(doc.components, 'document.components')
   for (const [id, component] of Object.entries(components)) {
     identifier(id, `document.components.${id}`)
-    text(fields(component, `document.components.${id}`, ['source']).source, `document.components.${id}.source`)
+    const row = fields(component, `document.components.${id}`, ['source', 'controls'])
+    text(row.source, `document.components.${id}.source`)
+    if (row.controls !== undefined) validateControls(row.controls, 'document.components.' + id + '.controls')
   }
   const scenes = list(doc.scenes, 'document.scenes')
   const ids = unique(scenes, 'document.scenes')

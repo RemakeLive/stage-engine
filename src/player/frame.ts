@@ -1,4 +1,4 @@
-import type { StageBundle } from '../core/types.ts'
+import type { Layer, StageBundle } from '../core/types.ts'
 import { hitLayer } from './hit.ts'
 import { hasInteractiveKeyTarget } from './keyboard.ts'
 import { mountStage } from './stage.ts'
@@ -6,6 +6,7 @@ import type { Placement, PlacementPlayer, PlayerCall, PlayerOptions } from './ty
 
 export type AcknowledgedCall =
   | { kind: 'placement'; scene: string; layer: string; placement: Placement }
+  | { kind: 'props'; scene: string; layer: string; props: NonNullable<Layer['props']>; preview: boolean }
   | { kind: 'flush' }
 
 export type FrameRequest =
@@ -42,12 +43,13 @@ addEventListener('message', async ({ source, data, ports }: MessageEvent<FrameRe
       error = failure instanceof Error ? failure.message : String(failure)
     }
     post({ kind: 'loaded', revision, error })
-  } else if (data.kind === 'placement' || data.kind === 'flush') {
+  } else if (data.kind === 'placement' || data.kind === 'props' || data.kind === 'flush') {
     const { revision, id } = data
     let error: string | undefined
     try {
       if (!player || revision !== activeRevision) throw new Error('Replaced by another document')
       if (data.kind === 'placement') await player.setPlacement(data.scene, data.layer, data.placement)
+      if (data.kind === 'props') await player.setProps(data.scene, data.layer, data.props, data.preview)
     } catch (failure) {
       error = failure instanceof Error ? failure.message : String(failure)
     }

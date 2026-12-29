@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
-import { checkArgs, commands, editDocument, emptyDocument } from './control/commands.ts'
+import { checkArgs, commands, editDocument, emptyDocument, layerControls } from './control/commands.ts'
 import { validateDocument, type StageDocument } from './index.ts'
 
 const help = `stage-engine <orden>
@@ -100,6 +100,11 @@ async function pipe(url: string, file?: string) {
         checkArgs(request.args === undefined ? {} : request.args, commands.get_document!.input)
         snapshot = await read(file!)
         print({ id, result: snapshot.document })
+      } else if (request.name === 'get_controls') {
+        const args = request.args ?? {}
+        checkArgs(args, commands.get_controls!.input)
+        snapshot = await read(file!)
+        print({ id, result: layerControls(snapshot.document, args) })
       } else {
         const next = edit(snapshot.document, request.name, request.args)
         // Compare content, not mtime: a replacement may have the same size and timestamp.

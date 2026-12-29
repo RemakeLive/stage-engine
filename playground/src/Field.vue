@@ -15,7 +15,7 @@ const props = defineProps<{
   unit?: string
 }>()
 /** An empty field sends `null`, which removes the property. `input` follows a slider while it moves. */
-const emit = defineEmits<{ change: [value: any]; input: [value: number] }>()
+const emit = defineEmits<{ change: [value: any]; input: [value: number | string] }>()
 const id = `list-${Math.random().toString(36).slice(2)}`
 const live = ref<number>()
 watch(() => props.value, () => { live.value = undefined })
@@ -43,16 +43,16 @@ function slide(event: Event) {
   <label class="field" :class="type">
     <span>{{ label }}</span>
     <select v-if="type === 'select'" :value="value ?? ''" @change="change">
-      <option v-for="option in options" :key="option[0]" :value="typeof option === 'string' ? option : option[0]">{{ typeof option === 'string' ? option : option[1] }}</option>
+      <option v-for="option in options" :key="typeof option === 'string' ? option : option[0]" :value="typeof option === 'string' ? option : option[0]">{{ typeof option === 'string' ? option : option[1] }}</option>
     </select>
     <textarea v-else-if="type === 'area'" :value="String(value ?? '')" :placeholder="String(placeholder ?? '')" rows="3" spellcheck="false" @change="change" />
     <input v-else-if="type === 'checkbox'" type="checkbox" :checked="!!value" @change="change">
     <template v-else-if="type === 'slider'">
       <input type="range" tabindex="-1" aria-hidden="true" :value="number" :min="min" :max="max" :step="step ?? 0.01" :style="{ '--filled': filled }" @input="slide" @change="change">
-      <input type="number" :value="live ?? value ?? ''" :placeholder="String(placeholder ?? '')" :step="step ?? 'any'" @change="change" @keydown.enter="($event.target as HTMLInputElement).blur()">
+      <input type="number" :value="live ?? value ?? ''" :placeholder="String(placeholder ?? '')" :min="min" :max="max" :step="step ?? 'any'" @change="change" @keydown.enter="($event.target as HTMLInputElement).blur()">
     </template>
     <span v-else class="box">
-      <input v-if="type === 'color'" type="color" tabindex="-1" :aria-label="t('Elegir {name}', { name: label })" :value="hex" @change="change">
+      <input v-if="type === 'color'" type="color" tabindex="-1" :aria-label="t('Elegir {name}', { name: label })" :value="hex" @input="emit('input', ($event.target as HTMLInputElement).value)" @change="change">
       <input :type="type === 'number' ? 'number' : 'text'" :value="value ?? ''" :placeholder="String(placeholder ?? '')" :step="step ?? 'any'" :min="min" :max="max" :list="list && id" spellcheck="false" autocomplete="off" @change="change" @keydown.enter="($event.target as HTMLInputElement).blur()">
       <small v-if="unit">{{ unit }}</small>
     </span>

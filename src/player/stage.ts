@@ -1,6 +1,6 @@
 import { Director, layerClock } from '../core/director.ts'
 import { audioMixer } from './audio.ts'
-import type { Json, StageBundle, StageState } from '../core/types.ts'
+import type { Json, Layer, StageBundle, StageState } from '../core/types.ts'
 import { Events } from './events.ts'
 import { fitElement } from './fit.ts'
 import { LayerView, type Playback } from './layer.ts'
@@ -35,6 +35,7 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
 
   let views = new Map<number, RunView>()
   const placements = new Map<string, Map<string, Placement>>()
+  const overrides = new Map<string, Map<string, NonNullable<Layer['props']>>>()
   let director: Director
   let component: ReturnType<typeof createModules> | undefined
   let styles: ReturnType<typeof createStyles> | undefined
@@ -90,7 +91,9 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
         let mounted = current
         try {
           if (!mounted) {
-            mounted = new LayerView(run, layer, {
+            const props = overrides.get(run.scene.id)?.get(layer.id)
+            mounted = new LayerView(run, props ? { ...layer, props } : layer, {
+              controls: bundle.components[layer.component]!.controls,
               document: bundle.document, component: component!(layer.component), styles: styles!.of(layer.component), fail,
               actions: {
                 next: player.next, previous: player.previous, goTo: player.goTo, signal: player.signal,
@@ -175,6 +178,7 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
     }
     clear()
     placements.clear()
+    overrides.clear()
     mixer.load(next)
     if (!reuse) {
       styles?.dispose()
@@ -215,6 +219,17 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
     place(scene, id, placement) {
       if (closed) throw new Error('The player was closed')
       for (const run of director.runs) if (run.scene.id === scene) views.get(run.key)?.layers.get(id)?.place(placement)
+    },
+    async setProps(scene, id, props, preview = false) {
+      if (closed) throw new Error('The player was closed')
+      const layer = bundle.document.scenes.find(row => row.id === scene)?.layers.find(row => row.id === id)
+      if (!layer) throw new Error('Unknown layer ' + scene + '/' + id)
+      if (!preview) {
+        const layers = overrides.get(scene) ?? new Map<string, NonNullable<Layer['props']>>()
+        layers.set(id, props)
+        overrides.set(scene, layers)
+      }
+      for (const run of director.runs) if (run.scene.id === scene) views.get(run.key)?.layers.get(id)?.setProps(props)
     },
     async setPlacement(scene, id, placement) {
       if (closed) throw new Error('The player was closed')
