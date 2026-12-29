@@ -131,3 +131,19 @@ onFrame(async time => {
     { type: 'error', index: 0, error: 'main/card: frame drawing failed' },
   ])
 })
+
+test('a synchronous mount failure reaches the capture client before any frames are emitted', async ({ page, request }) => {
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  await page.evaluate(() => (window as any).stageControl.execute('set_document', {
+    document: {
+      version: 1, width: 160, height: 90,
+      components: { Card: { source: "<script setup>throw new Error('frame setup failed')</script><template><div>Frame</div></template>" } },
+      scenes: [{ id: 'main', duration: 100, layers: [{ id: 'card', component: 'Card' }] }],
+      sequence: { scenes: ['main'] },
+    },
+  }))
+  const result = await request.post('/control/frames', { data: {} })
+  expect(result.status()).toBe(400)
+  expect(await result.json()).toEqual({ error: 'main/card: frame setup failed' })
+})
