@@ -5,7 +5,7 @@ import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/cl
 import { acceptSignalId } from '../../src/core/data.ts'
 import { DocumentError, validateDocument } from '../../src/core/validate.ts'
 import { matchesSignal, sceneSteps, type Json, type SceneInput, type SignalSample, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
-import { createPlayer, type Placement, type StagePlayer } from '../../src/player/index.ts'
+import { createPlayer, type Placement, type PlacementPlayer } from '../../src/player/index.ts'
 import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, restoreStyles, shortenStyles } from './commands.ts'
 import { blocks, type BlockName } from '../../examples/blocks/index.ts'
 import { loadExample } from './examples.ts'
@@ -23,16 +23,28 @@ export interface LogEntry {
 type Args = Record<string, any>
 type Edit = { name: string; args: Args }
 type Sample = SignalSample & { data: Json }
+type PlacementEdit = { scene: string; layer: string }
 
 const normalizeSamples = (samples: SignalSample[] = []): Sample[] => samples.map(({ signal, data, button }) => ({
   signal, data: data === undefined ? {} : data, ...(button !== undefined && { button }),
 }))
 // Record samples for project switches and explicit edits to the sample list.
-type HistoryEntry = { document: StageDocument; samples?: Sample[]; replaceProject?: true; example?: string; rename?: Edit }
+type HistoryEntry = { document: StageDocument; samples?: Sample[]; replaceProject?: true; example?: string; rename?: Edit; placement?: PlacementEdit }
 
 function isDocumentDraft(name: string, args: Args, document: StageDocument) {
   // Only the in-editor document.json tab passes through the current component map.
   return name === 'set_document' && args.document?.components === document.components
+}
+
+const placementFields = new Set<string>(['x', 'y', 'width', 'height', 'scale', 'rotate', 'opacity'] satisfies (keyof Placement)[])
+
+function placementEdit(edit?: Edit): PlacementEdit | undefined {
+  if (!edit) return
+  const { name, args } = edit
+  if (name === 'nudge_layer' || (name === 'update_layer' && args.index === undefined &&
+    Object.keys(args.changes).every(field => placementFields.has(field)))) {
+    return { scene: args.scene, layer: args.layer }
+  }
 }
 
 function sceneRename(edit?: Edit): { from: string; to: string } | undefined {
@@ -129,7 +141,7 @@ export function createStudio(inFrame = false) {
   const locked = reactive(new Set<string>())
   const audioEnabled = ref(false)
   const volume = ref(1)
-  let player: StagePlayer | undefined
+  let player: PlacementPlayer | undefined
   let loadFailed = false
   let container: HTMLElement
   let queue: Promise<unknown> = Promise.resolve()
@@ -265,6 +277,21 @@ export function createStudio(inFrame = false) {
     if (restart) await settle()
   }
 
+  async function previewPlacement(next: StageDocument, target: PlacementEdit) {
+    if (!player || !bundle.value || !loaded || loadFailed || failures.value.length) return false
+    const layer = structuredClone(findLayer(next, target))
+    const { x, y, width, height, scale, rotate, opacity } = layer
+    const scenes = bundle.value.document.scenes.map(scene => scene.id === target.scene ? {
+      ...scene, layers: scene.layers.map(item => item.id === target.layer ? layer : item),
+    } : scene)
+    const result = { ...bundle.value, document: { ...bundle.value.document, scenes } }
+    await player.setPlacement(target.scene, target.layer, { x, y, width, height, scale, rotate, opacity })
+    loaded = { ...loaded, document: { ...result.document } }
+    document.value = next
+    bundle.value = result
+    return true
+  }
+
   /** Only change the selection and locks once the player has accepted the edit. */
   function reconcileSelection(next: StageDocument, edit?: Edit) {
     const { name, args } = edit ?? {}
@@ -301,10 +328,12 @@ export function createStudio(inFrame = false) {
 
   async function transition(next: HistoryEntry, edit = next.rename): Promise<HistoryEntry> {
     const replacing = next.replaceProject === true
+    const placement = replacing ? undefined : (next.placement ?? placementEdit(edit))
     const previous: HistoryEntry = {
       document: document.value,
       ...(next.samples !== undefined && { samples: samples.value }),
       ...(replacing && { replaceProject: true, example: currentExample.value }),
+      ...(placement && { placement }),
     }
     // Record the inverse for both directions of travel. Restore the live playhead,
     // not the time at which the original rename was committed.
@@ -314,7 +343,9 @@ export function createStudio(inFrame = false) {
       const { scene, layer, changes } = edit.args
       if (changes.id && changes.id !== layer) previous.rename = { name: 'update_layer', args: { scene, layer: changes.id, changes: { id: layer } } }
     }
-    await show(next.document, !replacing, edit)
+    if (!placement || !(await previewPlacement(next.document, placement))) {
+      await show(next.document, !replacing, edit)
+    }
     if (next.samples !== undefined) samples.value = next.samples
     currentExample.value = next.example ?? ''
     validationError.value = ''
