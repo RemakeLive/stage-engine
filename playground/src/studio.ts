@@ -4,7 +4,7 @@ import animation from '../../examples/animation/document.ts'
 import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
 import { acceptSignalId } from '../../src/core/data.ts'
 import { validateDocument } from '../../src/core/validate.ts'
-import { matchesSignal, sceneSteps, type Json, type SceneInput, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
+import { matchesSignal, sceneSteps, type Json, type SceneInput, type SignalSample, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
 import { createPlayer, type Placement, type StagePlayer } from '../../src/player/index.ts'
 import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, restoreStyles, shortenStyles } from './commands.ts'
 import { blocks, type BlockName } from '../../examples/blocks/index.ts'
@@ -22,7 +22,11 @@ export interface LogEntry {
 
 type Args = Record<string, any>
 type Edit = { name: string; args: Args }
-type Sample = { signal: string; data: Json; button?: string }
+type Sample = SignalSample & { data: Json }
+
+const normalizeSamples = (samples: SignalSample[] = []): Sample[] => samples.map(({ signal, data, button }) => ({
+  signal, data: data === undefined ? {} : data, ...(button !== undefined && { button }),
+}))
 // Only a change of project swaps signal samples. Ordinary edits keep the live session.
 type HistoryEntry = { document: StageDocument; samples?: Sample[]; example?: string; rename?: Edit }
 
@@ -294,7 +298,7 @@ export function createStudio(inFrame = false) {
       if (changes.id && changes.id !== layer) previous.rename = { name: 'update_layer', args: { scene, layer: changes.id, changes: { id: layer } } }
     }
     await show(next.document, !replacing, edit)
-    if (next.samples) samples.value = next.samples
+    if (next.samples) samples.value = edit?.name === 'set_document' ? normalizeSamples(next.document.samples) : next.samples
     currentExample.value = next.example ?? ''
     return previous
   }
@@ -328,6 +332,13 @@ export function createStudio(inFrame = false) {
 
   const summary = () => ({ audioEnabled: audioEnabled.value, volume: volume.value, state: state.value, selection: { ...selection }, failures: failures.value, canUndo: past.value.length > 0, canRedo: future.value.length > 0 })
 
+  const signalScenes = (name: string, data: Json) => document.value.scenes
+    .filter(({ start }) => typeof start === 'object' && matchesSignal(start, name, data))
+  const projectFile = (): StageDocument => {
+    const { samples: _, ...project } = document.value
+    return samples.value.length ? { ...project, samples: samples.value } : project
+  }
+
   const actions: Record<string, (args: Args) => unknown> = {
     get_document: ({ sources }) => structuredClone(outline(sources)),
     get_component: ({ id }) => {
@@ -340,7 +351,7 @@ export function createStudio(inFrame = false) {
       await commit({
         document: example.document,
         example: name,
-        samples: example.samples.map(({ signal, data = {}, button }) => ({ signal, data, button })),
+        samples: normalizeSamples(example.samples),
       })
     },
     undo: () => travel(past, future, 'No hay cambios que deshacer'),
@@ -398,9 +409,14 @@ export function createStudio(inFrame = false) {
     },
     send_signal({ name, data = {}, id }) {
       if (!acceptSignalId(deliveries, id)) return { matched: [] }
-      const matched = document.value.scenes.filter(({ start }) => typeof start === 'object' && matchesSignal(start, name, data)).map(scene => scene.id)
-      if (!samples.value.some(sample => sample.signal === name && JSON.stringify(sample.data) === JSON.stringify(data))) {
-        samples.value = [...samples.value, { signal: name, data }].slice(-12)
+      const matched = signalScenes(name, data).map(scene => scene.id)
+      if (name && !samples.value.some(sample => sample.signal === name && JSON.stringify(sample.data) === JSON.stringify(data))) {
+        // Preserve authored buttons and cap matched and unmatched history separately.
+        const next = [...samples.value, { signal: name, data }]
+        const sameGroup = new Set(next.filter(sample => !sample.button &&
+          Boolean(signalScenes(sample.signal, sample.data).length) === Boolean(matched.length)))
+        let overflow = sameGroup.size - 12
+        samples.value = next.filter(sample => !sameGroup.has(sample) || overflow-- <= 0)
       }
       if (samplePreview && matched.includes(samplePreview)) {
         // Discard the placeholder immediately, without queuing behind its exit animation.
@@ -519,6 +535,8 @@ export function createStudio(inFrame = false) {
     mount(element: HTMLElement) { container = element },
     /** Include pending edits without clearing errors or logging another user command. */
     currentDocument: () => queue.then(() => document.value),
+    projectFile,
+    currentProject: () => queue.then(projectFile),
     /** Everything another player needs to show the same instant. */
     snapshot: async () => {
       await queue
