@@ -32,6 +32,10 @@ test('file commands resolve paths from the caller and pipe validates each reques
     expect((await run(['new', file], '', cwd)).status).toBe(0)
     expect((await run(['edit', file, 'update_document', '-'], '{"changes":{"name":"Señal 🎬"}}', cwd)).status).toBe(0)
     const saved = await readFile(join(cwd, file), 'utf8')
+    const repeated = await run(['new', file], '', cwd)
+    expect(repeated.status).toBe(1)
+    expect(repeated.stderr).toContain('Ya existe')
+    expect(await readFile(join(cwd, file), 'utf8')).toBe(saved)
     await link(join(cwd, file), join(cwd, 'alias.html'))
     expect((await run(['build', file, 'alias.html'], '', cwd)).stderr).toContain('conservar el proyecto')
     const reply = await run(['pipe', file], [

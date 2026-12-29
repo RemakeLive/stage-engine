@@ -26,6 +26,15 @@ describe('motion', () => {
     expect(interpolator('#000', '#fff')(0.5)).toBe('rgba(128, 128, 128, 1)')
   })
 
+  test('does not interpolate digits in custom property names or URLs', () => {
+    expect(interpolator('var(--c1)', 'var(--c2)')(0.5)).toBe('var(--c1)')
+    expect(interpolator('var(--c1)', 'var(--c2)')(1)).toBe('var(--c2)')
+    expect(interpolator('url("a1.png")', 'url("a2.png")')(0.5)).toBe('url("a1.png")')
+    expect(interpolator('url(#fade) blur(0px)', 'url(#fade) blur(10px)')(0.5)).toBe('url(#fade) blur(5px)')
+    expect(interpolator('calc(var(--gap-2) + 10px)', 'calc(var(--gap-2) + 20px)')(0.5)).toBe('calc(var(--gap-2) + 15px)')
+    expect(interpolator('path("M0-10L10 0")', 'path("M10-20L20 0")')(0.5)).toBe('path("M5-15L15 0")')
+  })
+
   test('repeats, alternates and distributes elements', () => {
     expect(sample([linear({ repeat: 2 })], 'x', 150)).toBe(50)
     expect(sample([linear({ repeat: 2, alternate: true })], 'x', 175)).toBe(25)
@@ -166,6 +175,28 @@ describe('director', () => {
     expect(events.map(event => event.type)).toEqual(['enter', 'leave', 'enter'])
     expect(director.state()).toMatchObject({ scene: 'b', time: 150 })
     expect(director.runs.map(run => [run.scene.id, run.time])).toEqual([['b', 50]])
+  })
+
+  test('scenes that reach their duration emit leave once', () => {
+    const { director, events } = direct([scene('a', { duration: 100 }), scene('b', { duration: 100 })], { scenes: ['a', 'b'] })
+    director.advance(150)
+    expect(events.map(event => [event.type, event.scene, event.index])).toEqual([['enter', 'a', 0], ['leave', 'a', 0], ['enter', 'b', 1]])
+    // The last scene stays on its final frame, so it ends without leaving.
+    director.advance(100)
+    expect(events.at(-1)).toMatchObject({ type: 'end', scene: 'b' })
+
+    const queued = direct([scene('a', { duration: 100, overlap: 'queue' })])
+    queued.director.show('a', 1)
+    queued.director.show('a', 2)
+    queued.director.advance(250)
+    expect(queued.events.map(event => event.type)).toEqual(['enter', 'leave', 'enter', 'leave'])
+
+    const closing = direct([scene('a', { duration: 1000, layers: [{ id: 'a', component: 'a', motions: [exit('fade', { duration: 200 })] }] })])
+    closing.director.show('a')
+    closing.director.hide('a')
+    closing.director.advance(300)
+    expect(closing.director.runs).toEqual([])
+    expect(closing.events.map(event => event.type)).toEqual(['enter', 'leave'])
   })
 
   test('replace overlap emits leave for the run it removes', () => {
