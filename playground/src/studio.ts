@@ -440,10 +440,13 @@ export function createStudio(inFrame = false) {
 
   /** Runs one command at a time, in order, whether it comes from the interface or from outside. */
   function execute(name: string, args: Args = {}, source: LogEntry['source'] = 'program', expectedProjectRevision?: number): Promise<unknown> {
-    const last = log.value.at(-1)
     const entry = reactive<LogEntry>({ id: ++count, source, name, args, done: false })
-    const repeated = last && last.name === name && last.source === source && ['seek', 'get_state'].includes(name)
-    log.value = [...(repeated ? log.value.slice(0, -1) : log.value), entry].slice(-200)
+    const record = () => {
+      const last = log.value.at(-1)
+      const repeated = last && last.name === name && last.source === source && ['seek', 'get_state'].includes(name)
+      log.value = [...(repeated ? log.value.slice(0, -1) : log.value), entry].slice(-200)
+    }
+    if (expectedProjectRevision === undefined) record()
     // Disable edits as soon as a switch is queued, including time spent behind other commands.
     const openingProject = ['load_example', 'new_document', 'set_document'].includes(name)
     if (openingProject) {
@@ -453,7 +456,10 @@ export function createStudio(inFrame = false) {
     const revision = projectRevision.value
     const task = queue.then(async () => {
       try {
-        if (expectedProjectRevision !== undefined && expectedProjectRevision !== projectRevision.value) return skipped
+        if (expectedProjectRevision !== undefined) {
+          if (expectedProjectRevision !== projectRevision.value) return skipped
+          record()
+        }
         // A form submission or trigger already dispatched by the old UI belongs to that project.
         // Programmatic batches can intentionally open a document and then signal it.
         if (source === 'user' && revision !== projectRevision.value && (name === 'send_signal' || name === 'play')) {
