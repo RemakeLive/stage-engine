@@ -132,6 +132,7 @@ function layout(row: Fields, path: string) {
   optional(row, path, ['width', 'height', 'scale'], range(0))
   optional(row, path, ['x', 'y', 'stackX', 'stackY', 'rotate'], finite)
   optional(row, path, ['opacity'], range(0, 1))
+  optional(row, path, ['fitContent'], flag)
   optional(row, path, ['justify', 'align'], oneOf('start', 'center', 'end', 'stretch'))
 }
 

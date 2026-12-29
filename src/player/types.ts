@@ -1,3 +1,4 @@
+import type { ContentSizes } from '../core/layout.ts'
 import type { Json, Layer, SceneInput, StageBundle, StageState } from '../core/types.ts'
 import type { StageEvent, StageEventType } from '../core/director.ts'
 
@@ -35,11 +36,15 @@ export type PlayerEvents = Record<StageEventType, StageEvent> & {
   state: StageState
   previewLoop: number
   sceneInputs: SceneInput[]
+  contentSizes: { scene: string; key: number; sizes: ContentSizes }
   message: LayerMessage
   error: LayerFailure
 }
 
-export type Placement = Pick<Layer, 'x' | 'y' | 'width' | 'height' | 'scale' | 'rotate' | 'opacity'>
+export type Placement = Pick<Layer, 'x' | 'y' | 'width' | 'height' | 'scale' | 'rotate' | 'opacity'> & {
+  /** Unprojected geometry for a stack with content-sized members. */
+  basis?: Pick<Layer, 'x' | 'y' | 'stackX' | 'stackY' | 'width' | 'height' | 'scale' | 'rotate' | 'opacity'>
+}
 export type PlaybackRange = { start: number; end: number }
 
 export type PlayerMethod = 'play' | 'pause' | 'seek' | 'place' | 'setRate' | 'setPreviewRange' | 'next' | 'previous' | 'goTo' | 'show' | 'hide' | 'signal'

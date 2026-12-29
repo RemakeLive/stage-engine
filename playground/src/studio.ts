@@ -4,7 +4,7 @@ import { previewEdit } from './preview-edits.ts'
 import animation from '../../examples/animation/document.ts'
 import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
 import { acceptSignalId } from '../../src/core/data.ts'
-import { layoutFor, layoutScene } from '../../src/core/layout.ts'
+import { type ContentSizes, layoutFor, layoutScene } from '../../src/core/layout.ts'
 import { DocumentError, validateDocument } from '../../src/core/validate.ts'
 import { matchesSignal, sceneSteps, type Json, type Layer, type SceneInput, type SignalSample, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
 import { createPlayer, type IsolatedPlayer, type Placement, type PlaybackRange } from '../../src/player/index.ts'
@@ -125,6 +125,17 @@ export function createStudio(inFrame = false) {
   const document = shallowRef<StageDocument>(emptyDocument())
   const bundle = shallowRef<StageBundle>()
   const state = shallowRef<StageState>()
+  const pickedRun = ref<number>()
+  const sizes = shallowReactive(new Map<number, { scene: string; sizes: ContentSizes }>())
+  function measured(scene: string) {
+    if (!sizes.size) return
+    const picked = pickedRun.value !== undefined && sizes.get(pickedRun.value)
+    if (picked && picked.scene === scene) return picked.sizes
+    // Director keys increase on each opening. Avoid subscribing layout to the playback clock.
+    let latest = -1
+    for (const [key, row] of sizes) if (row.scene === scene && key > latest) latest = key
+    return sizes.get(latest)?.sizes
+  }
   const past = shallowRef<HistoryEntry[]>([])
   const future = shallowRef<HistoryEntry[]>([])
   const samples = shallowRef<Sample[]>([])
@@ -255,10 +266,21 @@ export function createStudio(inFrame = false) {
         if (samplePreview === scene) samplePreview = undefined
       })
       state.value = player.state
-      player.on('state', value => { state.value = value })
+      player.on('contentSizes', ({ scene, key, sizes: boxes }) => {
+        if (!(boxes instanceof Map) || !state.value?.active.some(item => item.key === key && item.scene === scene)) return
+        for (const [id, box] of boxes) {
+          if (typeof id !== 'string' || !Number.isFinite(box?.width) || !Number.isFinite(box?.height) || box.width < 0 || box.height < 0) return
+        }
+        sizes.set(key, { scene, sizes: boxes })
+      })
+      player.on('state', value => {
+        state.value = value
+        for (const key of sizes.keys()) if (!value.active.some(item => item.key === key)) sizes.delete(key)
+      })
       player.on('error', report)
     } else if (!unchanged) {
       loadFailed = true
+      sizes.clear()
       inputs = []
       const calls = position ? positionCalls(result.document, position) : []
       if (restoredRange) calls.push({ method: 'setPreviewRange', args: [restoredRange] })
@@ -308,7 +330,12 @@ export function createStudio(inFrame = false) {
         return player!.setPlacement(target.scene, row.id, { x, y, width, height, scale, rotate, opacity })
       }
       // A resize may reflow siblings. Update them together without reloading the player.
-      if (members) {
+      if (scene.layers.some(row => layoutFor(row, next).fitContent)) {
+        // Each run has its own text. Send authored geometry so the player can
+        // reflow every instance independently, including after a font loads.
+        const { x, y, width, height, stackX, stackY, scale, rotate, opacity } = layoutFor(layer, next)
+        await player.setPlacement(target.scene, layer.id, { basis: { x, y, width, height, stackX, stackY, scale, rotate, opacity } })
+      } else if (members) {
         const ids = new Set(members)
         await Promise.all(layoutScene(scene, next).layers.filter(row => ids.has(row.id)).map(apply))
       } else await apply(layoutFor(layer, next))
@@ -546,7 +573,7 @@ export function createStudio(inFrame = false) {
       return { ok: true, ...(result as object | undefined), state: state.value, failures: failures.value }
     }
     const before = document.value
-    const next = editDocument(before, name, name === 'add_block' ? { ...args, design: blocks[args.block as BlockName] } : args)
+    const next = editDocument(before, name, name === 'add_block' ? { ...args, design: blocks[args.block as BlockName] } : args, measured(args.scene))
     const applyingDraft = isDocumentDraft(name, args, before)
     if (applyingDraft && next.styles) next.styles = restoreStyles(next.styles, before.styles)
     const replacing = name === 'new_document' || (name === 'set_document' && !applyingDraft)
@@ -627,10 +654,11 @@ export function createStudio(inFrame = false) {
       } catch (failure) { error.value = String(failure) }
     },
     document, bundle, state, playbackRange: readonly(playbackRange), past, future, samples, currentExample, busy, loading, projectRevision, failures, error,
+    pickedRun,
     // Canvas and inspector share resolved boxes. Save, undo and export keep the source.
     layout: computed(() => {
       const doc = document.value
-      return { ...doc, scenes: doc.scenes.map(scene => layoutScene(scene, doc)) }
+      return { ...doc, scenes: doc.scenes.map(scene => layoutScene(scene, doc, measured(scene.id))) }
     }),
     validationError: computed(() => draftValidationError.value || validationError.value),
     clearDraftValidation() {

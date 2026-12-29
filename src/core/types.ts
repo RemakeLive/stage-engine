@@ -54,6 +54,8 @@ export interface LayerLayout {
   /** Fine adjustments in a stack, before the group transform. */
   stackX?: number
   stackY?: number
+  /** Size normal-flow content intrinsically, wrapping at width (or the canvas width). */
+  fitContent?: boolean
   width?: number
   height?: number
   justify?: Alignment

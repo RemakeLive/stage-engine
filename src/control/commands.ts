@@ -6,7 +6,7 @@ import { variantControls, variantFor } from '../core/variants.ts'
 import { acceptsControl, controlOverride, isBinding, resolveProps } from '../core/data.ts'
 import { maxIdentifierLength } from '../core/validate.ts'
 import { detachGroup, groupEdit } from './groups.ts'
-import { groupFields, layoutFields, layoutKey } from '../core/layout.ts'
+import { type ContentSizes, groupFields, layoutFields, layoutKey } from '../core/layout.ts'
 
 export interface Schema {
   type?: string | string[]
@@ -24,7 +24,7 @@ export interface Command {
   description: string
   input: Schema
   /** Changes a private copy of the document. The other commands are run by the studio. */
-  edit?: (document: StageDocument, args: Args) => StageDocument | void
+  edit?: (document: StageDocument, args: Args, sizes?: ContentSizes) => StageDocument | void
   readOnly?: boolean
   /** Requires the editor server (JSON or MCP). */
   remote?: boolean
@@ -46,7 +46,7 @@ const motionIndex = integer('Posición del movimiento en la capa, desde 0')
 const data = object('Datos JSON que leen las propiedades enlazadas con $from')
 
 const sceneFields = 'name, start ("manual", "load" o { signal, where }), duration (ms o null para mantenerla abierta), loop, overlap ("replace", "queue", "stack", "ignore"), limit, layers, groups, audio (pistas con id, src, volume, muted, loop, start, end, offset, fadeIn, fadeOut)'
-const layerFields = 'name, component, variant (id o { $from, default }), hidden, start, end (ms), x, y, width, height (px del lienzo), justify, align ("start", "center", "end", "stretch"), scale, rotate, opacity (0-1), layouts (ajustes por tamaño de lienzo), props, markers (ms o { after, offset }), motions'
+const layerFields = 'name, component, variant (id o { $from, default }), hidden, start, end (ms), x, y, width, height (px del lienzo), fitContent (ajustar al contenido hasta el ancho indicado), justify, align ("start", "center", "end", "stretch"), scale, rotate, opacity (0-1), layouts (ajustes por tamaño de lienzo), props, markers (ms o { after, offset }), motions'
 const motionFields = 'name, marker (inicio relativo), channel (pista de componente), elements (cantidad), target ("root" o un data-motion del componente), at ("start", "end" o número de paso), delay, duration (ms), ease, spread (ms), spreadFrom, repeat (número o "infinite"), alternate, properties ({ propiedad: [valor, valor | { value, offset, ease }] })'
 
 function find<T extends { id: string }>(rows: T[], id: string, kind: string): T {
@@ -347,10 +347,10 @@ export const commands: Record<string, Command> = {
   ungroup_layers: {
     description: 'Desagrupa conservando la posición actual y las disposiciones por formato.',
     input: input({ scene, group }, 'scene', 'group'),
-    edit(document, args) {
+    edit(document, args, sizes) {
       const parent = findScene(document, args.scene)
       const row = find(parent.groups ?? [], args.group, 'el grupo')
-      const flat = new Map(detachGroup(parent, document, row).map(item => [item.id, item]))
+      const flat = new Map(detachGroup(parent, document, row, sizes).map(item => [item.id, item]))
       parent.layers = parent.layers.map(item => flat.get(item.id) ?? item)
       parent.groups = parent.groups!.filter(item => item !== row)
       if (!parent.groups.length) delete parent.groups
@@ -381,13 +381,13 @@ export const commands: Record<string, Command> = {
   update_layer: {
     description: 'Cambia campos de una capa. La geometría usa la disposición local si está activa. null quita un campo. Las props se combinan con las existentes.',
     input: input({ scene, layer, changes: object(`id, ${layerFields}`), index: integer('Nueva posición') }, 'scene', 'layer', 'changes'),
-    edit(document, args) {
+    edit(document, args, sizes) {
       const row = findLayer(document, args)
       const { props, ...changes } = args.changes
       if (props !== null && props !== undefined) checkArgs(props, { type: 'object' }, 'argumentos.changes.props')
       const parent = findScene(document, args.scene)
       const group = parent.groups?.find(item => item.layers.includes(row.id))
-      if (group && !Object.hasOwn(changes, 'layouts')) groupEdit(parent, document, row, group, changes)
+      if (group && !Object.hasOwn(changes, 'layouts')) groupEdit(parent, document, row, group, changes, sizes)
       if (changes.component && changes.component !== row.component && !Object.hasOwn(changes, 'variant')) delete row.variant
       if (group && changes.id) group.layers[group.layers.indexOf(row.id)] = changes.id
       // Full layout replacements describe the base and the override map together.
@@ -501,7 +501,7 @@ export function checkArgs(args: unknown, schema: Schema, path = 'argumentos') {
 }
 
 /** Returns the edited and validated document. The original never changes. */
-export function editDocument(document: StageDocument, name: string, args: Args = {}, list = commands): StageDocument {
+export function editDocument(document: StageDocument, name: string, args: Args = {}, list = commands, sizes?: ContentSizes): StageDocument {
   const command = Object.hasOwn(list, name) ? list[name] : undefined
   if (!command?.edit) throw new Error(`"${name}" no edita el documento`)
   // JSON normally turns non-finite numbers into null, which a patch treats as deletion.
@@ -511,5 +511,5 @@ export function editDocument(document: StageDocument, name: string, args: Args =
   }))
   checkArgs(values, command.input)
   const copy = structuredClone(document)
-  return validateDocument(command.edit(copy, values) ?? copy)
+  return validateDocument(command.edit(copy, values, sizes) ?? copy)
 }
