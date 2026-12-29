@@ -217,11 +217,13 @@ export class Director {
           this.notify('end', run)
           continue
         }
+        this.notify('leave', run)
         this.remove(run)
         this.index = last ? 0 : this.index + 1
         pending.push({ run: this.open(this.order[this.index]!, {}, 0, true), elapsed: rest })
         continue
       }
+      if (run.closesAt === null) this.notify('leave', run)
       this.remove(run)
       const queue = this.queues.get(run.scene.id)
       if (!run.sequenced && queue?.length) pending.push({ run: this.open(run.scene, queue.shift()!), elapsed: rest })
