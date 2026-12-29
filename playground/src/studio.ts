@@ -185,13 +185,13 @@ export function createStudio(inFrame = false) {
     const sources = sourceKey(next)
     const result = await compile(next, sources)
     const position = keepPosition && bundle.value && state.value && readPosition(bundle.value.document, state.value, opened)
+    // Retry failed previews, and restart when the user explicitly opens a document.
+    const unchanged = keepPosition && !!player && !loadFailed && !failures.value.length && sameBundle(result)
     const rename = sceneRename(edit)
     if (position && rename) {
       if (position.current?.scene === rename.from) position.current.scene = rename.to
       for (const item of position.open) if (item.scene === rename.from) item.scene = rename.to
     }
-    // Retry failed previews, and restart when the user explicitly opens a document.
-    const unchanged = keepPosition && !!player && !loadFailed && !failures.value.length && sameBundle(result)
     failures.value = []
     if (!player) {
       player = await createPlayer(container, result)
