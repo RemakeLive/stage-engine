@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { t } from './i18n.ts'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { exitLength, motionLength, type Layer, type Motion } from '../../src/index.ts'
 import { labelOf } from './colors.ts'
 import type { Studio } from './studio.ts'
 
 const { studio } = defineProps<{ studio: Studio }>()
-const { document, selection, run, state, locked } = studio
+const { document, selection, run, state, locked, loading, projectRevision } = studio
 const tracks = ref<HTMLElement>()
 watch([tracks, () => selection.scene, () => selection.layer, () => selection.motion], () => {
   const row = tracks.value?.querySelector('.track.chosen')
@@ -15,6 +15,9 @@ watch([tracks, () => selection.scene, () => selection.layer, () => selection.mot
 }, { flush: 'post' })
 type Edge = 'move' | 'start' | 'end'
 const drag = shallowRef<{ source: Layer; preview: Layer; changes: object }>()
+let cancelGesture: (() => void) | undefined
+watch([document, loading, projectRevision, () => selection.scene], () => cancelGesture?.(), { flush: 'sync' })
+onBeforeUnmount(() => cancelGesture?.())
 
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
 const length = computed(() => {
@@ -122,41 +125,58 @@ function preview(layer: Layer, motion: number | null, edge: Edge, delta: number)
 }
 
 function grab(event: PointerEvent, layer: Layer, motion: number | null, edge: Edge) {
-  if (event.button || !event.isPrimary) return
+  if (event.button || !event.isPrimary || cancelGesture || loading.value) return
   const place = { scene: selection.scene, layer: layer.id }
-  const origin = event.clientX
-  const fixed = locked.has(`${selection.scene}/${layer.id}`)
+  const { clientX: origin, pointerId } = event
+  const lockKey = `${place.scene}/${place.layer}`
+  const source = document.value
+  const project = projectRevision.value
   const scale = length.value / tracks.value!.clientWidth
   const target = event.currentTarget as HTMLElement
-  target.setPointerCapture(event.pointerId)
-  const move = ({ clientX }: PointerEvent) => {
-    if (fixed || (!drag.value && Math.abs(clientX - origin) <= 3)) return
+  const valid = () => cancelGesture === cancel && !loading.value && document.value === source &&
+    projectRevision.value === project && selection.scene === place.scene
+
+  function move({ clientX, pointerId: pointer }: PointerEvent) {
+    if (pointer !== pointerId || locked.has(lockKey) || (!drag.value && Math.abs(clientX - origin) <= 3)) return
     drag.value = preview(layer, motion, edge, Math.round(((clientX - origin) * scale) / 50) * 50)
   }
-  const finish = async () => {
-    target.removeEventListener('pointercancel', cancel)
+  function release() {
     target.removeEventListener('pointermove', move)
-    if (!target.isConnected || scene.value?.id !== place.scene) {
-      drag.value = undefined
-      return
-    }
-    // Expanding a motion row on pointerdown would move the clip during the drag.
-    if (selection.layer !== layer.id || selection.motion !== motion) run('select', { ...place, ...(motion !== null && { motion }) })
-    const draft = drag.value
-    if (!draft || draft.source !== layer) return
-    const { changes } = draft
-    if (motion !== null) await run('update_motion', { ...place, index: motion, changes })
-    else await run('update_layer', { ...place, changes })
-    if (drag.value === draft) drag.value = undefined
+    target.removeEventListener('pointerup', finish)
+    target.removeEventListener('pointercancel', interrupt)
+    target.removeEventListener('lostpointercapture', interrupt)
+    if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId)
   }
   function cancel() {
-    target.removeEventListener('pointermove', move)
-    target.removeEventListener('lostpointercapture', finish)
+    release()
+    cancelGesture = undefined
     drag.value = undefined
   }
-  target.addEventListener('pointercancel', cancel, { once: true })
+  function interrupt(event: PointerEvent) {
+    if (event.pointerId === pointerId) cancel()
+  }
+  async function finish(event: PointerEvent) {
+    if (event.pointerId !== pointerId) return
+    release()
+    if (!valid() || !target.isConnected) return cancel()
+    // Expanding a motion row on pointerdown would move the clip during the drag.
+    const selected = selection.layer === layer.id && selection.motion === motion
+    const selecting = selected ? undefined : run('select', { ...place, ...(motion !== null && { motion }) }, valid)
+    const changes = drag.value?.changes
+    if (changes && !locked.has(lockKey)) {
+      const editable = () => valid() && !locked.has(lockKey)
+      if (motion !== null) await run('update_motion', { ...place, index: motion, changes }, editable)
+      else await run('update_layer', { ...place, changes }, editable)
+    } else await selecting
+    if (cancelGesture === cancel) cancel()
+  }
+
+  target.setPointerCapture(pointerId)
+  cancelGesture = cancel
   target.addEventListener('pointermove', move)
-  target.addEventListener('lostpointercapture', finish, { once: true })
+  target.addEventListener('pointerup', finish)
+  target.addEventListener('pointercancel', interrupt)
+  target.addEventListener('lostpointercapture', interrupt)
 }
 
 // A closed scene reads as zero. Native range controls emit no input
@@ -252,7 +272,7 @@ const targetOf = (motion: Motion) => motion.target ?? t('capa')
 .seekable input::-moz-range-thumb { width: 1px }
 .seekable:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px }
 .track { position: relative; border-top: 1px solid var(--line) }
-.clip, .motion { scroll-margin-top: 30px; position: absolute; overflow: hidden; border-radius: 3px; cursor: grab; touch-action: none; white-space: nowrap }
+.clip, .motion { scroll-margin-top: 30px; position: absolute; overflow: hidden; border-radius: 3px; cursor: grab; touch-action: pan-y; white-space: nowrap }
 .clip {
   top: 5px;
   height: 25px;
