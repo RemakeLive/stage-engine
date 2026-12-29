@@ -1,0 +1,177 @@
+import { expect, test, type Page } from '@playwright/test'
+
+const command = (page: Page, name: string, args: object = {}) =>
+  page.evaluate(({ name, args }) => (window as any).stageControl.execute(name, args), { name, args })
+
+async function openProject(page: Page, x: number, y: number) {
+  await command(page, 'set_document', { document: {
+    version: 1, width: 800, height: 600,
+    components: { Box: { source: '<template><div style="background:red"></div></template>' } },
+    scenes: [{ id: 'main', duration: 5000, layers: [{ id: 'box', component: 'Box', x, y, width: 200, height: 100 }] }],
+    sequence: { scenes: ['main'] },
+  } })
+  await command(page, 'pause')
+  await expect(page.frameLocator('.stage iframe').locator('[data-layer=box]')).toHaveCSS('left', `${x}px`)
+}
+
+async function points(page: Page) {
+  const rect = (await page.locator('.stage iframe').boundingBox())!
+  return (x: number, y: number) => [rect.x + x * rect.width / 800, rect.y + y * rect.height / 600] as const
+}
+
+const position = async (page: Page) => {
+  const { scenes } = await command(page, 'get_document')
+  const { x, y } = scenes[0].layers[0]
+  return { x, y }
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  await openProject(page, 100, 105)
+})
+
+test('releasing a drag cannot edit another project with the same scene and layer IDs', async ({ page }) => {
+  const point = await points(page)
+  const measure = page.locator('.canvas .measure')
+  await page.mouse.move(...point(200, 155))
+  await page.mouse.down()
+  await page.mouse.move(...point(270, 185))
+  await expect(measure).toBeVisible()
+  await openProject(page, 400, 250)
+  await expect(measure).toHaveCount(0)
+  await page.mouse.up()
+  expect(await position(page)).toEqual({ x: 400, y: 250 })
+  await command(page, 'undo')
+  expect(await position(page)).toEqual({ x: 100, y: 105 })
+})
+
+test('a drag queued behind cross-project undo cannot commit into the restored project', async ({ page }) => {
+  await openProject(page, 400, 250)
+  const point = await points(page)
+  await page.mouse.move(...point(500, 300))
+  await page.mouse.down()
+  await page.mouse.move(...point(570, 330))
+  await expect(page.locator('.canvas .measure')).toBeVisible()
+  await page.evaluate(() => {
+    // Queue undo from the capture phase, before canvas handles this pointer-up.
+    document.addEventListener('pointerup', () => {
+      void (window as any).stageControl.execute('undo')
+    }, { capture: true, once: true })
+  })
+  await page.mouse.up()
+  expect(await position(page)).toEqual({ x: 100, y: 105 })
+  expect((await command(page, 'get_state')).canRedo).toBe(true)
+})
+
+test('editing the placement of another layer restores the active drag preview', async ({ page }) => {
+  await command(page, 'add_layer', { scene: 'main', layer: {
+    id: 'other', component: 'Box', x: 600, y: 400, width: 100, height: 80,
+  } })
+  const point = await points(page)
+  const frame = page.frameLocator('.stage iframe')
+  const layer = frame.locator('[data-layer=box]')
+  const measure = page.locator('.canvas .measure')
+  await page.mouse.move(...point(200, 155))
+  await page.mouse.down()
+  await page.mouse.move(...point(270, 185))
+  await expect(measure).toBeVisible()
+  await expect(layer).not.toHaveCSS('left', '100px')
+
+  await command(page, 'update_layer', { scene: 'main', layer: 'other', changes: { x: 625 } })
+  await expect(measure).toHaveCount(0)
+  await expect(layer).toHaveCSS('left', '100px')
+  await expect(layer).toHaveCSS('top', '105px')
+  await expect(frame.locator('[data-layer=other]')).toHaveCSS('left', '625px')
+  await page.mouse.up()
+  expect(await position(page)).toEqual({ x: 100, y: 105 })
+})
+
+test.describe('touch', () => {
+  test.use({ hasTouch: true })
+
+  test('a second finger cannot move the layer and cancelling restores the preview without an edit', async ({ page }) => {
+    const cdp = await page.context().newCDPSession(page)
+    const point = await points(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', fingers: [number, number, number][] = []) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: fingers.map(([px, py, id]) => {
+        const [x, y] = point(px, py)
+        return { x, y, id }
+      }) })
+    const measure = page.locator('.canvas .measure')
+    const layer = page.frameLocator('.stage iframe').locator('[data-layer=box]')
+    await touch('touchStart', [[200, 155, 1]])
+    await touch('touchMove', [[240, 155, 1]])
+    await expect(measure).toHaveText(/^1(39|40|41), 105/)
+    const first = await measure.textContent()
+    await touch('touchStart', [[240, 155, 1], [450, 255, 2]])
+    await touch('touchMove', [[240, 155, 1], [500, 255, 2]])
+    await expect(measure).toHaveText(first!)
+    await touch('touchEnd')
+    await expect(measure).toHaveCount(0)
+    const moved = await position(page)
+    expect(moved.x).toBeGreaterThanOrEqual(139)
+    expect(moved.x).toBeLessThanOrEqual(141)
+
+    await touch('touchStart', [[240, 155, 1]])
+    await touch('touchMove', [[300, 215, 1]])
+    await expect(measure).toBeVisible()
+    await expect(layer).not.toHaveCSS('left', `${moved.x}px`)
+    await touch('touchCancel')
+    await expect(measure).toHaveCount(0)
+    await expect(layer).toHaveCSS('left', `${moved.x}px`)
+    expect(await position(page)).toEqual(moved)
+    await command(page, 'undo')
+    expect(await position(page)).toEqual({ x: 100, y: 105 })
+  })
+})
+
+test.describe('mobile canvas at high zoom', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('swipes pan blank canvas and the hand can pan over a layer', async ({ page }) => {
+    const zoom = page.getByRole('button', { name: 'Acercar', exact: true })
+    for (let i = 0; i < 12; i++) await zoom.tap()
+    const view = page.locator('.viewport')
+    const point = await points(page)
+    const cdp = await page.context().newCDPSession(page)
+    const scroll = () => view.evaluate(el => [el.scrollLeft, el.scrollTop])
+    const resetScroll = () => view.evaluate(el => el.scrollTo(0, 0))
+    const hand = page.getByRole('button', { name: 'Desplazar el lienzo', exact: true })
+    const chosen = page.locator('.canvas .box.chosen span')
+    const swipe = async ([x, y]: readonly [number, number], dx: number, dy: number) => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx, y: y + dy, id: 1 }] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    }
+
+    await command(page, 'select', { scene: 'main', layer: 'box' })
+    await expect(chosen).toHaveText('box')
+    await hand.tap()
+    await expect(hand).toHaveAttribute('aria-pressed', 'true')
+    await hand.press('Enter')
+    expect(await scroll()).toEqual([0, 0])
+    await swipe(point(140, 60), -85, -55)
+    await expect.poll(scroll).toEqual([85, 55])
+    await expect(chosen).toHaveText('box')
+
+    await resetScroll()
+    await hand.press('Enter')
+    await expect(hand).toHaveAttribute('aria-pressed', 'true')
+    await swipe(point(140, 145), -90, -70)
+    await expect.poll(scroll).toEqual([90, 70])
+    expect(await position(page)).toEqual({ x: 100, y: 105 })
+    await expect(chosen).toHaveText('box')
+
+    await resetScroll()
+    await hand.press('Enter')
+    await swipe(point(140, 145), 75, 0)
+    await expect.poll(async () => (await position(page)).x).toBeGreaterThan(125)
+    expect(await scroll()).toEqual([0, 0])
+    await hand.press('Enter')
+    await page.getByRole('button', { name: 'Ajustar al espacio', exact: true }).press('Enter')
+    await expect(hand).toHaveCount(0)
+    await zoom.press('Enter')
+    await expect(hand).toHaveAttribute('aria-pressed', 'false')
+  })
+})

@@ -55,3 +55,42 @@ onMounted(() => dots.value.getContext('2d').fillRect(0, 0, 400, 600))
   await expect(chosen).toHaveText('lake')
   await expect(canvas.contentFrame().locator('[data-layer=lake]')).toHaveCSS('left', /^(59|60|61)px$/)
 })
+
+test('CSS borders pick the transformed painted edge and pass through the interior and transparent sides', async ({ page }) => {
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  await page.evaluate(async () => {
+    const { execute } = (window as any).stageControl
+    await execute('set_document', { document: {
+      version: 1, width: 800, height: 600,
+      components: {
+        Base: { source: '<template><div style="background:#157"></div></template>' },
+        Frame: { source: '<template><div style="box-sizing:border-box;border:20px solid red;border-right-color:color(srgb 1 0 0 / 0)"></div></template>' },
+      },
+      scenes: [{ id: 'main', duration: 5000, layers: [
+        { id: 'base', component: 'Base' },
+        { id: 'frame', component: 'Frame', x: 100, y: 100, width: 200, height: 140, rotate: 90, scale: 0.8 },
+      ] }],
+      sequence: { scenes: ['main'] },
+    } })
+    await execute('pause')
+  })
+  const canvas = page.locator('.stage iframe')
+  const frame = canvas.contentFrame().locator('[data-layer=frame]')
+  await expect(frame).toBeVisible()
+  const rect = (await canvas.boundingBox())!
+  const point = (x: number, y: number) => [rect.x + x * rect.width / 800, rect.y + y * rect.height / 600] as const
+  const chosen = page.locator('.canvas .box.chosen span')
+
+  await page.mouse.click(...point(200, 170)) // Transparent interior.
+  await expect(chosen).toHaveText('base')
+  await page.mouse.click(...point(200, 240)) // Transparent right border, now on the bottom.
+  await expect(chosen).toHaveText('base')
+  await page.mouse.move(...point(200, 100)) // Red left border, now on top.
+  await page.mouse.down()
+  await page.mouse.move(...point(250, 100))
+  await expect(chosen).toHaveText('frame')
+  await page.mouse.up()
+  await expect(frame).toHaveCSS('left', /^(149|150|151)px$/)
+  await expect(canvas.contentFrame().locator('[data-layer=base]')).toHaveCSS('left', '0px')
+})
