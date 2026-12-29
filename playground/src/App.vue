@@ -243,10 +243,9 @@ async function shortcut(event: KeyboardEvent) {
   } else if (place && key.startsWith('arrow') && !(event.target as HTMLElement).closest('button')) {
     event.preventDefault()
     event.stopImmediatePropagation()
-    const layer = scene.value!.layers.find(row => row.id === place.layer)!
     const axis = key === 'arrowleft' || key === 'arrowright' ? 'x' : 'y'
     const step = (key === 'arrowleft' || key === 'arrowup' ? -1 : 1) * (event.shiftKey ? 10 : 1)
-    run('update_layer', { ...place, changes: { [axis]: (layer[axis] ?? 0) + step } })
+    run('nudge_layer', { ...place, axis, delta: step })
   } else if (key === ' ' && !document.value.sequence && !(event.target as HTMLElement).closest('button')) {
     event.preventDefault()
     toggle()

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from './i18n.ts'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { exitLength, motionLength, type Layer, type Motion } from '../../src/index.ts'
 import { labelOf } from './colors.ts'
 import type { Studio } from './studio.ts'
@@ -13,7 +13,8 @@ watch([tracks, () => selection.scene, () => selection.layer, () => selection.mot
   const target = row?.querySelector('.motion.selected') ?? row?.querySelector('.clip')
   target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }, { flush: 'post' })
-const drag = ref<{ layer: string; motion: number | null; edge: 'move' | 'start' | 'end'; delta: number }>()
+type Edge = 'move' | 'start' | 'end'
+const drag = shallowRef<{ source: Layer; preview: Layer; changes: object }>()
 
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
 const length = computed(() => {
@@ -26,7 +27,9 @@ const now = computed(() => {
   const active = state.value?.active.findLast(item => item.scene === scene.value?.id)
   return active ? Math.min(active.time, length.value) : null
 })
-const layers = computed(() => [...(scene.value?.layers ?? [])].reverse())
+const layers = computed(() => (scene.value?.layers ?? []).map(layer =>
+  drag.value?.source === layer ? drag.value.preview : layer
+).reverse())
 const width = ref(0)
 watch(tracks, (element, _, cleanup) => {
   if (!element) return
@@ -53,26 +56,62 @@ const marks = computed(() => {
   })
 })
 
-const bounds = (layer: Layer) => {
-  let start = layer.start ?? 0
-  let end = Math.min(layer.end ?? length.value, length.value)
-  if (drag.value?.layer === layer.id && drag.value.motion === null) {
-    if (drag.value.edge !== 'end') start = Math.max(0, start + drag.value.delta)
-    if (drag.value.edge !== 'start') end += drag.value.delta
-  }
-  return { start, end }
-}
+const bounds = (layer: Layer) => ({
+  start: layer.start ?? 0,
+  end: Math.min(layer.end ?? length.value, length.value),
+})
 
-function motionBounds(layer: Layer, motion: Motion, index: number) {
+function motionBounds(layer: Layer, motion: Motion) {
   const { start, end } = bounds(layer)
-  const moving = drag.value?.layer === layer.id && drag.value.motion === index ? drag.value : undefined
-  const delay = (motion.delay ?? 0) + (moving?.edge === 'move' ? moving.delta : 0)
-  const span = (motion.repeat === 'infinite' ? end - start - delay : motionLength(motion) - (motion.delay ?? 0)) + (moving?.edge === 'end' ? moving.delta : 0)
-  const from = (motion.at === 'end' ? end - exitLength(layer) : start) + Math.max(0, delay)
+  const delay = motion.delay ?? 0
+  const span = motion.repeat === 'infinite' ? end - start - delay : motionLength(motion) - delay
+  const from = (motion.at === 'end' ? end - exitLength(layer) : start) + delay
   return { left: percent(from), width: percent(Math.max(20, span)) }
 }
 
-function grab(event: PointerEvent, layer: Layer, motion: number | null, edge: 'move' | 'start' | 'end') {
+function clipChanges(layer: Layer, edge: Edge, delta: number) {
+  const { start, end } = bounds(layer)
+  if (edge === 'end') {
+    const next = Math.max(start + 50, end + delta)
+    return next === end ? undefined : { end: next }
+  }
+  if (edge === 'start') {
+    const next = Math.max(0, Math.min(start + delta, end - 50))
+    return next === start ? undefined : { start: next }
+  }
+  // Both endpoints must travel the same distance, even at the origin.
+  const distance = Math.max(-start, delta)
+  if (distance) return { start: start + distance, ...(layer.end !== undefined && { end: layer.end + distance }) }
+}
+
+function motionChanges(motion: Motion, edge: Edge, delta: number) {
+  if (edge === 'move') {
+    const delay = Math.max(0, (motion.delay ?? 0) + delta)
+    return delay === (motion.delay ?? 0) ? undefined : { delay }
+  }
+  // The handle controls the whole bar. Spread is fixed and duration is per iteration.
+  if (motion.repeat === 'infinite') return
+  const duration = Math.max(50, motion.duration + delta / (motion.repeat ?? 1))
+  if (duration !== motion.duration) return { duration }
+}
+
+// Keep a single patch for both the live preview and the eventual command.
+function preview(layer: Layer, motion: number | null, edge: Edge, delta: number) {
+  if (!delta) return
+  if (motion === null) {
+    const changes = clipChanges(layer, edge, delta)
+    if (changes) return { source: layer, preview: { ...layer, ...changes }, changes }
+    return
+  }
+  const motions = [...layer.motions!]
+  const row = motions[motion]!
+  const changes = motionChanges(row, edge, delta)
+  if (!changes) return
+  motions[motion] = { ...row, ...changes }
+  return { source: layer, preview: { ...layer, motions }, changes }
+}
+
+function grab(event: PointerEvent, layer: Layer, motion: number | null, edge: Edge) {
   if (event.button || !event.isPrimary) return
   const place = { scene: selection.scene, layer: layer.id }
   const origin = event.clientX
@@ -81,7 +120,8 @@ function grab(event: PointerEvent, layer: Layer, motion: number | null, edge: 'm
   const target = event.currentTarget as HTMLElement
   target.setPointerCapture(event.pointerId)
   const move = ({ clientX }: PointerEvent) => {
-    if (!fixed && (drag.value || Math.abs(clientX - origin) > 3)) drag.value = { layer: layer.id, motion, edge, delta: Math.round(((clientX - origin) * scale) / 50) * 50 }
+    if (fixed || (!drag.value && Math.abs(clientX - origin) <= 3)) return
+    drag.value = preview(layer, motion, edge, Math.round(((clientX - origin) * scale) / 50) * 50)
   }
   const finish = async () => {
     target.removeEventListener('pointercancel', cancel)
@@ -90,18 +130,14 @@ function grab(event: PointerEvent, layer: Layer, motion: number | null, edge: 'm
       drag.value = undefined
       return
     }
-    const { delta = 0 } = drag.value ?? {}
     // Expanding a motion row on pointerdown would move the clip during the drag.
     if (selection.layer !== layer.id || selection.motion !== motion) run('select', { ...place, ...(motion !== null && { motion }) })
-    if (delta && motion !== null) {
-      const row = layer.motions![motion]!
-      await run('update_motion', { ...place, index: motion, changes: edge === 'move' ? { delay: Math.max(0, (row.delay ?? 0) + delta) } : { duration: Math.max(50, row.duration + delta) } })
-    } else if (delta) {
-      const { start, end } = bounds(layer)
-      const kept = layer.end === undefined && edge !== 'end'
-      await run('update_layer', { ...place, changes: { ...(edge !== 'end' && { start }), ...(!kept && edge !== 'start' && { end: Math.max(start + 50, end) }) } })
-    }
-    drag.value = undefined
+    const draft = drag.value
+    if (!draft || draft.source !== layer) return
+    const { changes } = draft
+    if (motion !== null) await run('update_motion', { ...place, index: motion, changes })
+    else await run('update_layer', { ...place, changes })
+    if (drag.value === draft) drag.value = undefined
   }
   function cancel() {
     target.removeEventListener('pointermove', move)
@@ -144,8 +180,8 @@ const targetOf = (motion: Motion) => motion.target ?? t('capa')
           <span :title="layer.name ?? layer.id">{{ layer.name ?? layer.id }}</span>
           <i class="edge" @pointerdown.stop="grab($event, layer, null, 'start')" /><i class="edge end" @pointerdown.stop="grab($event, layer, null, 'end')" />
         </div>
-        <div v-for="(motion, i) in layer.motions" :key="i" class="motion" :class="{ selected: selection.layer === layer.id && selection.motion === i, exit: motion.at === 'end', step: typeof motion.at === 'number' }" :style="{ ...(selection.layer === layer.id && { top: `${34 + i * 26}px` }), ...motionBounds(layer, motion, i) }" :title="`${targetOf(motion)}: ${Object.keys(motion.properties).join(', ')}`" @pointerdown="grab($event, layer, i, 'move')">
-          <template v-if="selection.layer === layer.id"><span>{{ typeof motion.at === 'number' ? `${motion.at} · ` : '' }}{{ targetOf(motion) }} <small>{{ Object.keys(motion.properties).join(', ') }}</small></span><i class="edge end" @pointerdown.stop="grab($event, layer, i, 'end')" /></template>
+        <div v-for="(motion, i) in layer.motions" :key="i" class="motion" :class="{ selected: selection.layer === layer.id && selection.motion === i, exit: motion.at === 'end', step: typeof motion.at === 'number' }" :style="{ ...(selection.layer === layer.id && { top: `${34 + i * 26}px` }), ...motionBounds(layer, motion) }" :title="`${targetOf(motion)}: ${Object.keys(motion.properties).join(', ')}`" @pointerdown="grab($event, layer, i, 'move')">
+          <template v-if="selection.layer === layer.id"><span>{{ typeof motion.at === 'number' ? `${motion.at} · ` : '' }}{{ targetOf(motion) }} <small>{{ Object.keys(motion.properties).join(', ') }}</small></span><i v-if="motion.repeat !== 'infinite'" class="edge end" @pointerdown.stop="grab($event, layer, i, 'end')" /></template>
         </div>
       </div>
       <div v-if="now !== null" class="head" :style="{ left: percent(now) }" />

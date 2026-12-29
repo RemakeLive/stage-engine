@@ -66,8 +66,16 @@ const nameOf = (name: unknown) => translated(propNames[String(name)], String(nam
 const isNumber = (value: unknown) => typeof value === 'number'
 /** Moves the layer against one side, or the centre, of the canvas. */
 function align(axis: 'x' | 'y', at: number) {
-  const length = axis === 'x' ? 'width' : 'height'
-  updateLayer({ [axis]: Math.round((document.value[length] - (layer.value![length] ?? document.value[length])) * at) })
+  const size = axis === 'x' ? 'width' : 'height'
+  const cross = axis === 'x' ? 'height' : 'width'
+  const row = layer.value!
+  const length = row[size] ?? document.value[size]
+  const other = row[cross] ?? document.value[cross]
+  // Rotation and scale act around the centre of the original box.
+  const radians = (row.rotate ?? 0) * Math.PI / 180
+  const span = (row.scale ?? 1) * (length * Math.abs(Math.cos(radians)) + other * Math.abs(Math.sin(radians)))
+  const center = document.value[size] * at + span * (0.5 - at)
+  updateLayer({ [axis]: Math.round(center - length / 2) })
 }
 const alignButtons = [['x', 0, 'Alinear a la izquierda', AlignStartVertical], ['x', 0.5, 'Centrar en horizontal', AlignCenterVertical], ['x', 1, 'Alinear a la derecha', AlignEndVertical], ['y', 0, 'Alinear arriba', AlignStartHorizontal], ['y', 0.5, 'Centrar en vertical', AlignCenterHorizontal], ['y', 1, 'Alinear abajo', AlignEndHorizontal]] as const
 const preview = (changes: object) => studio.place(scene.value!.id, layer.value!.id, { ...layer.value!, ...changes })
@@ -79,6 +87,21 @@ const stopOf = (stop: MotionValue | MotionStop): MotionStop => (typeof stop === 
 function setStops(name: string, stops: Array<MotionValue | MotionStop> | null) {
   const { [name]: _, ...rest } = motion.value!.properties
   updateMotion({ properties: stops ? { ...motion.value!.properties, [name]: stops } : rest })
+}
+function addProperty(event: Event) {
+  const track = view === 'motion'
+  const field = track ? propertyName : propName
+  const name = field.value.trim()
+  if (!name) return
+  const properties = track ? motion.value!.properties : layer.value!.props
+  if (properties && Object.hasOwn(properties, name)) {
+    const form = event.currentTarget as HTMLFormElement
+    const row = form.parentElement!.querySelector(`[data-property="${CSS.escape(name)}"]`)
+    row?.querySelector<HTMLElement>(track ? '.stop input:nth-child(2)' : 'input:not([tabindex="-1"]), textarea')?.focus()
+    studio.error.value = t('Ya existe la propiedad {name}', { name })
+  } else if (track) setStops(name, [0, 1])
+  else updateLayer({ props: { [name]: '' } })
+  field.value = ''
 }
 function setStop(name: string, index: number, changes: Partial<Record<keyof MotionStop, unknown>>) {
   const stops = [...motion.value!.properties[name]!]
@@ -111,7 +134,7 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
       <Field :label="t('Ida y vuelta')" type="checkbox" :value="motion.alternate" @change="updateMotion({ alternate: $event })" />
     </div>
     <h3>{{ t('Fotogramas') }}</h3>
-    <div v-for="(stops, name) in motion.properties" :key="name" class="keys">
+    <div v-for="(stops, name) in motion.properties" :key="name" class="keys" :data-property="name">
       <header><b>{{ translated(shownProperties[name], String(name)) }}</b><code v-if="shownProperties[name]">{{ name }}</code><button class="icon" :aria-label="t('Añadir valor a {name}', { name: String(name) })" :title="t('Añadir valor')" @click="setStops(String(name), [...stops, stopOf(stops.at(-1)!).value])"><Plus /></button><button class="icon" :aria-label="t('Eliminar {name}', { name: String(name) })" :title="t('Eliminar propiedad')" @click="setStops(String(name), null)"><Trash2 /></button></header>
       <div v-for="(stop, i) in stops" :key="i" class="stop">
         <input :aria-label="t('Posición de {name} {index}', { name: String(name), index: i + 1 })" type="number" min="0" max="1" step="0.05" :placeholder="(i / Math.max(1, stops.length - 1)).toFixed(2)" :value="stopOf(stop).offset" @change="setStop(String(name), i, { offset: ($event.target as HTMLInputElement).value === '' ? null : Number(($event.target as HTMLInputElement).value) })">
@@ -119,7 +142,7 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
         <button class="icon" :disabled="stops.length < 3" :aria-label="t('Quitar {name} {index}', { name: String(name), index: i + 1 })" :title="t('Quitar')" @click="setStops(String(name), stops.filter((_, n) => n !== i))"><X /></button>
       </div>
     </div>
-    <form class="adder" @submit.prevent="setStops(propertyName, [0, 1]); propertyName = ''">
+    <form class="adder" @submit.prevent="addProperty">
       <input v-model="propertyName" required :aria-label="t('Propiedad nueva')" list="properties" :placeholder="t('Otra propiedad CSS')">
       <datalist id="properties"><option v-for="name in ['x', 'y', 'z', 'scale', 'scaleX', 'scaleY', 'rotate', 'rotateX', 'rotateY', 'skewX', 'skewY', 'opacity', 'blur', 'draw', 'radial', 'color', 'background-color', 'border-radius', 'letter-spacing', 'font-stretch', 'clipPath']" :key="name" :value="name" /></datalist>
       <button class="icon" :aria-label="t('Añadir propiedad')" :title="t('Añadir propiedad')"><Plus /></button>
@@ -148,7 +171,7 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
     <details open>
       <summary><h3>{{ t('Contenido') }}</h3><ChevronDown /></summary>
       <p v-if="!Object.keys(layer.props ?? {}).length" class="hint">{{ t('El componente no recibe propiedades.') }}</p>
-      <div v-for="(value, name) in layer.props" :key="name" class="prop" :class="{ linked: binding(value), compact: !binding(value) && (isColor(String(name), value) || isNumber(value)) }">
+      <div v-for="(value, name) in layer.props" :key="name" class="prop" :data-property="name" :class="{ linked: binding(value), compact: !binding(value) && (isColor(String(name), value) || isNumber(value)) }">
         <Field v-if="binding(value)" :label="t('{name}: dato de la señal', { name: nameOf(name) })" :value="binding(value)!.$from" @change="$event && updateLayer({ props: { [name]: { ...binding(value), $from: $event } } })" />
         <Field v-if="binding(value)" :label="t('Si falta')" :value="toText(binding(value)!.default)" @change="updateLayer({ props: { [name]: { $from: binding(value)!.$from, default: fromText($event ?? '') } } })" />
         <Field v-else :label="nameOf(name)" :type="isColor(String(name), value) ? 'color' : isNumber(value) ? 'number' : typeof value === 'object' && value ? 'area' : 'text'" :value="toText(value)" @change="updateLayer({ props: { [name]: typeof value === 'string' ? String($event ?? '') : typeof value === 'number' ? ($event ?? 0) : fromText(String($event ?? '')) } })" />
@@ -157,7 +180,7 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
           <button class="icon" :aria-label="t('Eliminar la propiedad {name}', { name: String(name) })" :title="t('Eliminar propiedad')" @click="updateLayer({ props: { [name]: null } })"><X /></button>
         </span>
       </div>
-      <form class="adder" @submit.prevent="updateLayer({ props: { [propName]: '' } }); propName = ''"><input v-model="propName" required :aria-label="t('Nombre de la propiedad')" :placeholder="t('Otra propiedad')"><button class="icon" :aria-label="t('Añadir propiedad')" :title="t('Añadir propiedad')"><Plus /></button></form>
+      <form class="adder" @submit.prevent="addProperty"><input v-model="propName" required :aria-label="t('Nombre de la propiedad')" :placeholder="t('Otra propiedad')"><button class="icon" :aria-label="t('Añadir propiedad')" :title="t('Añadir propiedad')"><Plus /></button></form>
     </details>
     <details open>
       <summary><h3>{{ t('Posición') }}</h3><ChevronDown /></summary>
