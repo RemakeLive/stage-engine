@@ -26,6 +26,15 @@ describe('motion', () => {
     expect(interpolator('#000', '#fff')(0.5)).toBe('rgba(128, 128, 128, 1)')
   })
 
+  test('does not interpolate digits in custom property names or URLs', () => {
+    expect(interpolator('var(--c1)', 'var(--c2)')(0.5)).toBe('var(--c1)')
+    expect(interpolator('var(--c1)', 'var(--c2)')(1)).toBe('var(--c2)')
+    expect(interpolator('url("a1.png")', 'url("a2.png")')(0.5)).toBe('url("a1.png")')
+    expect(interpolator('url(#fade) blur(0px)', 'url(#fade) blur(10px)')(0.5)).toBe('url(#fade) blur(5px)')
+    expect(interpolator('calc(var(--gap-2) + 10px)', 'calc(var(--gap-2) + 20px)')(0.5)).toBe('calc(var(--gap-2) + 15px)')
+    expect(interpolator('path("M0-10L10 0")', 'path("M10-20L20 0")')(0.5)).toBe('path("M5-15L15 0")')
+  })
+
   test('repeats, alternates and distributes elements', () => {
     expect(sample([linear({ repeat: 2 })], 'x', 150)).toBe(50)
     expect(sample([linear({ repeat: 2, alternate: true })], 'x', 175)).toBe(25)
