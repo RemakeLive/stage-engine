@@ -435,8 +435,9 @@ export function createStudio(inFrame = false) {
       const row = layer !== null && findLayer(document.value, { scene, layer })
       if (motion !== null && (!row || !row.motions?.[motion])) throw new Error(`No existe el movimiento ${motion} en la capa "${layer}"`)
       const track = row && motion !== null ? row.motions?.[motion] : undefined
-      objects.choose(track?.channel ? track.target : undefined)
       Object.assign(selection, { scene, layer, motion: layer === null ? null : motion })
+      // Changing the selected layer synchronously clears its old object list.
+      objects.choose(track?.channel ? track.target : undefined)
     },
     play: () => player!.play(),
     pause: () => player!.pause(),
