@@ -65,6 +65,7 @@ const sourceKey = (doc: StageDocument) => JSON.stringify([doc.components, doc.th
 type Preview = Pick<StageBundle, 'components' | 'modules'>
 type Precompiled = { original: StageDocument; artifacts: Preview }
 let opening: Precompiled | undefined
+let bridgePreview: Precompiled | undefined
 let enginePreview: Precompiled | undefined
 
 function precompiledComponent(preview: Precompiled | undefined, id: string, source: string) {
@@ -211,6 +212,13 @@ export function createStudio(inFrame = false) {
         enginePreview = { original, artifacts: (await import('./engine.generated.ts')).default }
         artifacts = editedPreview(enginePreview, next)
       }
+    }
+    if (!artifacts && import.meta.env.PROD && Object.hasOwn(next.components, 'Bridge')) {
+      bridgePreview ??= {
+        original: (await import('../../examples/bridge/document.ts')).default,
+        artifacts: (await import('./bridge.generated.ts')).default,
+      }
+      artifacts = editedPreview(bridgePreview, next)
     }
     if (artifacts) {
       const { components, theme, ...scene } = validateDocument(next)
@@ -619,7 +627,7 @@ export function createStudio(inFrame = false) {
   return {
     audioEnabled, volume,
     prepareCompiler(id: string, source: string) {
-      if (precompiledComponent(opening, id, source) || precompiledComponent(enginePreview, id, source)) return
+      if (precompiledComponent(opening, id, source) || precompiledComponent(enginePreview, id, source) || precompiledComponent(bridgePreview, id, source)) return
       if (!compiler) warming = warmup()
     },
     async enableAudio() {

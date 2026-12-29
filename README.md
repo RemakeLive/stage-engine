@@ -84,6 +84,15 @@ Open `/#webgl`, enable audio and press **Simular sismo**. The 26-second scene lo
 
 To expose a manual signal in a standalone export, pass `samples: [{ signal: 'quake', button: 'Simular sismo', data: { magnitude: 5.4 } }]` to `exportHtml`. Samples without `button` stay hidden. `#demo` still cycles automatically.
 
+### Dos orillas
+
+Open `/#bridge` to edit a 10-second portrait story, or play `bridge.html` after
+a production build. Sol and Bit activate two pressure plates, build a bridge
+and cross it together. Select either character to change its colors. Edit the
+three caption strings in the layer properties. The four motion channels drive
+both jumps, the bridge and the crossing. Retiming a jump delays the bridge
+until both characters have landed. Reduced motion holds the reunion pose.
+
 ### Engine build
 
 [Watch the motor](https://remakelive.github.io/stage-engine/engine.html) or [open its Vue source in Stage](https://remakelive.github.io/stage-engine/#engine). The 5.4 s cycle assembles twelve mechanisms, nine housing panels and thirty cooling fins. Pause at 1500 ms for the gear train, 2700 ms for the closed case or 4717 ms for the separated optics. The WebGL 2 component derives each pose from `onFrame`, so a seek works in either direction. Reduced motion shows the assembled motor.

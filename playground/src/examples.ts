@@ -21,6 +21,7 @@ function lazy(title: string, load: () => Promise<{ default: StageDocument; sampl
 
 export const examples: Record<string, GalleryItem> = {
   engine: lazy('Engine build', () => import('../../examples/engine/document.ts')),
+  bridge: lazy('Dos orillas', () => import('../../examples/bridge/document.ts')),
   impact: lazy('Resonancia', () => import('../../examples/impact/document.ts')),
   music: lazy('Órbita', () => import('../../examples/music/document.ts')),
   animation: { document: animation, samples: [] },

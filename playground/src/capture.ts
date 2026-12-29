@@ -79,7 +79,7 @@ async function thumbnails() {
       },
     }
   }
-  const moments: Record<string, [scene: string, time?: number, step?: number, also?: string]> = { engine: ['engine', 2700], impact: ['arena', 2800], music: ['session', 3000], animation: ['name', 2300], overlay: ['alert', undefined, 0, 'live'], presentation: ['cover', 3000], webgl: ['volcano', 19200], yoru: ['main', 13500], nadir: ['expedition', 6000] }
+  const moments: Record<string, [scene: string, time?: number, step?: number, also?: string]> = { engine: ['engine', 2700], bridge: ['crossing', 8050], impact: ['arena', 2800], music: ['session', 3000], animation: ['name', 2300], overlay: ['alert', undefined, 0, 'live'], presentation: ['cover', 3000], webgl: ['volcano', 19200], yoru: ['main', 13500], nadir: ['expedition', 6000] }
   for (const name of Object.keys(examples)) {
     const { document } = await loadExample(name)
     const [scene, time, step, also] = moments[name]!
@@ -87,6 +87,13 @@ async function thumbnails() {
     if (name === 'overlay') preview.background = '#3d4b63'
     // The gallery crops to 16:9. Keep the motor's original aspect ratio in the player.
     if (name === 'engine') preview.height = preview.width * 9 / 16
+    if (name === 'bridge') {
+      // Crop the centre of the original portrait instead of stretching the actors.
+      preview.height = 608
+      preview.scenes = document.scenes.map(row => ({ ...row,
+        layers: row.layers.map(layer => ({ ...layer, height: document.height, y: (preview.height - document.height) / 2 })),
+      }))
+    }
     pictures[`example-${name}`] = { document: preview, scene, time, step, also }
   }
   const compiler = createWorkerCompiler(new Worker(new URL('../../src/compiler/worker.ts', import.meta.url), { type: 'module' }))
