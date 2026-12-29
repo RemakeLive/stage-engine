@@ -38,6 +38,44 @@ test('Export HTML preserves an error from the field losing focus', async ({ page
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
+test('a rejected JSON import leaves the current project exportable', async ({ page }) => {
+  await open(page, 'animation')
+  const previous = await execute(page, 'get_document', { sources: true })
+  await page.getByLabel('Abrir un documento', { exact: true }).setInputFiles({
+    name: 'invalid-stage.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...previous, width: 0 })),
+  })
+  await expect(page.getByRole('alert')).toContainText('document.width')
+  const html = await exported(page)
+  expect(html.bundle.document.width).toBe(previous.width)
+})
+
+test('editing samples in document.json changes the current project and follows undo and redo', async ({ page }) => {
+  await open(page, 'animation')
+  await execute(page, 'send_signal', { name: 'existing' })
+  const before = (await exported(page)).options.samples
+  const sample = { signal: 'from-draft', button: 'Run from draft', data: { amount: 3 } }
+  await page.getByRole('tab', { name: 'Código' }).click()
+  await page.getByLabel('Archivo', { exact: true }).selectOption('document.json')
+  const source = page.getByLabel('Código fuente')
+  const apply = page.getByRole('button', { name: 'Aplicar' })
+  const edit = async (changes: object) => {
+    await source.fill(JSON.stringify({ ...JSON.parse(await source.inputValue()), ...changes }, null, 2))
+    await apply.click()
+    await expect(apply).toBeDisabled()
+  }
+  await edit({ name: 'Edited without samples' })
+  expect((await exported(page)).options.samples).toEqual(before)
+  await edit({ samples: [sample] })
+  expect((await exported(page)).options.samples).toEqual([sample])
+  await execute(page, 'undo')
+  expect((await exported(page)).options.samples).toEqual(before)
+  await execute(page, 'redo')
+  expect((await exported(page)).options.samples).toEqual([sample])
+  await edit({ samples: [] })
+  expect((await exported(page)).options.samples).toEqual([])
+})
+
 test('sample controls survive unrelated signals and a JSON file round trip', async ({ page, browser }) => {
   test.setTimeout(90_000)
   await open(page, 'webgl')
