@@ -28,8 +28,13 @@ type PlacementEdit = { scene: string; layer: string }
 const normalizeSamples = (samples: SignalSample[] = []): Sample[] => samples.map(({ signal, data, button }) => ({
   signal, data: data === undefined ? {} : data, ...(button !== undefined && { button }),
 }))
-// Only a change of project swaps signal samples. Ordinary edits keep the live session.
-type HistoryEntry = { document: StageDocument; samples?: Sample[]; example?: string; rename?: Edit; placement?: PlacementEdit }
+// Record samples for project switches and explicit edits to the sample list.
+type HistoryEntry = { document: StageDocument; samples?: Sample[]; replaceProject?: true; example?: string; rename?: Edit; placement?: PlacementEdit }
+
+function isDocumentDraft(name: string, args: Args, document: StageDocument) {
+  // Only the in-editor document.json tab passes through the current component map.
+  return name === 'set_document' && args.document?.components === document.components
+}
 
 const placementFields = new Set<string>(['x', 'y', 'width', 'height', 'scale', 'rotate', 'opacity'] satisfies (keyof Placement)[])
 
@@ -312,11 +317,12 @@ export function createStudio(inFrame = false) {
   }
 
   async function transition(next: HistoryEntry, edit = next.rename): Promise<HistoryEntry> {
-    const replacing = next.samples !== undefined
+    const replacing = next.replaceProject === true
     const placement = replacing ? undefined : (next.placement ?? placementEdit(edit))
     const previous: HistoryEntry = {
       document: document.value,
-      ...(replacing && { samples: samples.value, example: currentExample.value }),
+      ...(next.samples !== undefined && { samples: samples.value }),
+      ...(replacing && { replaceProject: true, example: currentExample.value }),
       ...(placement && { placement }),
     }
     // Record the inverse for both directions of travel. Restore the live playhead,
@@ -330,7 +336,7 @@ export function createStudio(inFrame = false) {
     if (!placement || !(await previewPlacement(next.document, placement))) {
       await show(next.document, !replacing, edit)
     }
-    if (next.samples) samples.value = edit?.name === 'set_document' ? normalizeSamples(next.document.samples) : next.samples
+    if (next.samples !== undefined) samples.value = next.samples
     currentExample.value = next.example ?? ''
     validationError.value = ''
     return previous
@@ -383,6 +389,7 @@ export function createStudio(inFrame = false) {
       const example = await loadExample(name)
       await commit({
         document: example.document,
+        replaceProject: true,
         example: name,
         samples: normalizeSamples(example.samples),
       })
@@ -483,11 +490,15 @@ export function createStudio(inFrame = false) {
     }
     const before = document.value
     const next = editDocument(before, name, name === 'add_block' ? { ...args, design: blocks[args.block as BlockName] } : args)
-    // Only the in-editor document.json tab passes through the current component map.
-    const applyingDraft = name === 'set_document' && args.document.components === before.components
+    const applyingDraft = isDocumentDraft(name, args, before)
     if (applyingDraft && next.styles) next.styles = restoreStyles(next.styles, before.styles)
     const replacing = name === 'new_document' || (name === 'set_document' && !applyingDraft)
-    await commit({ document: next, samples: replacing ? [] : undefined }, { name, args })
+    const changesSamples = applyingDraft && JSON.stringify(next.samples) !== JSON.stringify(before.samples)
+    await commit({
+      document: next,
+      ...(replacing && { replaceProject: true }),
+      samples: replacing || changesSamples ? normalizeSamples(next.samples) : undefined,
+    }, { name, args })
     const signal = name === 'add_block' && args.scene === undefined ? blocks[args.block as BlockName].signal : undefined
     if (signal && !samples.value.some(sample => sample.signal === signal.name)) samples.value = [...samples.value, { signal: signal.name, data: signal.data }]
     return { ok: true, state: state.value, failures: failures.value }
@@ -533,7 +544,8 @@ export function createStudio(inFrame = false) {
       entry.error = failure instanceof Error ? failure.message : String(failure)
       if (source === 'user') {
         error.value = entry.error
-        if (failure instanceof DocumentError) validationError.value = entry.error
+        const rejectedImport = name === 'set_document' && !isDocumentDraft(name, args, document.value)
+        if (failure instanceof DocumentError && !rejectedImport) validationError.value = entry.error
       }
       throw failure
     }).finally(() => { entry.done = true })
