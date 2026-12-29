@@ -23,7 +23,7 @@ main { grid-area: canvas; container-type: inline-size }
 
 /* Hide the temporary empty document while the actual project loads.
    Preserve layout so the player's first frame has the right dimensions. */
-.starting :is(.project-title, .outline, .panel, .bottom, .canvas-panel) { visibility: hidden }
+.starting :is(.project-title, .outline, .panel, .code, .bottom, .canvas-panel) { visibility: hidden }
 
 /* Project controls and identity */
 .top { grid-area: top; display: flex; align-items: center; gap: 4px; padding: 0 14px }

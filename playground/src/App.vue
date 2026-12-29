@@ -335,13 +335,13 @@ onBeforeUnmount(() => {
       <button class="primary" :title="t('Exportar HTML')" :aria-label="t('Exportar HTML')" :disabled="!bundle || loadingProject" @click="exportHtml"><Download /><span>{{ t('Exportar HTML') }}</span></button>
     </header>
 
-    <aside class="left" :inert="loadingProject">
+    <aside class="left">
       <nav role="tablist" :aria-label="t('Contenido y biblioteca')">
         <button role="tab" :aria-selected="left === 'layers'" :tabindex="left === 'layers' ? 0 : -1" @click="left = 'layers'"><Layers />{{ t('Capas') }}</button>
         <button role="tab" :aria-selected="left === 'library'" :tabindex="left === 'library' ? 0 : -1" @click="left = 'library'"><LibraryBig />{{ t('Biblioteca') }}</button>
       </nav>
-      <Outline v-if="left === 'layers'" :studio="studio" @code="openCode" @library="openLibrary" />
-      <Library v-else :studio="studio" @added="mobile = 'main'" />
+      <Outline :inert="loadingProject" v-if="left === 'layers'" :studio="studio" @code="openCode" @library="openLibrary" />
+      <Library :inert="loadingProject" v-else :studio="studio" @added="mobile = 'main'" />
     </aside>
 
     <main :aria-busy="loadingProject || busy">
@@ -372,12 +372,12 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <aside class="side" :inert="loadingProject">
+    <aside class="side">
       <nav role="tablist" :aria-label="t('Panel')"><button v-for="[id, label] in tabs" :key="id" role="tab" :aria-selected="tab === id" :tabindex="tab === id ? 0 : -1" @click="tab = id">{{ t(label) }}</button></nav>
-      <Inspector v-if="tab === 'design' || tab === 'motion'" :studio="studio" :view="tab" />
-      <Control v-else-if="tab === 'control'" :studio="studio" :connected="connected" />
+      <Inspector :inert="loadingProject" v-if="tab === 'design' || tab === 'motion'" :studio="studio" :view="tab" />
+      <Control :inert="loadingProject" v-else-if="tab === 'control'" :studio="studio" :connected="connected" />
       <KeepAlive>
-        <Code v-if="tab === 'code'" v-model="file" :studio="studio" @pick="pickFile" @drafts="hasDrafts = $event" />
+        <Code :inert="loadingProject" v-if="tab === 'code'" v-model="file" :studio="studio" @pick="pickFile" @drafts="hasDrafts = $event" />
       </KeepAlive>
     </aside>
 
