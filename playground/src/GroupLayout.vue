@@ -21,10 +21,22 @@ function create() {
   if (layers.length > 1) studio.run('group_layers', { scene: scene.id, layers })
 }
 
-function change(changes: object, scoped: boolean | null = local.value) {
-  const format = key.value, revision = studio.projectRevision.value
-  studio.run('update_group', { scene: scene.id, group: group.value!.id, ...(scoped === null ? { reset: true } : { changes, local: scoped }) },
-    () => key.value === format && revision === studio.projectRevision.value)
+function change(changes?: object) {
+  const target = { scene: scene.id, group: group.value!.id }
+  const member = layer.id, reset = local.value, format = key.value
+  studio.runFieldEdit('update_group', () => {
+    if (studio.selection.scene !== target.scene || studio.selection.layer !== member) return
+    // A preceding size or scope change may still be in flight when a field fires.
+    // Resolve both together from the committed document at the head of the queue.
+    const doc = studio.document.value
+    const current = doc.scenes.find(row => row.id === target.scene)?.groups?.find(row => row.id === target.group)
+    if (!current?.layers.includes(member)) return
+    const scoped = !!current.layouts?.[layoutKey(doc)]
+    if (changes) return { ...target, changes, local: scoped }
+    // Two clicks on the same label must not undo each other or reset another format.
+    if (scoped !== reset || (reset && format !== layoutKey(doc))) return
+    return reset ? { ...target, reset: true } : { ...target, local: true }
+  })
 }
 </script>
 
@@ -36,7 +48,7 @@ function change(changes: object, scoped: boolean | null = local.value) {
         <button v-for="id in group.layers" :key="id" :aria-pressed="id === layer.id"
           @click="studio.run('select', { scene: scene.id, layer: id })">{{ scene.layers.find(row => row.id === id)?.name ?? id }}</button>
       </div>
-      <button class="scope" @click="change({}, local ? null : true)">{{ local ? t('Restablecer grupo en este formato') : t('Ajustar grupo solo en este formato') }}</button>
+      <button class="scope" @click="change()">{{ local ? t('Restablecer grupo en este formato') : t('Ajustar grupo solo en este formato') }}</button>
       <Field type="select" :label="t('Distribución')" :options="[['free', t('Libre')], ['row', t('Horizontal')], ['column', t('Vertical')]]" :value="box.flow ?? 'free'" @change="change({ flow: $event })" />
       <template v-if="box.flow && box.flow !== 'free'">
         <div class="grid">
