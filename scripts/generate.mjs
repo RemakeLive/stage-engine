@@ -1,5 +1,5 @@
 import { build } from 'esbuild'
-import { writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 
 /** Embeds a script as a string, ready to be placed inside an HTML `<script>`. */
 async function embed(entry, output) {
@@ -14,6 +14,12 @@ async function embed(entry, output) {
 export async function generate() {
   await embed('src/player/frame.ts', 'src/player/frame.generated.ts')
   await embed('src/standalone.ts', 'src/standalone.generated.ts')
+  // Keep the studio's standalone ESM bundle and its license available to the CLI offline.
+  const anime = import.meta.resolve('animejs/package.json')
+  const license = await readFile(new URL('LICENSE.md', anime), 'utf8')
+  const source = await readFile(new URL('dist/bundles/anime.esm.min.js', anime), 'utf8')
+  await mkdir('dist', { recursive: true })
+  await writeFile('dist/anime.mjs', `/*\n${license}\n*/\n${source}`)
 }
 
 if (import.meta.filename === process.argv[1]) await generate()

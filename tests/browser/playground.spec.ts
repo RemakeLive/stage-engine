@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
+import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
 
 const stage = (page: Page) => page.frameLocator('.stage iframe')
 
@@ -196,6 +198,31 @@ test('the exported file plays offline without compilers', async ({ page, context
   await offline.goto(`${pathToFileURL(file)}#demo`)
   await expect(offline.frameLocator('iframe').locator('.person')).toHaveText('Luna')
   await expect(offline.frameLocator('iframe').locator('[data-layer]')).toHaveCount(12)
+  expect(requests.filter(url => url.startsWith('http'))).toEqual([])
+  expect(problems).toEqual([])
+})
+
+test('the CLI builds the JSON saved by NADIR and both Anime.js scenes work offline', async ({ page, context }, info) => {
+  const problems = await open(page, 'nadir')
+  await page.getByRole('button', { name: 'Proyecto', exact: true }).click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Guardar como JSON' }).click()
+  const project = info.outputPath('stage.json')
+  const html = info.outputPath('nadir.html')
+  await (await download).saveAs(project)
+  await promisify(execFile)(process.execPath, ['--experimental-strip-types', 'src/cli.ts', 'build', project, html])
+
+  await context.setOffline(true)
+  const requests: string[] = []
+  page.on('request', request => requests.push(request.url()))
+  await page.goto(pathToFileURL(html).href)
+  const frame = page.frameLocator('iframe')
+  await page.waitForFunction(() => 'stage' in window)
+  await expect(frame.locator('.thread')).toHaveCount(31)
+  await expect(frame.locator('.thread').first()).not.toHaveCSS('transform', 'none')
+  await page.evaluate(() => dispatchEvent(new CustomEvent('stage:signal', { detail: { name: 'gift', data: { name: 'Luna', gift: 'Rosa' } } })))
+  await expect(frame.locator('.person')).toHaveText('Luna')
+  await expect(frame.locator('.reward')).toHaveCSS('opacity', '1')
   expect(requests.filter(url => url.startsWith('http'))).toEqual([])
   expect(problems).toEqual([])
 })

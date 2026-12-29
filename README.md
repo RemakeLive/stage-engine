@@ -126,6 +126,8 @@ The isolated player has an opaque origin: there is no `localStorage`, cookies, c
 
 To import other libraries, pass their source as an ES module: `compiler.compile(document, { modules: { animejs: source } })`.
 
+The CLI also supplies the editor's local `animejs` module. Save NADIR as JSON, then run `stage-engine build stage.json nadir.html`. The exported file runs offline. Trigger its reward scene with `dispatchEvent(new CustomEvent('stage:signal', { detail: { name: 'gift', data: { name: 'Luna', gift: 'Rosa' } } }))`. Projects that don't import `animejs` omit the library entirely. For other external modules, use the compiler API above.
+
 ## Entry points
 
 | Import | Contents |
@@ -158,6 +160,8 @@ Every change to a document is a command: `{ "name": "add_layer", "args": { … }
 `stage-engine commands` lists the commands with their JSON schemas. `stage-engine call seek '{"time":500}'` runs one in the open editor. The editor also has commands that need a player or its library, such as `play`, `seek`, `send_signal`, `add_block` and `capture` (which needs `npx playwright install chromium`); `GET /control` lists them all. An invalid change returns an error and leaves the document as it was.
 
 Use `stage-engine pipe project.json` for local edits or `stage-engine pipe --url http://localhost:4180/control` for a running editor. The CLI rejects a file and a URL together. Pass `-` for the JSON argument of `edit` or `call` to read UTF-8 from stdin.
+
+A file pipe checks the file's contents before each write. If another tool has changed or deleted it, the command returns a conflict. Send `{"name":"get_document"}` to reload the current file, review the change and retry. Restore a missing or invalid file before reloading. Keep writers sequential because this check does not lock the file.
 
 Use `stage-engine call get_document '{"sources":true}' > project.json` to save a complete project including embedded assets. Without `sources`, the editor returns a compact outline. Arrays run in order and stop at the first error; previous changes remain applied. When several tabs are connected, the last connected tab receives commands.
 
