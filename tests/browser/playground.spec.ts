@@ -51,7 +51,7 @@ test('the initial project plays before the editor needs a compiler', async ({ pa
   await expect(stage(page).locator('h1[data-edited=yes]')).toHaveText('RadioLocal')
 })
 
-test('only typing Vue starts the compiler and Apply reuses it', async ({ page }) => {
+test('text and scoped CSS survive reload without WASM, then markup starts the compiler', async ({ page }) => {
   const binaries: string[] = []
   page.on('request', request => {
     if (request.url().endsWith('.wasm')) binaries.push(request.url())
@@ -64,6 +64,19 @@ test('only typing Vue starts the compiler and Apply reuses it', async ({ page })
   await file.selectOption('document.json')
   await source.fill((await source.inputValue()).replace('Onda Corta', 'Radio Local'))
   await page.getByRole('button', { name: 'Aplicar' }).click()
+  await file.selectOption('station')
+  expect(binaries).toEqual([])
+
+  await source.fill((await source.inputValue()).replace('RADIO FM', 'Señal local').replace('82px', '95px'))
+  await page.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(stage(page).locator('header')).toContainText('Señal local')
+  await expect(stage(page).locator('header')).toHaveCSS('top', '95px')
+  await page.waitForFunction(() => localStorage.getItem('stage-engine:document')?.includes('Señal local'))
+  await page.reload()
+  await expect(stage(page).locator('header')).toContainText('Señal local')
+  await page.waitForFunction(() => 'stageControl' in window)
+  await page.getByRole('button', { name: 'Pausar' }).click()
+  await page.getByRole('tab', { name: 'Código' }).click()
   await file.selectOption('station')
   expect(binaries).toEqual([])
 

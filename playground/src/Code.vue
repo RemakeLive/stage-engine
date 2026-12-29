@@ -28,7 +28,7 @@ watch(saved, value => { text.value = value }, { immediate: true })
 watch(file, () => { view.value = 'source' })
 
 function edited() {
-  if (!isDocument.value) studio.prepareCompiler()
+  if (!isDocument.value) studio.prepareCompiler(file.value, input.value!.value)
 }
 
 async function apply() {
