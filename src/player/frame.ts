@@ -14,7 +14,7 @@ export type FrameReply =
   | { kind: 'event'; type: string; detail: unknown }
   | { kind: 'key'; key: string }
 
-const types = ['enter', 'leave', 'loop', 'step', 'end', 'state', 'message', 'error'] as const
+const types = ['enter', 'leave', 'loop', 'step', 'end', 'state', 'message', 'error', 'sceneInputs'] as const
 const post = (reply: FrameReply) => parent.postMessage(reply, '*')
 let player: StagePlayer | undefined
 

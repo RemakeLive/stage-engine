@@ -1,6 +1,6 @@
-import { matchesSignal } from './data.ts'
+import { acceptSignalId, matchesSignal } from './data.ts'
 import { exitLength, sceneExitLength, sceneSteps, type LayerClock } from './motion.ts'
-import type { Json, Layer, Scene, StageBundle, StageState } from './types.ts'
+import type { Json, Layer, Scene, SceneInput, StageBundle, StageState } from './types.ts'
 
 export interface Run {
   key: number
@@ -138,11 +138,7 @@ export class Director {
 
   /** Returns whether any scene was interested. A repeated `id` is discarded. */
   signal(name: string, data: Json = {}, id?: string) {
-    if (id !== undefined) {
-      if (this.seen.has(id)) return false
-      this.seen.add(id)
-      if (this.seen.size > 512) this.seen.delete(this.seen.values().next().value!)
-    }
+    if (!acceptSignalId(this.seen, id)) return false
     let matched = false
     for (const { id: scene, start } of this.document.scenes) {
       if (typeof start === 'object' && matchesSignal(start, name, data)) matched = this.show(scene, data) || matched
@@ -275,6 +271,13 @@ export class Director {
     run.closesAt = null
     run.time = Math.min(Math.max(0, time), run.scene.duration ?? Infinity)
     run.steps = run.steps.filter(at => at <= run.time)
+  }
+
+  /** The data actually admitted by the overlap and signal deduplication policies. */
+  sceneInputs(): SceneInput[] {
+    return this.runs.filter(run => !run.sequenced).map(({ key, scene, data }) => ({
+      key, scene: scene.id, data, pending: [...(this.queues.get(scene.id) ?? [])],
+    }))
   }
 
   state(): Omit<StageState, 'playing' | 'rate'> {

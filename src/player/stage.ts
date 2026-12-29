@@ -108,7 +108,14 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
         }
       })
     }
+    const previous = state
     state = { ...director.state(), playing, rate }
+    // The editor needs payloads only when instances enter/leave or the queue changes.
+    if (options.trackSceneInputs && (!previous || previous.queued !== state.queued ||
+      previous.active.length !== state.active.length ||
+      state.active.some((run, i) => run.key !== previous.active[i]?.key))) {
+      events.emit('sceneInputs', director.sceneInputs())
+    }
     if (jumped) mixer.reset()
     mixer.sync(state)
     events.emit('state', state)

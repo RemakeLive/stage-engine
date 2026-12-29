@@ -137,3 +137,41 @@ test('the host follows the open source even when the current scene has no instan
   await file.selectOption('ticker')
   await expect.poll(last).toMatchObject({ component: 'ticker', layer: 'ticker' })
 })
+
+test('mirroring an alert keeps the visible input until the next signal leaves the queue', async ({ page }) => {
+  const { frame, port } = await openStudio(page, true, '', { scene: 'alert', layer: 'alert' })
+  const preview = await port.evaluate(channel => new Promise(resolve => {
+    channel.onmessage = ({ data }) => { if (data.type === 'preview') resolve(data) }
+    for (const name of ['Ada', 'Leo']) channel.postMessage({ type: 'signal', name: 'follow', data: { name } })
+    channel.postMessage({ type: 'test', mirror: true })
+  }))
+  await expect(frame.frameLocator('iframe').locator('[data-layer="alert"] h2')).toHaveText('Ada')
+  expect(preview).toEqual({ type: 'preview', scene: 'alert', data: { name: 'Ada' } })
+})
+
+test('editing preserves active and queued alert data without reviving duplicate or ignored events', async ({ page }) => {
+  await page.goto('/#overlay')
+  await page.waitForFunction(() => 'stageControl' in window)
+  const cmd = (name: string, args = {}) => page.evaluate(([name, args]) =>
+    (window as any).stageControl.execute(name, args), [name, args] as const)
+  const send = (name: string, id: string) => cmd('send_signal', { name: 'follow', data: { name }, id })
+  const visible = page.frameLocator('.stage iframe').locator('[data-layer="alert"] h2')
+  await cmd('pause')
+  await send('Ada', 'a')
+  await send('Leo', 'b')
+  await send('Invalid', 'b')
+  await cmd('preview_scene', { scene: 'alert' })
+  await cmd('update_document', { changes: { name: 'Edited' } })
+  await expect(visible).toHaveText('Ada')
+  expect((await send('Still invalid', 'b')).matched).toEqual([])
+  expect((await cmd('get_state')).state.queued).toBe(1)
+  await cmd('seek', { scene: 'alert', time: 4999 })
+  await cmd('play')
+  await expect(visible).toHaveText('Leo')
+  await cmd('pause')
+  await cmd('update_scene', { scene: 'alert', changes: { overlap: 'ignore' } })
+  await send('Ignored', 'c')
+  await cmd('update_document', { changes: { name: 'Revised' } })
+  expect((await cmd('get_state')).state.queued).toBe(0)
+  await expect(visible).toHaveText('Leo')
+})

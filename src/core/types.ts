@@ -135,6 +135,14 @@ export interface StageBundle {
   modules: Record<string, string>
 }
 
+/** Optional editor snapshot. Keep signal payloads out of the per-frame StageState. */
+export interface SceneInput {
+  key: number
+  scene: string
+  data: Json
+  pending: Json[]
+}
+
 export interface ActiveScene {
   key: number
   scene: string

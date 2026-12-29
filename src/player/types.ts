@@ -1,4 +1,4 @@
-import type { Json, Layer, StageBundle, StageState } from '../core/types.ts'
+import type { Json, Layer, SceneInput, StageBundle, StageState } from '../core/types.ts'
 import type { StageEvent, StageEventType } from '../core/director.ts'
 
 export type Fit = 'contain' | 'cover' | 'none'
@@ -14,6 +14,8 @@ export interface PlayerOptions {
   reducedMotion?: 'auto' | 'reduce' | 'ignore'
   /** Lets components receive the pointer. */
   interactive?: boolean
+  /** Report active scene inputs and queues on changes for live editing. */
+  trackSceneInputs?: boolean
 }
 
 export interface LayerFailure {
@@ -31,6 +33,7 @@ export interface LayerMessage {
 
 export type PlayerEvents = Record<StageEventType, StageEvent> & {
   state: StageState
+  sceneInputs: SceneInput[]
   message: LayerMessage
   error: LayerFailure
 }

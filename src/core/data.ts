@@ -44,3 +44,12 @@ export function matchesSignal(start: SignalStart, name: string, data: Json) {
   return start.signal === name && Object.entries(start.where ?? {})
     .every(([path, expected]) => sameJson(readPath(data, path), expected as Json))
 }
+
+/** Keep a bounded deduplication window across successive deliveries. */
+export function acceptSignalId(seen: Set<string>, id?: string) {
+  if (id === undefined) return true
+  if (seen.has(id)) return false
+  seen.add(id)
+  if (seen.size > 512) seen.delete(seen.values().next().value!)
+  return true
+}
