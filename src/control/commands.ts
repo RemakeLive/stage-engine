@@ -85,7 +85,7 @@ export const shortenStyles = (css = '') => {
   let count = 0
   return css.replace(embedded, () => `url("embedded-${++count}")`)
 }
-const restoreStyles = (css: string, previous = '') => {
+export const restoreStyles = (css: string, previous = '') => {
   const files = previous.match(embedded) ?? []
   return css.replace(/url\("embedded-(\d+)"\)/g, (text, index) => files[index - 1] ?? text)
 }
@@ -120,7 +120,7 @@ export const commands: Record<string, Command> = {
   set_document: {
     description: 'Reemplaza el documento completo por un StageDocument versión 1.',
     input: input({ document: object('Documento con version, width, height, components, scenes y, si quieres, name, background, styles, theme y sequence') }, 'document'),
-    edit: (document, args) => ({ ...args.document, ...(typeof args.document.styles === 'string' && { styles: restoreStyles(args.document.styles, document.styles) }) }),
+    edit: (_, args) => args.document,
   },
   update_document: {
     description: 'Cambia el lienzo o los estilos comunes. null quita un campo.',
