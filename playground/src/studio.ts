@@ -3,6 +3,7 @@ import { previewEdit } from './preview-edits.ts'
 import animation from '../../examples/animation/document.ts'
 import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
 import { acceptSignalId } from '../../src/core/data.ts'
+import { layoutFor } from '../../src/core/layout.ts'
 import { DocumentError, validateDocument } from '../../src/core/validate.ts'
 import { matchesSignal, sceneSteps, type Json, type Layer, type SceneInput, type SignalSample, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
 import { createPlayer, type IsolatedPlayer, type Placement, type PlaybackRange } from '../../src/player/index.ts'
@@ -298,7 +299,7 @@ export function createStudio(inFrame = false) {
     const result = { ...bundle.value, document: { ...bundle.value.document, scenes } }
     if (target.kind === 'props') await player.setProps(target.scene, target.layer, layer.props ?? {})
     else {
-      const { x, y, width, height, scale, rotate, opacity } = layer
+      const { x, y, width, height, scale, rotate, opacity } = layoutFor(layer, next)
       await player.setPlacement(target.scene, target.layer, { x, y, width, height, scale, rotate, opacity })
     }
     loaded = { ...loaded, document: { ...result.document } }
@@ -610,6 +611,13 @@ export function createStudio(inFrame = false) {
       } catch (failure) { error.value = String(failure) }
     },
     document, bundle, state, playbackRange: readonly(playbackRange), past, future, samples, currentExample, busy, loading, projectRevision, failures, error,
+    // Canvas and inspector share resolved boxes. Save, undo and export keep the source.
+    layout: computed(() => {
+      const doc = document.value
+      return { ...doc, scenes: doc.scenes.map(scene => scene.layers.some(row => row.layouts)
+        ? { ...scene, layers: scene.layers.map(row => layoutFor(row, doc)) }
+        : scene) }
+    }),
     validationError: computed(() => draftValidationError.value || validationError.value),
     clearDraftValidation() {
       if (draftValidationError.value && error.value === draftValidationError.value) error.value = validationError.value

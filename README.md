@@ -147,6 +147,22 @@ To import other libraries, pass their source as an ES module: `compiler.compile(
 
 The CLI also supplies the editor's local `animejs` module. Save NADIR as JSON, then run `stage-engine build stage.json nadir.html`. The exported file runs offline. Trigger its reward scene with `dispatchEvent(new CustomEvent('stage:signal', { detail: { name: 'gift', data: { name: 'Luna', gift: 'Rosa' } } }))`. Projects that don't import `animejs` omit the library entirely. For other external modules, use the compiler API above.
 
+## Layouts by canvas size
+
+Select a layer, choose a canvas format and open **Design → Position**. **Customize 1080 × 1920** makes placement edits local to that exact size. The other sizes keep the shared layout. Click a field chip to inherit that value again or **Reset** to remove the current layout. Changing the canvas size keeps the same layer IDs, components, signal bindings, animation and timing.
+
+Version 1 documents can add an optional `layouts` map to any layer. For example, `"layouts": { "1080x1920": { "x": 48, "width": 984 } }` changes two values in portrait. Each entry inherits omitted fields from the layer. Supported fields are `x`, `y`, `width`, `height`, `scale`, `rotate`, `opacity`, `justify` and `align`. The player uses the document dimensions, independent of browser window size or zoom. Use `layoutFor(layer, document)` to inspect the resolved values in code.
+
+```sh
+stage-engine edit project.json update_document '{"changes":{"width":1080,"height":1920}}'
+stage-engine edit project.json set_layer_layout '{"scene":"main","layer":"title","changes":{"x":48,"width":984}}'
+stage-engine build project.json portrait.html
+stage-engine edit project.json set_layer_layout '{"scene":"main","layer":"title","changes":{"x":null}}'
+stage-engine edit project.json set_layer_layout '{"scene":"main","layer":"title","reset":true}'
+```
+
+An empty entry activates local editing. While it exists, `update_layer` writes placement fields to the current size. Other fields stay shared. Supplying a whole `layouts` map in `update_layer` replaces the map and applies accompanying placement fields to the base. Files without this map retain their original absolute coordinates. Older readers with strict validation require a newer engine to open files containing `layouts`.
+
 ## Entry points
 
 | Import | Contents |
