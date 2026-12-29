@@ -23,7 +23,7 @@ type Args = Record<string, any>
 type Edit = { name: string; args: Args }
 type Sample = { signal: string; data: Json; button?: string }
 // Only a change of project swaps signal samples. Ordinary edits keep the live session.
-type HistoryEntry = { document: StageDocument; samples?: Sample[] }
+type HistoryEntry = { document: StageDocument; samples?: Sample[]; example?: string }
 
 // These are the inputs that determine component code, scoped styles and linked modules.
 const sourceKey = (doc: StageDocument) => JSON.stringify([doc.components, doc.theme])
@@ -91,6 +91,7 @@ export function createStudio(inFrame = false) {
   const past = shallowRef<HistoryEntry[]>([])
   const future = shallowRef<HistoryEntry[]>([])
   const samples = shallowRef<Sample[]>([])
+  const currentExample = ref('')
   const busy = ref(false)
   const loading = ref(false)
   const projectRevision = ref(0)
@@ -245,9 +246,13 @@ export function createStudio(inFrame = false) {
 
   async function transition(next: HistoryEntry, edit?: Edit): Promise<HistoryEntry> {
     const replacing = next.samples !== undefined
-    const previous = { document: document.value, samples: replacing ? samples.value : undefined }
+    const previous = {
+      document: document.value,
+      ...(replacing && { samples: samples.value, example: currentExample.value }),
+    }
     await show(next.document, !replacing, edit)
     if (next.samples) samples.value = next.samples
+    currentExample.value = next.example ?? ''
     return previous
   }
 
@@ -291,6 +296,7 @@ export function createStudio(inFrame = false) {
       const example = await loadExample(name)
       await commit({
         document: example.document,
+        example: name,
         samples: example.samples.map(({ signal, data = {}, button }) => ({ signal, data, button })),
       })
     },
@@ -409,6 +415,7 @@ export function createStudio(inFrame = false) {
       return result
     }, failure => {
       entry.error = failure instanceof Error ? failure.message : String(failure)
+      if (source === 'user') error.value = entry.error
       throw failure
     }).finally(() => { entry.done = true })
   }
@@ -426,12 +433,9 @@ export function createStudio(inFrame = false) {
         audioEnabled.value = true
       } catch (failure) { error.value = String(failure) }
     },
-    document, bundle, state, past, future, samples, busy, loading, projectRevision, failures, error, log, selection: readonly(selection), execute,
+    document, bundle, state, past, future, samples, currentExample, busy, loading, projectRevision, failures, error, log, selection: readonly(selection), execute,
     /** For the interface: shows the error instead of throwing it. */
-    run: (name: string, args: Args = {}) => execute(name, args, 'user').then(() => true, failure => {
-      error.value = failure instanceof Error ? failure.message : String(failure)
-      return false
-    }),
+    run: (name: string, args: Args = {}) => execute(name, args, 'user').then(() => true, () => false),
     follow: (scene: string) => { Object.assign(selection, { scene, layer: null, motion: null }) },
     /** Layers protected from the pointer. It only affects the editor. */
     locked,
