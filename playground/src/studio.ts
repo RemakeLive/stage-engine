@@ -190,6 +190,9 @@ export function createStudio(inFrame = false) {
         inputs = value
         for (const item of inputs) opened.set(item.scene, item.data)
       })
+      player.on('leave', ({ scene }) => {
+        if (samplePreview === scene) samplePreview = undefined
+      })
       state.value = player.state
       player.on('state', value => { state.value = value })
       player.on('error', report)
@@ -224,6 +227,7 @@ export function createStudio(inFrame = false) {
   function reconcileSelection(next: StageDocument, edit?: Edit) {
     const { name, args } = edit ?? {}
     if (args && name === 'update_scene' && args.changes.id) {
+      if (samplePreview === args.scene) samplePreview = args.changes.id
       if (args.scene === selection.scene) selection.scene = args.changes.id
       for (const key of [...locked]) {
         if (key.startsWith(args.scene + '/')) {
@@ -350,8 +354,12 @@ export function createStudio(inFrame = false) {
         samples.value = [...samples.value, { signal: name, data }].slice(-12)
       }
       if (samplePreview && matched.includes(samplePreview)) {
+        // Discard the placeholder immediately, without queuing behind its exit animation.
+        const resume = state.value?.playing
+        if (resume) player!.pause()
         player!.hide(samplePreview)
         samplePreview = undefined
+        if (resume) player!.play()
       }
       player!.signal(name, data, id)
       return { matched }

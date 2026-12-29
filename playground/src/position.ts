@@ -12,7 +12,7 @@ export interface OpenScene {
 
 /** What is on the canvas, so that it can be reproduced in another player or after an edit. */
 export interface Position {
-  current: { scene: string; time: number; step: number } | null
+  current: { scene: string; index?: number; time: number; step: number } | null
   open: OpenScene[]
 }
 
@@ -29,7 +29,7 @@ export function readPosition(document: Outline, state: StageState, inputs: Scene
   const rest = [...state.active]
   if (current) rest.splice(rest.findLastIndex(item => item.scene === current), 1)
   return {
-    current: current ? { scene: current, time, step: state.step } : null,
+    current: current ? { scene: current, index: state.index, time, step: state.step } : null,
     open: rest.map(({ key, scene, time }) => {
       const input = inputs.find(item => item.key === key && item.scene === scene)
       return { scene, time, data: input ? input.data : {}, ...(input?.pending.length && { pending: input.pending }) }
@@ -38,8 +38,9 @@ export function readPosition(document: Outline, state: StageState, inputs: Scene
 }
 
 /** Moves to an instant of one scene, opening it when it is closed. */
-export function seekScene(player: StagePlayer, document: Outline, state: StageState, { scene, time, data }: OpenScene, step = 0) {
-  const index = document.sequence?.scenes.indexOf(scene) ?? -1
+export function seekScene(player: StagePlayer, document: Outline, state: StageState, { scene, time, data }: OpenScene, step = 0, preferred = -1) {
+  const order = document.sequence?.scenes
+  const index = order?.[preferred] === scene ? preferred : order?.indexOf(scene) ?? -1
   if (index >= 0 && isTimeline(document)) {
     // The end of a chapter belongs to the next one.
     const last = index === document.sequence!.scenes.length - 1
@@ -66,7 +67,7 @@ export function positionCalls(document: Outline, position: Position): PlayerCall
 
 export function restorePosition(player: StagePlayer, document: Outline, { current, open }: Position) {
   const fresh = { index: document.sequence ? 0 : -1, active: document.scenes.filter(scene => scene.start === 'load').map(scene => ({ scene: scene.id })) } as StageState
-  if (current && document.sequence?.scenes.includes(current.scene)) seekScene(player, document, fresh, { ...current, data: {} }, current.step)
+  if (current && document.sequence?.scenes.includes(current.scene)) seekScene(player, document, fresh, { ...current, data: {} }, current.step, current.index)
   for (const item of open) {
     const scene = document.scenes.find(row => row.id === item.scene)
     if (!scene) continue

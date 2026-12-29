@@ -149,6 +149,38 @@ test('mirroring an alert keeps the visible input until the next signal leaves th
   expect(preview).toEqual({ type: 'preview', scene: 'alert', data: { name: 'Ada' } })
 })
 
+test('restoring a repeated scene after a change keeps the same occurrence', async ({ page }) => {
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  const state = await page.evaluate(async () => {
+    const control = (window as any).stageControl
+    await control.execute('pause')
+    await control.execute('set_sequence', { scenes: ['tuner', 'tuner'] })
+    const doc = await control.execute('get_document')
+    const duration = doc.scenes.find((scene: { id: string }) => scene.id === 'tuner').duration
+    await control.execute('seek', { time: duration + 600 })
+    await control.execute('update_scene', { scene: 'tuner', changes: { name: 'Changed' } })
+    return (await control.execute('get_state')).state
+  })
+  expect(state).toMatchObject({ index: 1, scene: 'tuner', playing: false })
+})
+
+test('the first real signal replaces a playing sample even after the alert is renamed', async ({ page }) => {
+  await page.goto('/#overlay')
+  await page.waitForFunction(() => 'stageControl' in window)
+  const state = await page.evaluate(async () => {
+    const control = (window as any).stageControl
+    await control.execute('preview_scene', { scene: 'alert' })
+    await control.execute('update_scene', { scene: 'alert', changes: { id: 'renamed' } })
+    await control.execute('play')
+    await control.execute('send_signal', { name: 'follow', data: { name: 'Ada' } })
+    await control.execute('pause')
+    return (await control.execute('get_state')).state
+  })
+  expect(state.queued).toBe(0)
+  await expect(page.frameLocator('.stage iframe').locator('[data-layer="alert"] h2')).toHaveText('Ada')
+})
+
 test('editing preserves active and queued alert data without reviving duplicate or ignored events', async ({ page }) => {
   await page.goto('/#overlay')
   await page.waitForFunction(() => 'stageControl' in window)
