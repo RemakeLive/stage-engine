@@ -4,6 +4,8 @@ import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEn
 import { computed, ref } from 'vue'
 import { DEFAULT_MOTION_EASING, easings, type MotionStop, type MotionValue } from '../../src/index.ts'
 import Curve from './Curve.vue'
+import KeyframeEditor from './KeyframeEditor.vue'
+import { useKeyframes } from './keyframes.ts'
 import Effects from './Effects.vue'
 import Field from './Field.vue'
 import JsonField from './JsonField.vue'
@@ -15,9 +17,7 @@ import type { Studio } from './studio.ts'
 const { studio, view } = defineProps<{ studio: Studio; view: 'design' | 'motion' }>()
 const { document, selection, run } = studio
 
-const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
-const layer = computed(() => scene.value?.layers.find(row => row.id === selection.layer))
-const motion = computed(() => (selection.motion === null ? undefined : layer.value?.motions?.[selection.motion]))
+const { scene, layer, motion, point } = useKeyframes(studio)
 const signal = computed(() => (typeof scene.value?.start === 'object' ? scene.value.start : undefined))
 const targets = computed(() => {
   const source = document.value.components[layer.value?.component ?? '']?.source ?? ''
@@ -121,7 +121,8 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
       <h2>{{ translated(names[motion.target ?? 'root'], motion.target ?? 'root') }}</h2>
       <button class="icon" :aria-label="t('Eliminar movimiento')" :title="t('Eliminar movimiento')" @click="run('remove_motion', { ...place(), index: selection.motion })"><Trash2 /></button>
     </header>
-    <div class="easing">
+    <KeyframeEditor v-if="point" :studio="studio" />
+    <div v-else class="easing">
       <Curve :ease="motion.ease" />
       <Field :label="t('Curva')" :list="curves" :value="motion.ease" :placeholder="DEFAULT_MOTION_EASING" @change="updateMotion({ ease: $event })" />
       <div class="chips"><button v-for="curve in ['outExpo', 'inOutQuart', 'outBack', 'spring(0.5)', 'linear']" :key="curve" :aria-pressed="motion.ease === curve" :title="curve" :aria-label="t('Curva {curve}', { curve })" @click="updateMotion({ ease: curve })"><Curve :ease="curve" /></button></div>
