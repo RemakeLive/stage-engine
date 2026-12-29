@@ -47,3 +47,16 @@ test('links extra modules and rejects unknown ones', async () => {
   new Function(`return ${bundle.modules.extra}`)()(() => ({}), exports)
   expect(exports.value).toBe(7)
 })
+
+test('object v-bind emits the same utilities as class and :class, without unrelated attributes', async () => {
+  const css = async (attrs: string) => (await compiler.compile(doc(`<template><div ${attrs}>Card</div></template>`))).components.card!.css
+  const direct = await css('class="flex gap-4 p-4"')
+  expect(direct).toContain('.flex')
+  expect(await css(`:class="'flex gap-4 p-4'"`)).toBe(direct)
+  expect(await css(`v-bind="{ title: 'grid', class: 'flex gap-4 p-4', hidden: false }"`)).toBe(direct)
+  const edited = await css(`v-bind="{ 'class': ['grid', { 'p-2': enabled }], title: 'flex', id: neverRun() }"`)
+  expect(edited).toContain('.grid')
+  expect(edited).toContain('.p-2')
+  expect(edited).not.toContain('.flex')
+  expect(edited).not.toContain('.gap-4')
+})
