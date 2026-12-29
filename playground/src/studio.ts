@@ -1,4 +1,4 @@
-import { reactive, readonly, ref, shallowRef } from 'vue'
+import { computed, reactive, readonly, ref, shallowRef } from 'vue'
 import { previewEdit } from './preview-edits.ts'
 import animation from '../../examples/animation/document.ts'
 import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
@@ -115,6 +115,7 @@ export function createStudio(inFrame = false) {
   const failures = ref<string[]>([])
   const error = ref('')
   const validationError = ref('')
+  const draftValidationError = ref('')
   const log = ref<LogEntry[]>([])
   const selection = reactive<{ scene: string; layer: string | null; motion: number | null }>({ scene: 'main', layer: null, motion: null })
   const opened = new Map<string, Json>()
@@ -308,6 +309,7 @@ export function createStudio(inFrame = false) {
     if (next.samples !== undefined) samples.value = next.samples
     currentExample.value = next.example ?? ''
     validationError.value = ''
+    draftValidationError.value = ''
     return previous
   }
 
@@ -513,8 +515,10 @@ export function createStudio(inFrame = false) {
       entry.error = failure instanceof Error ? failure.message : String(failure)
       if (source === 'user') {
         error.value = entry.error
-        const rejectedImport = name === 'set_document' && !isDocumentDraft(name, args, document.value)
-        if (failure instanceof DocumentError && !rejectedImport) validationError.value = entry.error
+        if (failure instanceof DocumentError) {
+          if (isDocumentDraft(name, args, document.value)) draftValidationError.value = entry.error
+          else if (name !== 'set_document') validationError.value = entry.error
+        }
       }
       throw failure
     }).finally(() => { entry.done = true })
@@ -536,7 +540,13 @@ export function createStudio(inFrame = false) {
         audioEnabled.value = true
       } catch (failure) { error.value = String(failure) }
     },
-    document, bundle, state, past, future, samples, currentExample, busy, loading, projectRevision, failures, error, validationError: readonly(validationError), log, selection: readonly(selection), execute,
+    document, bundle, state, past, future, samples, currentExample, busy, loading, projectRevision, failures, error,
+    validationError: computed(() => draftValidationError.value || validationError.value),
+    clearDraftValidation() {
+      if (draftValidationError.value && error.value === draftValidationError.value) error.value = validationError.value
+      draftValidationError.value = ''
+    },
+    log, selection: readonly(selection), execute,
     /** For the interface: shows the error instead of throwing it. */
     run,
     sendSample(name: string, data: Json) {
