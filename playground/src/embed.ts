@@ -10,16 +10,21 @@ export const showExamples = !embedded || query.get('examples') !== '0'
 
 // Each host project gets a fresh studio. Neither the port nor the host document
 // is accessible to the opaque player running the project's component scripts.
-export function bindProject(studio: Studio) {
+export function bindProject(studio: Studio, activeFile: () => string) {
   let port: MessagePort | undefined
   let stop: (() => void) | undefined
   function publish() {
     const { document, selection } = studio
     const scene = document.value.scenes.find(item => item.id === selection.scene)
-    const layer = scene?.layers.find(item => item.id === selection.layer) ?? scene?.layers[0]
+    const layer = scene?.layers.find(item => item.id === selection.layer)
+    // Code can show a shared file, or a component outside the current scene.
+    const file = activeFile()
+    const component = file
+      ? (Object.hasOwn(document.value.components, file) ? file : undefined)
+      : (layer ?? scene?.layers[0])?.component
     port?.postMessage({
-      type: 'project', document: document.value, component: layer?.component,
-      selection: { scene: scene?.id, layer: selection.layer },
+      type: 'project', document: document.value, component,
+      selection: { scene: scene?.id, layer: layer?.component === component ? selection.layer : null },
     })
   }
   async function attach(event: MessageEvent) {
@@ -46,7 +51,7 @@ export function bindProject(studio: Studio) {
     }
     studio.past.value = []
     publish()
-    stop = watch([studio.document, () => studio.selection.scene, () => studio.selection.layer], publish)
+    stop = watch([studio.document, () => studio.selection.scene, () => studio.selection.layer, activeFile], publish, { flush: 'post' })
     channel.onmessage = async ({ data }) => {
       if (data?.type === 'signal' && typeof data.name === 'string') {
         await studio.run('send_signal', { name: data.name, data: data.data ?? {} })

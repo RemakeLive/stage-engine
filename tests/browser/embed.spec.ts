@@ -108,3 +108,32 @@ test('mirrors the selected scene with its sample, including when a layer no long
   await port.evaluate(channel => channel.postMessage({ type: 'signal', name: 'follow', data: { name: 'Olivia' } }))
   expect(await mirror()).toEqual({ type: 'preview', scene: 'alert', data: { name: 'Olivia' } })
 })
+
+test('the host follows the open source even when the current scene has no instance', async ({ page }) => {
+  const { frame, port } = await openStudio(page, true, '&examples=0', { scene: 'live', layer: 'score' })
+  const messages = await port.evaluateHandle(channel => {
+    const events: { component?: string; layer: string | null; edited: boolean }[] = []
+    channel.onmessage = ({ data }) => {
+      if (data.type === 'project') events.push({
+        component: data.component, layer: data.selection.layer,
+        edited: data.document.components.alert.source.includes('Sample QA'),
+      })
+    }
+    return events
+  })
+  const last = () => messages.evaluate(events => events.at(-1))
+  await frame.getByRole('tab', { name: 'Código' }).click()
+  const file = frame.getByLabel('Archivo', { exact: true })
+  await file.selectOption('alert')
+  await expect.poll(last).toEqual({ component: 'alert', layer: null, edited: false })
+  const source = frame.getByLabel('Código fuente')
+  await source.fill((await source.inputValue()).replace('{{ label }}', 'Sample QA {{ label }}'))
+  await frame.getByRole('button', { name: 'Aplicar' }).click()
+  await expect.poll(last).toEqual({ component: 'alert', layer: null, edited: true })
+  await file.selectOption('gift')
+  await expect.poll(last).toMatchObject({ component: 'gift', layer: null })
+  await port.evaluate(channel => channel.postMessage({ type: 'snapshot' }))
+  await expect.poll(() => messages.evaluate(events => events.filter(item => item.component === 'gift').length)).toBeGreaterThan(1)
+  await file.selectOption('ticker')
+  await expect.poll(last).toMatchObject({ component: 'ticker', layer: 'ticker' })
+})

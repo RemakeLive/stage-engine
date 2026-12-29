@@ -267,7 +267,7 @@ onMounted(async () => {
   addEventListener('pointerdown', closeMenu)
   unbind = bindKeyboard({ next: () => run('next'), previous: () => run('previous'), goTo: () => run('go_to', { scene: document.value.sequence?.scenes[0] }) } as unknown as StagePlayer)
   if (embedded) {
-    disconnect = bindProject(studio)
+    disconnect = bindProject(studio, () => tab.value === 'code' ? file.value : '')
     return
   }
   let stored: StageDocument | undefined
