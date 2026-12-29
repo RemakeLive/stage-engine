@@ -79,6 +79,21 @@ test('an expanded canvas can be restored after resizing from the desktop code ed
   await expect(source).toHaveValue('<template><h1>Draft</h1></template>')
 })
 
+test('the short landscape phone layout keeps its side-by-side timeline without a drawer separator', async ({ page }) => {
+  const portrait = { width: 390, height: 844 }
+  await page.setViewportSize(portrait)
+  await page.goto('/#animation')
+  await page.getByRole('button', { name: 'Pausar' }).click()
+  const divider = page.getByRole('separator', { name: 'Altura del panel inferior' })
+  await expect(divider).toBeVisible()
+  await page.setViewportSize({ width: 844, height: 390 })
+  await expect(divider).toHaveCount(0)
+  await expect(page.locator('.stage iframe')).toBeInViewport()
+  await expect(page.getByRole('tab', { name: 'Tiempo', exact: true })).toBeInViewport()
+  await page.setViewportSize(portrait)
+  await expect(divider).toBeVisible()
+})
+
 async function drag(divider: Locator, dx: number, dy: number, touch = false) {
   const rect = (await divider.boundingBox())!
   const x = rect.x + rect.width / 2
