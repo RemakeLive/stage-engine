@@ -329,12 +329,19 @@ test('guides snap to the rendered edges of a scaled, rotated neighbor at half zo
   await command(page, 'add_layer', { scene: 'main', layer: {
     id: 'other', component: 'Box', x: 450, y: 350, width: 100, height: 50, rotate: 90, scale: 1.5,
   } })
+  const canvas = page.locator('.canvas')
+  const iframe = page.locator('.stage iframe')
+  const fit = (await canvas.boundingBox())!.width
   const zoom = page.getByRole('button', { name: 'Alejar', exact: true })
   await zoom.click()
   await zoom.click()
+  // The canvas resizes synchronously but fitElement scales the iframe in a
+  // ResizeObserver. Wait for both before converting document to client points.
+  await expect.poll(async () => Math.abs((await iframe.boundingBox())!.width - fit / 2)).toBeLessThan(1.5)
   const point = await points(page)
   await page.mouse.move(...point(200, 155))
   await page.mouse.down()
+  await expect(page.locator('.canvas .box.chosen span')).toHaveText('box')
   // The neighbor's projected left edge is 500 - 50 * 1.5 / 2 = 462.5.
   await page.mouse.move(...point(365, 155))
   await expect(page.locator('.canvas u.x')).toHaveCount(1)
