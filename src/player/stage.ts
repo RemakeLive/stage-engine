@@ -17,6 +17,7 @@ export interface StageOptions extends PlayerOptions {
 }
 
 interface RunView {
+  failures?: Map<string, { error: Error; time?: number }>
   element: HTMLElement
   layers: Map<string, LayerView | null>
 }
@@ -86,15 +87,31 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
         const current = view.layers.get(layer.id)
         if (!clock) {
           current?.dispose()
+          view.failures?.delete(layer.id)
           view.layers.delete(layer.id)
           return
         }
         // `null` marks a layer that failed, so that it is not tried again on every frame.
         if (current === null) return
-        const fail = (error: unknown) => events.emit('error', {
-          scene: run.scene.id, layer: layer.id, message: error instanceof Error ? error.message : String(error),
-        })
+        const previous = view.failures?.get(layer.id)
+        if (previous?.time !== undefined && previous.time !== run.time) view.failures!.delete(layer.id)
         let mounted = current
+        let mounting = !current
+        const fail = (error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error)
+          // Never let a disposed instance poison its replacement. A failed
+          // mount stays failed until the layer leaves this particular run.
+          const live = view.layers.get(layer.id)
+          if (views.get(run.key) !== view || (live !== mounted && live !== null)) return
+          const failures = view.failures ??= new Map()
+          if (!failures.has(layer.id) || live === null) {
+            failures.set(layer.id, {
+              error: new Error(run.scene.id + '/' + layer.id + ': ' + message),
+              time: mounting || live === null ? undefined : run.time,
+            })
+          }
+          events.emit('error', { scene: run.scene.id, layer: layer.id, message })
+        }
         try {
           if (!mounted) {
             const props = overrides.get(run.scene.id)?.get(layer.id)
@@ -113,6 +130,7 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
             view.layers.set(layer.id, mounted)
             mounted.mount()
             mounted.update(clock, { ...playback, jumped: jumped || clock.time > 50 })
+            mounting = false
           } else mounted.update(clock, playback)
         } catch (error) {
           mounted?.element.remove()
@@ -222,6 +240,11 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
   const player: PlacementPlayer = {
     element,
     get state() { return state },
+    get renderFailure() {
+      for (const view of views.values()) {
+        if (view.failures?.size) return view.failures.values().next().value?.error
+      }
+    },
     enableAudio: () => {
       if (closed) throw new Error('The player was closed')
       return mixer.enableAudio()

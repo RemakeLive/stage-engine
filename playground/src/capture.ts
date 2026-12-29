@@ -16,8 +16,14 @@ let failures: string[] = []
 let automatic: Scene[] = []
 let openAutomatic = new Set<string>()
 
-async function stageFailures() {
-  await player?.flush()
+async function stageFailures(paint = true) {
+  if (!paint) await player?.flush()
+  else {
+    try { await player?.whenRendered() }
+    catch (error) {
+      if (!failures.length) throw error
+    }
+  }
   return failures.splice(0)
 }
 
@@ -34,7 +40,7 @@ async function renderStage({ bundle, position, clockAutomatic, audio }: CaptureR
     onError: ({ scene, layer, message }) => failures.push(`${scene}/${layer}: ${message}`),
   })
   restorePosition(player, bundle.document, position)
-  return stageFailures()
+  return stageFailures(false)
 }
 
 async function stageSeek(time: number) {
@@ -52,7 +58,7 @@ async function stageSeek(time: number) {
     }
     player.seek(scene.loop && duration ? time % duration : time, scene.id)
   }
-  return stageFailures()
+  return stageFailures(false)
 }
 
 /** Pictures of the playground: every block on its own and the most telling instant of every example. */

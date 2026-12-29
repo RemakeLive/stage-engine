@@ -17,6 +17,8 @@ export interface IsolatedOptions extends PlayerOptions {
 export interface IsolatedPlayer extends PlacementPlayer {
   /** Waits for the frame to process earlier calls and publish their events. */
   flush(): Promise<void>
+  /** After a paused seek, wait for paint, fonts, images and aria-busy renderers. */
+  whenRendered(options?: { timeout?: number; signal?: AbortSignal }): Promise<void>
 }
 
 export function framePolicy(origins: string[] = []) {
@@ -119,14 +121,22 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
     if (closed) throw new Error('The player was closed')
     post({ kind: 'call', revision, method, args })
   }
-  async function acknowledge(request: AcknowledgedCall) {
+  async function acknowledge(request: AcknowledgedCall, signal?: AbortSignal) {
+    signal?.throwIfAborted()
     if (closed) throw new Error('The player was closed')
     const target = iframe.contentWindow
     if (!iframe.isConnected || !target) throw new Error('The player iframe is disconnected')
     const id = ++requestId
     return new Promise<void>((resolve, reject) => {
       target.postMessage({ ...request, revision, id } satisfies FrameRequest, '*')
+      const abort = () => {
+        acknowledgments.delete(id)
+        post({ kind: 'cancelRender', revision, id })
+        reject(signal!.reason)
+      }
+      signal?.addEventListener('abort', abort, { once: true })
       acknowledgments.set(id, error => {
+        signal?.removeEventListener('abort', abort)
         if (error === undefined) resolve()
         else reject(new Error(error))
       })
@@ -160,6 +170,10 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
     setPlacement: (scene, layer, placement) => acknowledge({ kind: 'placement', scene, layer, placement: { ...placement } }),
     setProps: (scene, layer, props, preview = false) => acknowledge({ kind: 'props', scene, layer, props, preview }),
     flush: () => acknowledge({ kind: 'flush' }),
+    async whenRendered({ timeout = 20_000, signal } = {}) {
+      if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 2_147_483_647) throw new RangeError('Invalid render timeout')
+      await acknowledge({ kind: 'rendered', timeout }, signal)
+    },
     setRate: call('setRate'),
     setPreviewRange: call('setPreviewRange'),
     next: call('next'),
