@@ -1,6 +1,6 @@
 import { parseEasing } from './easing.ts'
 import { acceptsControl, isBinding } from './data.ts'
-import { layoutFields, layoutKey } from './layout.ts'
+import { groupFields, layoutFields, layoutKey } from './layout.ts'
 import type { ComponentSource, PropertyControl, StageDocument } from './types.ts'
 
 type Fields = Record<string, unknown>
@@ -122,9 +122,52 @@ function validateControls(value: unknown, path: string) {
 
 function layout(row: Fields, path: string) {
   optional(row, path, ['width', 'height', 'scale'], range(0))
-  optional(row, path, ['x', 'y', 'rotate'], finite)
+  optional(row, path, ['x', 'y', 'stackX', 'stackY', 'rotate'], finite)
   optional(row, path, ['opacity'], range(0, 1))
   optional(row, path, ['justify', 'align'], oneOf('start', 'center', 'end', 'stretch'))
+}
+
+function formats(row: Fields, path: string, allowed: readonly string[], check: (value: Fields, path: string) => void) {
+  if (row.layouts !== undefined) {
+    for (const [key, entry] of Object.entries(fields(row.layouts, path + '.layouts'))) {
+      const at = path + '.layouts.' + key
+      const [width = 0, height = 0] = key.split('x').map(Number)
+      if (layoutKey({ width, height }) !== key) fail(at, 'expected a canvas size such as 1080x1920')
+      range(1, 16384)(width, at)
+      range(1, 16384)(height, at)
+      check(fields(entry, at, [...allowed]), at)
+    }
+  }
+}
+
+function groupLayout(row: Fields, path: string) {
+  optional(row, path, ['x', 'y', 'rotate'], finite)
+  optional(row, path, ['scale'], range(.01, 100))
+  optional(row, path, ['padding', 'gap'], range(0))
+  optional(row, path, ['anchorX', 'anchorY', 'align'], oneOf('start', 'center', 'end'))
+  optional(row, path, ['flow'], oneOf('free', 'row', 'column'))
+  optional(row, path, ['reverse'], flag)
+}
+
+function validateGroups(value: unknown, path: string, ids: Set<string>) {
+  const groups = list(value, path)
+  unique(groups, path)
+  const members = new Set<string>()
+  groups.forEach((entry, i) => {
+    const where = path + '[' + i + ']'
+    const row = fields(entry, where, ['id', 'layers', 'layouts', ...groupFields])
+    groupLayout(row, where)
+    formats(row, where, groupFields, groupLayout)
+    const layers = list(row.layers, where + '.layers')
+    if (!layers.length) fail(where + '.layers', 'empty group')
+    layers.forEach((value, j) => {
+      const at = where + '.layers[' + j + ']'
+      const id = identifier(value, at)
+      if (!ids.has(id)) fail(at, 'unknown layer')
+      if (members.has(id)) fail(at, 'layer already grouped')
+      members.add(id)
+    })
+  })
 }
 
 function layer(value: unknown, path: string, components: Fields) {
@@ -135,16 +178,7 @@ function layer(value: unknown, path: string, components: Fields) {
   optional(row, path, ['hidden'], flag)
   optional(row, path, ['start', 'end'], range(0))
   layout(row, path)
-  if (row.layouts !== undefined) {
-    for (const [key, entry] of Object.entries(fields(row.layouts, path + '.layouts'))) {
-      const at = path + '.layouts.' + key
-      const [width = 0, height = 0] = key.split('x').map(Number)
-      if (layoutKey({ width, height }) !== key) fail(at, 'expected a canvas size such as 1080x1920')
-      range(1, 16384)(width, at)
-      range(1, 16384)(height, at)
-      layout(fields(entry, at, [...layoutFields]), at)
-    }
-  }
+  formats(row, path, layoutFields, layout)
   if (row.end !== undefined && (row.end as number) <= ((row.start as number | undefined) ?? 0)) fail(`${path}.end`, 'must be after the start')
   if (row.props !== undefined) {
     for (const [name, prop] of Object.entries(fields(row.props, `${path}.props`))) {
@@ -200,7 +234,7 @@ export function validateDocument(input: unknown): StageDocument {
   const durations = new Map<unknown, unknown>()
   scenes.forEach((value, i) => {
     const path = `document.scenes[${i}]`
-    const scene = fields(value, path, ['id', 'name', 'start', 'duration', 'loop', 'overlap', 'limit', 'layers', 'audio'])
+    const scene = fields(value, path, ['id', 'name', 'start', 'duration', 'loop', 'overlap', 'limit', 'layers', 'audio', 'groups'])
     optional(scene, path, ['name'], text)
     optional(scene, path, ['loop'], flag)
     optional(scene, path, ['overlap'], oneOf('replace', 'queue', 'stack', 'ignore'))
@@ -237,7 +271,8 @@ export function validateDocument(input: unknown): StageDocument {
       })
     }
     const layers = list(scene.layers, `${path}.layers`)
-    unique(layers, `${path}.layers`)
+    const layerIds = unique(layers, `${path}.layers`)
+    if (scene.groups !== undefined) validateGroups(scene.groups, path + '.groups', layerIds)
     layers.forEach((item, n) => layer(item, `${path}.layers[${n}]`, components))
   })
   if (doc.sequence !== undefined) {
