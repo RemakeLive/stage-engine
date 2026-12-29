@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { link, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { link, mkdtemp, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createInterface } from 'node:readline'
 import { expect, test } from 'vitest'
 
 const cli = join(import.meta.dirname, '../../src/cli.ts')
@@ -23,6 +24,53 @@ test('the CLI rejects ambiguous destinations before contacting the editor or wri
   expect((await run(['pipe', 'file.json', '--url', 'http://localhost:4180/control'])).stderr).toContain('--url')
   expect((await run(['edit', 'file.json', 'new_document', '{}', 'extra'])).stderr).toContain('Argumentos inesperados')
   expect((await run(['unknown'])).status).toBe(1)
+})
+
+test('a file pipe reports conflicts until get_document reloads the latest valid revision', async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'stage-cli-'))
+  const file = join(cwd, 'project.json')
+  expect((await run(['new', file])).status).toBe(0)
+  const child = spawn(process.execPath, ['--experimental-strip-types', cli, 'pipe', file])
+  const closed = once(child, 'close')
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+  const request = async (id: number, changes?: object) => {
+    const command = changes ? { name: 'update_document', args: { changes } } : { name: 'get_document' }
+    child.stdin.write(JSON.stringify({ id, ...command }) + '\n')
+    const reply = JSON.parse((await lines.next()).value!)
+    expect(reply.id).toBe(id)
+    return reply
+  }
+  try {
+    const original = (await request(1)).result
+    expect((await run(['edit', file, 'update_document', '{"changes":{"name":"Proyecto QA"}}'])).status).toBe(0)
+    const changed = await readFile(file, 'utf8')
+    expect((await request(2, { width: 1280 })).error).toContain('get_document')
+    expect(await readFile(file, 'utf8')).toBe(changed)
+    expect((await request(3)).result.name).toBe('Proyecto QA')
+    expect((await request(4, { width: 1280 })).result).toEqual({ ok: true })
+    expect((await request(5, { height: 720 })).result).toEqual({ ok: true })
+    expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({ name: 'Proyecto QA', width: 1280, height: 720 })
+
+    const replacement = JSON.stringify({ ...original, name: 'Replacement' })
+    await writeFile(file + '.tmp', replacement)
+    await rename(file + '.tmp', file)
+    expect((await request(6, { width: 400 })).error).toContain('get_document')
+    expect(await readFile(file, 'utf8')).toBe(replacement)
+    await unlink(file)
+    expect((await request(7, { width: 400 })).error).toContain('get_document')
+    await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' })
+    await writeFile(file, '{')
+    expect((await request(8)).error).toBeTruthy()
+    expect((await request(9, { width: 400 })).error).toContain('get_document')
+    expect(await readFile(file, 'utf8')).toBe('{')
+    await writeFile(file, replacement)
+    expect((await request(10)).result.name).toBe('Replacement')
+    expect((await request(11, { width: 400 })).result).toEqual({ ok: true })
+  } finally {
+    child.stdin.end()
+    await closed
+    await rm(cwd, { recursive: true, force: true })
+  }
 })
 
 test('file commands resolve paths from the caller and pipe validates each request independently', async () => {

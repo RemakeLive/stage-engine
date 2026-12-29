@@ -159,6 +159,8 @@ Every change to a document is a command: `{ "name": "add_layer", "args": { … }
 
 Use `stage-engine pipe project.json` for local edits or `stage-engine pipe --url http://localhost:4180/control` for a running editor. The CLI rejects a file and a URL together. Pass `-` for the JSON argument of `edit` or `call` to read UTF-8 from stdin.
 
+A file pipe checks the file's contents before each write. If another tool has changed or deleted it, the command returns a conflict. Send `{"name":"get_document"}` to reload the current file, review the change and retry. Restore a missing or invalid file before reloading. Keep writers sequential because this check does not lock the file.
+
 Use `stage-engine call get_document '{"sources":true}' > project.json` to save a complete project including embedded assets. Without `sources`, the editor returns a compact outline. Arrays run in order and stop at the first error; previous changes remain applied. When several tabs are connected, the last connected tab receives commands.
 
 `/mcp` is an optional adapter that offers the same commands to MCP clients.

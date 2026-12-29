@@ -44,8 +44,17 @@ function parseArgs(argv: string[]) {
 }
 
 const print = (value: unknown) => process.stdout.write(`${JSON.stringify(value)}\n`)
-const write = (file: string, document: StageDocument, flag = 'w') => writeFile(file, `${JSON.stringify(document, null, 2)}\n`, { flag })
-const read = async (file: string) => validateDocument(JSON.parse(await readFile(required(file, 'un archivo'), 'utf8')))
+
+async function write(file: string, document: StageDocument, flag = 'w') {
+  const source = `${JSON.stringify(document, null, 2)}\n`
+  await writeFile(file, source, { flag })
+  return { document, source }
+}
+
+async function read(file: string) {
+  const source = await readFile(required(file, 'un archivo'), 'utf8')
+  return { document: validateDocument(JSON.parse(source)), source }
+}
 
 function required(value: string | undefined, what: string) {
   if (!value) throw new Error(`Falta ${what}\n\n${help}`)
@@ -77,7 +86,7 @@ function edit(document: StageDocument, name: string, args: any = {}) {
 }
 
 async function pipe(url: string, file?: string) {
-  let document = file === undefined ? undefined : await read(file)
+  let snapshot = file === undefined ? undefined : await read(file)
   for await (const line of createInterface({ input: process.stdin })) {
     if (!line.trim()) continue
     let id: unknown = null
@@ -85,14 +94,19 @@ async function pipe(url: string, file?: string) {
       const request = JSON.parse(line)
       id = request?.id ?? null
       if (typeof request?.name !== 'string' || !request.name) throw new Error('Falta el nombre del comando')
-      if (!document) print({ id, result: (await call(url, request.name, request.args)) ?? null })
+      if (!snapshot) print({ id, result: (await call(url, request.name, request.args)) ?? null })
       else if (request.name === 'get_document') {
         checkArgs(request.args === undefined ? {} : request.args, commands.get_document!.input)
-        print({ id, result: document })
+        snapshot = await read(file!)
+        print({ id, result: snapshot.document })
       } else {
-        const next = edit(document, request.name, request.args)
-        await write(file!, next)
-        document = next
+        const next = edit(snapshot.document, request.name, request.args)
+        // Compare content, not mtime: a replacement may have the same size and timestamp.
+        const current = await readFile(file!, 'utf8').catch(error => {
+          if (error.code !== 'ENOENT') throw error
+        })
+        if (current !== snapshot.source) throw new Error('Conflicto: el archivo cambió o se eliminó. Usa get_document para recargarlo antes de editar.')
+        snapshot = await write(file!, next)
         print({ id, result: { ok: true } })
       }
     } catch (error) {
@@ -111,9 +125,10 @@ try {
       throw error.code === 'EEXIST' ? new Error(`Ya existe ${file}. Elige otro archivo para conservarlo`) : error
     })
   }
-  else if (order === 'validate') print({ ok: true, scenes: (await read(rest[0]!)).scenes.length })
+  else if (order === 'validate') print({ ok: true, scenes: (await read(rest[0]!)).document.scenes.length })
   else if (order === 'edit') {
-    await write(rest[0]!, edit(await read(rest[0]!), required(rest[1], 'un comando'), await json(rest[2])))
+    const args = await json(rest[2])
+    await write(rest[0]!, edit((await read(rest[0]!)).document, required(rest[1], 'un comando'), args))
     print({ ok: true })
   } else if (order === 'build') {
     const input = required(rest[0], 'un archivo')
@@ -127,7 +142,7 @@ try {
       throw new Error('Elige otro archivo de salida para conservar el proyecto')
     }
     const [{ createNodeCompiler }, { exportHtml }] = await Promise.all([import('./compiler/node.ts'), import('./export.ts')])
-    const html = exportHtml(await (await createNodeCompiler()).compile(await read(input)), { keyboard: true })
+    const html = exportHtml(await (await createNodeCompiler()).compile((await read(input)).document), { keyboard: true })
     await writeFile(output, html)
     print({ ok: true, file: output, bytes: Buffer.byteLength(html) })
   } else if (order === 'commands') print(Object.entries(commands).map(([name, { description, input, edit }]) => ({ name, description, input, file: !!edit })))
