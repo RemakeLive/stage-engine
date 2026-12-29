@@ -51,3 +51,19 @@ test('markers retime a single instance and the same channel samples backwards in
   await page.evaluate(() => (window as any).stage.seek(1000))
   await expect(values()).toHaveText(['30', '50'])
 })
+
+test('manual scene previews include late markers and a full pass of repeating tracks', async ({ page }) => {
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  await call(page, 'set_document', { document: {
+    version: 1, width: 800, height: 600, components: { Card: { source: '<template><b>Card</b></template>' } },
+    scenes: [{ id: 'manual', layers: [{ id: 'card', component: 'Card', markers: { go: 5000 }, motions: [
+      { marker: 'go', duration: 500, properties: { opacity: [0, 1] } },
+      { marker: 'go', duration: 1200, repeat: 'infinite', properties: { rotate: [0, 360] } },
+    ] }] }],
+  } })
+  await call(page, 'select', { scene: 'manual', layer: 'card' })
+  await call(page, 'preview_scene', { scene: 'manual' })
+  await expect.poll(async () => (await call(page, 'get_state')).state.active.find((s: any) => s.scene === 'manual')?.time).toBe(5500)
+  await expect(page.locator('.seekable input')).toHaveAttribute('max', '6700')
+})

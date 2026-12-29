@@ -26,7 +26,7 @@ const scene = computed(() => document.value.scenes.find(row => row.id === select
 const length = computed(() => {
   if (!scene.value) return 0
   if (scene.value.duration) return scene.value.duration
-  const ends = scene.value.layers.map(layer => (layer.end ?? (layer.start ?? 0) + Math.max(0, ...timedMotions(layer).map(motion => (motion.repeat === 'infinite' ? motion.duration : motionLength(motion))))))
+  const ends = scene.value.layers.map(layer => (layer.end ?? (layer.start ?? 0) + Math.max(0, ...timedMotions(layer).map(motion => (motionLength(motion.repeat === 'infinite' ? { ...motion, repeat: 1 } : motion))))))
   return Math.max(3000, ...ends) + 500
 })
 const now = computed(() => {

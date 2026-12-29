@@ -1,4 +1,4 @@
-import { motionLength, sceneExitLength, type Json, type Scene, type SceneInput, type StageBundle, type StageState } from '../../src/index.ts'
+import { timedMotions, motionLength, sceneExitLength, type Json, type Scene, type SceneInput, type StageBundle, type StageState } from '../../src/index.ts'
 import type { PlayerCall, PlayerMethod, StagePlayer } from '../../src/player/index.ts'
 
 type Outline = StageBundle['document']
@@ -100,7 +100,7 @@ export function restorePosition(player: StagePlayer, document: Outline, { curren
 
 /** An instant at which every entrance has finished and no exit has started. */
 export function restTime(scene: Scene) {
-  const ends = scene.layers.map(layer => (layer.start ?? 0) + Math.max(0, ...(layer.motions ?? [])
+  const ends = scene.layers.map(layer => (layer.start ?? 0) + Math.max(0, ...timedMotions(layer)
     .filter(motion => motion.at === undefined || motion.at === 'start')
     .map(motion => (motion.repeat === 'infinite' ? (motion.delay ?? 0) : motionLength(motion)))))
   const entered = Math.max(0, ...ends)
