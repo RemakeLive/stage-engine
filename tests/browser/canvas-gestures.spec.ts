@@ -64,6 +64,29 @@ test('a drag queued behind cross-project undo cannot commit into the restored pr
   expect((await command(page, 'get_state')).canRedo).toBe(true)
 })
 
+test('editing the placement of another layer restores the active drag preview', async ({ page }) => {
+  await command(page, 'add_layer', { scene: 'main', layer: {
+    id: 'other', component: 'Box', x: 600, y: 400, width: 100, height: 80,
+  } })
+  const point = await points(page)
+  const frame = page.frameLocator('.stage iframe')
+  const layer = frame.locator('[data-layer=box]')
+  const measure = page.locator('.canvas .measure')
+  await page.mouse.move(...point(200, 155))
+  await page.mouse.down()
+  await page.mouse.move(...point(270, 185))
+  await expect(measure).toBeVisible()
+  await expect(layer).not.toHaveCSS('left', '100px')
+
+  await command(page, 'update_layer', { scene: 'main', layer: 'other', changes: { x: 625 } })
+  await expect(measure).toHaveCount(0)
+  await expect(layer).toHaveCSS('left', '100px')
+  await expect(layer).toHaveCSS('top', '105px')
+  await expect(frame.locator('[data-layer=other]')).toHaveCSS('left', '625px')
+  await page.mouse.up()
+  expect(await position(page)).toEqual({ x: 100, y: 105 })
+})
+
 test.describe('touch', () => {
   test.use({ hasTouch: true })
 
