@@ -206,7 +206,7 @@ Use `stage-engine call get_document '{"sources":true}' > project.json` to save a
 
 With the local editor open on a finite sequence, run `stage-engine frames ./engine-frames '{"start":0,"end":5400,"fps":60,"width":1920}'`. Install Chromium with `npx playwright install chromium` if it is unavailable. The output directory must be new. Timestamps are milliseconds and the end is exclusive, so this example writes 324 images numbered from zero. When you omit options, the command captures the whole sequence at 60 fps and uses the project width, up to 1920 pixels. Press Ctrl+C to cancel and keep the files already written.
 
-Each PNG is rendered at its Stage timestamp in a separate paused player. Components can signal asynchronous drawing with `aria-busy="true"` until it finishes. Author procedural motion from the Stage clock and use fixed seeds when you need repeatable frames. The capture samples the sequence without replaying external signals, and exports image frames without audio. Use the local development or preview server to access the capture endpoint.
+Each PNG is rendered at its Stage timestamp in a separate paused player. The sequence and scenes opened automatically share the same capture clock. Components can signal asynchronous drawing with `aria-busy="true"` until it finishes. Author procedural motion from the Stage clock and use fixed seeds when you need repeatable frames. The capture samples the sequence without replaying external signals, and exports image frames without audio. Use the local development or preview server to access the capture endpoint.
 
 
 The server only controls the editor, on your machine. It has no authentication: do not expose the port to a network that you do not trust.

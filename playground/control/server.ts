@@ -16,6 +16,7 @@ interface Pending {
 type CapturePage = typeof globalThis & {
   renderStage(request: unknown): Promise<string[]>
   stageSeek(time: number): Promise<string[]>
+  stageFailures(): Promise<string[]>
 }
 
 async function readJson(request: IncomingMessage) {
@@ -123,6 +124,7 @@ export function controlServer(): Plugin {
     try {
       const failures = await prepareCapture(page, origin, { bundle, position })
       await waitForPaint(page)
+      failures.push(...await page.evaluate(() => (globalThis as CapturePage).stageFailures()))
       const image = await page.screenshot()
       return { image: image.toString('base64'), mimeType: 'image/png', position, failures }
     } finally {
@@ -150,7 +152,7 @@ export function controlServer(): Plugin {
       page = await openPage(plan.width, plan.height)
       stop.signal.throwIfAborted()
       const initial = await prepareCapture(page, `http://localhost:${request.socket.localPort}`, {
-        bundle, position: { current: null, open: [] },
+        bundle, position: { current: null, open: [] }, clockAutomatic: true,
       })
       if (initial.length) throw new Error(initial.join('\n'))
       response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
@@ -161,6 +163,8 @@ export function controlServer(): Plugin {
         const failures = await page.evaluate(at => (globalThis as CapturePage).stageSeek(at), time)
         if (failures.length) throw new Error(failures.join('\n'))
         await waitForPaint(page)
+        const lateFailures = await page.evaluate(() => (globalThis as CapturePage).stageFailures())
+        if (lateFailures.length) throw new Error(lateFailures.join('\n'))
         const image = await page.screenshot({ omitBackground: true })
         await send({ type: 'frame', index, time, image: image.toString('base64') })
       }

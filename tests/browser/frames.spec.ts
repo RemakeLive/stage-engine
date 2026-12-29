@@ -2,7 +2,6 @@ import { execFile } from 'node:child_process'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { pathToFileURL } from 'node:url'
 import { expect, test } from '@playwright/test'
 
 const source = `<script setup>
@@ -33,7 +32,10 @@ test('local PNG capture waits for the frame, streams each sample and leaves the 
   await command('set_document', { document: {
     version: 1, width: 320, height: 180,
     components: { Card: { source } },
-    scenes: [{ id: 'main', duration: 160, layers: [{ id: 'card', component: 'Card' }] }],
+    scenes: [
+      { id: 'main', duration: 160, layers: [{ id: 'card', component: 'Card' }] },
+      { id: 'ambient', start: 'load', duration: 80, layers: [{ id: 'ambient-card', component: 'Card', y: 60 }] },
+    ],
     sequence: { scenes: ['main'], loop: true },
   } })
   await command('pause')
@@ -65,22 +67,30 @@ test('local PNG capture waits for the frame, streams each sample and leaves the 
 
   const download = page.waitForEvent('download')
   await command('export_html')
-  const exported = info.outputPath('stage.html')
-  await (await download).saveAs(exported)
+  const exported = await readFile((await (await download).path())!, 'utf8')
   const offline = await page.context().newPage()
   try {
+    const fixture = 'https://stage-export.test/preview'
     await offline.setViewportSize({ width: 160, height: 90 })
-    await offline.goto(pathToFileURL(exported).href)
+    await offline.route('**/*', route => route.request().url() === fixture
+      ? route.fulfill({ contentType: 'text/html', body: exported })
+      : route.abort())
+    await offline.goto(fixture)
     await offline.waitForFunction(() => 'stage' in window)
     await offline.evaluate(async () => {
       const { stage } = window as any
       stage.pause()
+      stage.show('ambient')
       stage.seek(20)
+      stage.seek(20, 'ambient')
       await stage.flush()
     })
     const preview = offline.frameLocator('iframe')
     await expect(preview.locator('[aria-busy=true]')).toHaveCount(0)
-    await expect(preview.locator('.stage-root > div')).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 20, 0)')
+    await expect(preview.locator('.stage-root > div')).toHaveCount(2)
+    for (const card of await preview.locator('.stage-root > div').all()) {
+      await expect(card).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 20, 0)')
+    }
     expect((await offline.screenshot({ omitBackground: true, path: info.outputPath('offline.png') })).equals(first)).toBe(true)
   } finally {
     await offline.close()
@@ -89,4 +99,35 @@ test('local PNG capture waits for the frame, streams each sample and leaves the 
   await writeFile(join(target, 'keep.txt'), 'existing file')
   await expect(run(process.execPath, cliArgs)).rejects.toThrow('directorio nuevo')
   expect(await readFile(join(target, 'keep.txt'), 'utf8')).toBe('existing file')
+})
+
+test('an asynchronous rendering error is associated with its scene, layer and frame', async ({ page, request }) => {
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  const source = `<script setup>
+import { ref } from 'vue'
+import { onFrame } from '@remakelive/stage-engine/component'
+const busy = ref(false)
+onFrame(async time => {
+  if (time < 20) return
+  busy.value = true
+  await new Promise(resolve => setTimeout(resolve, 60))
+  busy.value = false
+  throw new Error('frame drawing failed')
+})
+</script><template><div :aria-busy="busy">Frame</div></template>`
+  await page.evaluate(source => (window as any).stageControl.execute('set_document', {
+    document: {
+      version: 1, width: 160, height: 90, components: { Card: { source } },
+      scenes: [{ id: 'main', duration: 100, layers: [{ id: 'card', component: 'Card' }] }],
+      sequence: { scenes: ['main'] },
+    },
+  }), source)
+  const result = await request.post('/control/frames', { data: { start: 30, end: 60 } })
+  expect(result.ok()).toBe(true)
+  const rows = (await result.text()).trim().split('\n').map(line => JSON.parse(line))
+  expect(rows).toEqual([
+    expect.objectContaining({ type: 'sequence' }),
+    { type: 'error', index: 0, error: 'main/card: frame drawing failed' },
+  ])
 })
