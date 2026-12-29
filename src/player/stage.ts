@@ -172,7 +172,8 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
       ...next,
       document: { ...next.document },
       modules: reuse ? bundle.modules : { ...next.modules },
-      components: reuse ? bundle.components : Object.fromEntries(
+      // Controls belong to this load, even when the module factories and styles are reusable.
+      components: Object.fromEntries(
         Object.entries(next.components).map(([id, artifact]) => [id, { ...artifact }]),
       ),
     }
@@ -229,7 +230,13 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
         layers.set(id, props)
         overrides.set(scene, layers)
       }
-      for (const run of director.runs) if (run.scene.id === scene) views.get(run.key)?.layers.get(id)?.setProps(props)
+      const updates: Promise<void>[] = []
+      for (const run of director.runs) {
+        if (run.scene.id !== scene) continue
+        const view = views.get(run.key)?.layers.get(id)
+        if (view) updates.push(view.setProps(props))
+      }
+      await Promise.all(updates)
     },
     async setPlacement(scene, id, placement) {
       if (closed) throw new Error('The player was closed')
