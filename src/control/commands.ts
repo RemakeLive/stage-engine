@@ -2,6 +2,7 @@ import {
   easings, emphasisNames, emphasize, enter, entranceNames, exit, validateDocument,
   type Emphasis, type Entrance, type Layer, type Motion, type Scene, type StageDocument,
 } from '../index.ts'
+import { maxIdentifierLength } from '../core/validate.ts'
 
 export interface Schema {
   type?: string | string[]
@@ -91,8 +92,12 @@ const restoreStyles = (css: string, previous = '') => {
 
 export function free(base: string, used: string[]) {
   const name = base.replace(/-\d+$/, '')
+  const taken = new Set(used)
   let id = name
-  for (let i = 2; used.includes(id); i++) id = `${name}-${i}`
+  for (let i = 2; taken.has(id); i++) {
+    const suffix = `-${i}`
+    id = name.slice(0, maxIdentifierLength - suffix.length) + suffix
+  }
   return id
 }
 
@@ -206,6 +211,7 @@ export const commands: Record<string, Command> = {
     edit(document, args) {
       const row = findLayer(document, args)
       const { props, ...changes } = args.changes
+      if (props !== null && props !== undefined) checkArgs(props, { type: 'object' }, 'argumentos.changes.props')
       merge(row, changes)
       if (props === null) delete row.props
       else if (props) merge(row.props ??= {}, props)
@@ -305,8 +311,14 @@ export function checkArgs(args: unknown, schema: Schema, path = 'argumentos') {
 
 /** Returns the edited and validated document. The original never changes. */
 export function editDocument(document: StageDocument, name: string, args: Args = {}, list = commands): StageDocument {
-  const edit = Object.hasOwn(list, name) ? list[name]!.edit : undefined
-  if (!edit) throw new Error(`"${name}" no edita el documento`)
+  const command = Object.hasOwn(list, name) ? list[name] : undefined
+  if (!command?.edit) throw new Error(`"${name}" no edita el documento`)
+  // JSON normally turns non-finite numbers into null, which a patch treats as deletion.
+  const values = JSON.parse(JSON.stringify(args, (key, value) => {
+    if (typeof value === 'number' && !Number.isFinite(value)) throw new Error(`argumentos.${key}: se esperaba un número finito`)
+    return value
+  }))
+  checkArgs(values, command.input)
   const copy = structuredClone(document)
-  return validateDocument(edit(copy, JSON.parse(JSON.stringify(args))) ?? copy)
+  return validateDocument(command.edit(copy, values) ?? copy)
 }

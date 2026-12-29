@@ -54,4 +54,13 @@ export const commands: Record<string, Command> = {
   },
 }
 
-export const editDocument = (document: StageDocument, name: string, args: Args) => edit(document, name, args, commands)
+// Only the editor supplies the design after looking up a block in its catalog.
+// Keep this internal field out of the public command schema.
+const localCommands = {
+  ...commands,
+  add_block: {
+    ...commands.add_block!,
+    input: input({ ...commands.add_block!.input.properties, design: { type: 'object' } }, 'block', 'design'),
+  },
+}
+export const editDocument = (document: StageDocument, name: string, args: Args) => edit(document, name, args, localCommands)
