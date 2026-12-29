@@ -263,6 +263,19 @@ With the local editor open on a finite sequence or a single looping chapter (one
 
 Each PNG is rendered at its Stage timestamp in a separate paused player. The sequence and scenes opened automatically share the same capture clock. Components can signal asynchronous drawing with `aria-busy="true"` until it finishes. Author procedural motion from the Stage clock and use fixed seeds when you need repeatable frames. The capture samples the sequence without replaying external signals, and exports image frames without audio. Use the local development or preview server to access the capture endpoint.
 
+### Wait for a rendered frame
+
+For a reproducible still in an isolated player or an exported HTML page, pause, seek, then wait for the frame to finish drawing.
+
+```js
+const controller = new AbortController()
+stage.pause()
+stage.seek(2700)
+await stage.whenRendered({ timeout: 20000, signal: controller.signal })
+```
+
+Without arguments the wait times out after 20 seconds. Call `controller.abort()` to cancel early. A new player command can supersede a pending frame. The wait checks two animation frames, pending fonts, image decoding and elements marked `aria-busy="true"` within layer shadow roots. Use that attribute for asynchronous canvas work and clear it only after drawing. Failed image decoding and busy-layer timeouts identify the owning scene and layer. A normal `flush()` only acknowledges commands and leaves the render loop alone.
+
 ### Encode a local video
 
 Install FFmpeg on `PATH` and run one of these commands against the local editor. The video command accepts the same range, frame rate and width as the PNG command.

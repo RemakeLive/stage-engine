@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { expect, test } from '@playwright/test'
 
@@ -83,7 +84,13 @@ test('local PNG capture waits for the frame, streams each sample and leaves the 
       stage.show('ambient')
       stage.seek(20)
       stage.seek(20, 'ambient')
-      await stage.flush()
+      await stage.whenRendered()
+      // The promise must cover the component timer even after a reverse seek.
+      stage.seek(70)
+      const obsolete = stage.whenRendered().then(() => '', (error: Error) => error.message)
+      stage.seek(20)
+      if (!(await obsolete).includes('superseded')) throw new Error('Stale capture was accepted')
+      await stage.whenRendered()
     })
     const preview = offline.frameLocator('iframe')
     await expect(preview.locator('[aria-busy=true]')).toHaveCount(0)
@@ -146,4 +153,43 @@ test('a synchronous mount failure reaches the capture client before any frames a
   const result = await request.post('/control/frames', { data: {} })
   expect(result.status()).toBe(400)
   expect(await result.json()).toEqual({ error: 'main/card: frame setup failed' })
+})
+
+test('offline render waits identify stuck layers, support cancellation and recover on a later seek', async ({ page }, info) => {
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  const source = `<script setup>
+    import { useLayer } from '@remakelive/stage-engine/component'
+    const layer = useLayer()
+  </script><template>
+    <canvas :aria-busy="layer.time > 500" />
+    <img v-if="layer.time === 100" src="data:image/png;base64,YQ==" />
+  </template>`
+  await page.evaluate(source => (window as any).stageControl.execute('set_document', {
+    document: { version: 1, width: 320, height: 180, components: { Card: { source } },
+      scenes: [{ id: 'opening', duration: 3000, layers: [{ id: 'logo', component: 'Card' }] }],
+      sequence: { scenes: ['opening'] } },
+  }), source)
+  const download = page.waitForEvent('download')
+  await page.evaluate(() => (window as any).stageControl.execute('export_html'))
+  const file = info.outputPath('render.html')
+  await (await download).saveAs(file)
+  await page.context().setOffline(true)
+  await page.goto(pathToFileURL(file).href)
+  await page.waitForFunction(() => 'stage' in window)
+  const result = await page.evaluate(async () => {
+    const player = (window as any).stage
+    player.pause()
+    player.seek(700)
+    const timeout = await player.whenRendered({ timeout: 400 }).catch((e: Error) => e.message)
+    const abort = new AbortController()
+    const cancelled = player.whenRendered({ signal: abort.signal }).catch((e: Error) => e.name)
+    abort.abort()
+    player.seek(100)
+    const image = await player.whenRendered().catch((e: Error) => e.message)
+    player.seek(0)
+    await player.whenRendered()
+    return [timeout, await cancelled, image, player.state.time]
+  })
+  expect(result).toEqual([expect.stringContaining('opening/logo'), 'AbortError', expect.stringContaining('opening/logo: image'), 0])
 })

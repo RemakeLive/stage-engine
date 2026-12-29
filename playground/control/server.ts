@@ -31,46 +31,6 @@ async function readJson(request: IncomingMessage) {
   return JSON.parse(Buffer.concat(chunks).toString())
 }
 
-async function waitForPaint(page: Page) {
-  const frame = page.frameLocator('iframe')
-  const busy = frame.locator('[aria-busy=true]')
-  const idle = async () => {
-    try {
-      await busy.first().waitFor({ state: 'detached', timeout: 20_000 })
-    } catch (error) {
-      if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error
-      const layers = await busy.evaluateAll(elements => elements.flatMap(element => {
-        const root = element.getRootNode()
-        const layer = (root instanceof ShadowRoot ? root.host : element).closest<HTMLElement>('[data-layer]')
-        const scene = layer?.closest<HTMLElement>('[data-scene]')
-        return layer && scene ? [`${scene.dataset.scene}/${layer.dataset.layer}`] : []
-      }))
-      const names = [...new Set(layers)].join(', ')
-      throw new Error(names ? `El fotograma aún espera a ${names}` : 'El fotograma aún tiene contenido cargando')
-    }
-  }
-  await idle()
-  await frame.locator('body').evaluate(async () => {
-    const roots: (Document | ShadowRoot)[] = [document]
-    const images: HTMLImageElement[] = []
-    for (const root of roots) {
-      for (const element of root.querySelectorAll('*')) {
-        if (element.shadowRoot) roots.push(element.shadowRoot)
-        if (element instanceof HTMLImageElement && element.currentSrc) images.push(element)
-      }
-    }
-    let timer: ReturnType<typeof setTimeout>
-    try {
-      await Promise.race([
-        Promise.all([document.fonts.ready, ...images.map(image => image.decode().catch(() => {}))]),
-        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('El fotograma aún espera fuentes o imágenes')), 20_000) }),
-      ])
-    } finally { clearTimeout(timer!) }
-  })
-  await idle()
-  await frame.locator('body').evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
-}
-
 async function prepareCapture(page: Page, origin: string, request: CaptureRequest): Promise<string[]> {
   await page.goto(`${origin}/capture.html`)
   await page.waitForFunction('typeof globalThis.renderStage === "function"')
@@ -124,7 +84,6 @@ export function controlServer(): Plugin {
     const page = await openPage(target, Math.max(1, Math.round((target * height) / width)))
     try {
       const failures = await prepareCapture(page, origin, { bundle, position })
-      await waitForPaint(page)
       failures.push(...await page.evaluate(() => (globalThis as CapturePage).stageFailures()))
       const image = await page.screenshot()
       return { image: image.toString('base64'), mimeType: 'image/png', position, failures }
@@ -174,7 +133,6 @@ export function controlServer(): Plugin {
         const time = timeAt(index)
         const failures = await page.evaluate(at => (globalThis as CapturePage).stageSeek(at), time)
         if (failures.length) throw new Error(failures.join('\n'))
-        await waitForPaint(page)
         const lateFailures = await page.evaluate(() => (globalThis as CapturePage).stageFailures())
         if (lateFailures.length) throw new Error(lateFailures.join('\n'))
         const image = await page.screenshot({ omitBackground: true })
