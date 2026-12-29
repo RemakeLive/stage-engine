@@ -250,6 +250,17 @@ export const commands: Record<string, Command> = {
     description: 'Devuelve los controles declarados, los valores de la capa y sus enlaces con datos.',
     input: input({ scene, layer, object: controlObject }, 'scene', 'layer'), readOnly: true,
   },
+  set_control_default: {
+    description: 'Cambia el valor inicial del componente sin tocar su código ni las excepciones de cada capa.',
+    input: input({ id: text('Id del componente'), name: text('Propiedad declarada'), value: { description: 'Número, color #RRGGBB, opción o booleano' } }, 'id', 'name', 'value'),
+    edit(document, { id, name, value }) {
+      const controls = Object.hasOwn(document.components, id) && document.components[id]!.controls
+      if (!controls || !Object.hasOwn(controls, name)) throw new Error('No existe el control ' + name)
+      const control = controls[name]!
+      if (!acceptsControl(control, value)) throw new Error('Valor inválido para ' + name)
+      control.default = value
+    },
+  },
   set_control: {
     description: 'Edita una propiedad declarada o su valor de reserva si está enlazada. null restablece el valor inicial y conserva el enlace.',
     input: input({ scene, layer, object: controlObject, name: text('Propiedad declarada'), value: { description: 'Número, color #RRGGBB, opción, booleano o null' } }, 'scene', 'layer', 'name', 'value'),

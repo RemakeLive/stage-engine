@@ -226,3 +226,74 @@ test('a syntax error points to the authored file and keeps the last successful r
   await expect(radio).toContainText('Radio local')
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
+
+test('the inspector opens a declaration in an unapplied Vue draft and defaults only affect inheriting layers', async ({ page }) => {
+  const call = (name: string, args = {}) => page.evaluate(([name, args]) => (window as any).stageControl.execute(name, args), [name, args])
+  const original = '<script setup>defineProps(["gap"])</script><template><b>Card {{ gap }}</b></template>'
+  await call('set_document', { document: {
+    version: 1, width: 640, height: 480, components: { Box: { source: original, controls: { gap: { type: 'number', default: 10, step: 1 } } } },
+    scenes: [{ id: 'main', start: 'load', layers: [
+      { id: 'left', component: 'Box', props: { gap: 18 } }, { id: 'right', component: 'Box', x: 300 },
+    ] }],
+  } })
+  await call('select', { scene: 'main', layer: 'left' })
+  const source = page.getByLabel('Código fuente')
+  await expect(source).toHaveValue(original)
+  const draft = original.replace('defineProps', '// gap\n'.repeat(100) + 'defineProps').replace('Card', 'Draft')
+  await source.fill(draft)
+  await page.getByRole('tab', { name: 'Diseño' }).click()
+  await page.getByRole('button', { name: 'Ver declaración de gap' }).click()
+  await expect.poll(() => source.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))).toEqual('gap')
+  expect(await source.evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBe(draft.indexOf('"gap"') + 1)
+  expect(await page.locator('.code .editor').evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  // Re-open the same prop while the cached tab is showing generated output.
+  await page.getByRole('button', { name: 'Vize · JS' }).click()
+  await page.getByRole('tab', { name: 'Diseño' }).click()
+  await page.getByRole('button', { name: 'Ver declaración de gap' }).click()
+  await expect.poll(() => source.evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBe(draft.indexOf('"gap"') + 1)
+  const field = page.getByLabel('Predeterminado de gap')
+  await field.fill('20')
+  await field.press('Enter')
+  const frame = page.frameLocator('.stage iframe')
+  await expect(frame.locator('[data-layer=right] b')).toHaveText('Card 20')
+  await expect(frame.locator('[data-layer=left] b')).toHaveText('Card 18')
+  await expect(source).toHaveValue(draft)
+  await call('undo')
+  await expect(field).toHaveValue('10')
+  await call('redo')
+  await expect(field).toHaveValue('20')
+  await page.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(frame.locator('[data-layer=right] b')).toHaveText('Draft 20')
+  await expect(frame.locator('[data-layer=left] b')).toHaveText('Draft 18')
+})
+
+test('opening a Motor declaration loads neither WASM compiler and keeps the playhead', async ({ page }) => {
+  const wasm: string[] = []
+  page.on('request', request => { if (request.url().endsWith('.wasm')) wasm.push(request.url()) })
+  await page.evaluate(async () => {
+    const { execute } = (window as any).stageControl
+    await execute('load_example', { name: 'engine' })
+    await execute('pause')
+    await execute('seek', { time: 4717 })
+    await execute('select', { scene: 'engine', layer: 'motor' })
+  })
+  await page.getByRole('tab', { name: 'Diseño' }).click()
+  await page.locator('.objects [data-object=lens]').click()
+  await page.getByRole('button', { name: 'Ver declaración de lensOffset' }).click()
+  const source = page.getByLabel('Código fuente')
+  await expect.poll(() => source.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))).toEqual('lensOffset')
+  await expect(page.getByLabel('Predeterminado de lensOffset')).toHaveValue('0')
+  expect((await page.evaluate(() => (window as any).stageControl.execute('get_state'))).state.time).toBe(4717)
+  expect(wasm).toEqual([])
+})
+
+test('a layer without controls can still navigate to a TypeScript prop in the original Vue file', async ({ page }) => {
+  await page.evaluate(() => (window as any).stageControl.execute('select', { scene: 'name', layer: 'title' }))
+  await page.getByRole('tab', { name: 'Diseño' }).click()
+  await page.getByRole('button', { name: 'Ver declaración de frequency' }).click()
+  await expect(page.getByLabel('Archivo', { exact: true })).toHaveValue('station')
+  const source = page.getByLabel('Código fuente')
+  await expect.poll(() => source.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))).toEqual('frequency')
+  await expect(page.getByLabel('Predeterminado de frequency')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Aplicar' })).toBeDisabled()
+})

@@ -3,13 +3,14 @@ import { t } from './i18n.ts'
 import { Check, Pencil, Undo2 } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { StageDocument } from '../../src/index.ts'
+import Field from './Field.vue'
 import { labelOf } from './colors.ts'
 import { shortenStyles } from './commands.ts'
 import { highlight } from './highlight.ts'
 import { mergeDraft, type Draft } from './drafts.ts'
 import type { Studio } from './studio.ts'
 
-const { studio, drafts } = defineProps<{ studio: Studio; drafts: Map<string, Draft> }>()
+const { studio, drafts, declaration } = defineProps<{ studio: Studio; drafts: Map<string, Draft>; declaration?: { name: string } }>()
 const emit = defineEmits<{ pick: [name: string] }>()
 const file = defineModel<string>({ required: true })
 const { document, bundle, selection, run } = studio
@@ -21,6 +22,23 @@ const pending = ref('')
 let active = true
 const view = ref<'source' | 'code' | 'css'>('source')
 const input = ref<HTMLTextAreaElement>()
+const editor = ref<HTMLElement>()
+const control = computed(() => {
+  const controls = document.value.components[file.value]?.controls
+  if (declaration && controls && Object.hasOwn(controls, declaration.name)) return controls[declaration.name]
+})
+const defaultRevision = ref(0)
+async function setDefault(value: unknown) {
+  const current = control.value
+  if (!current || !declaration) return
+  if (current.type === 'boolean') value = !!value
+  if (value === current.default) return
+  const id = file.value
+  const { name } = declaration
+  const committed = await run('set_control_default', { id, name, value }, studio.projectRevision.value)
+  if (!committed) defaultRevision.value++
+}
+
 const files = computed(() => [...Object.keys(document.value.components), 'document.json'])
 const isDocument = computed(() => file.value === 'document.json')
 function source(doc: StageDocument, id: string) {
@@ -78,7 +96,40 @@ async function editName() {
   nameInput.value?.select()
 }
 
+// The code tab is kept alive. Wait for its actual textarea and search the open draft,
+// never the last compiled component or a file the user has already switched away from.
+const missing = ref(false)
+watch(() => declaration, async (request, _, onCleanup) => {
+  missing.value = false
+  if (!request) return
+  const { name } = request
+  const id = file.value
+  const source = text.value
+  let cancelled = false
+  onCleanup(() => { cancelled = true })
+  view.value = 'source'
+  await nextTick()
+  const lookup = await import('./declaration.ts').catch(() => undefined)
+  const field = input.value
+  const pane = editor.value
+  if (cancelled || !field?.isConnected || !pane || file.value !== id || text.value !== source || view.value !== 'source') return
+  const range = lookup?.declaration(field.value, name)
+  if (!range) {
+    missing.value = true
+    return
+  }
+  field.focus({ preventScroll: true })
+  field.setSelectionRange(range.start, range.end)
+  const lines = field.value.slice(0, range.start).split('\n')
+  const style = getComputedStyle(field)
+  const lineHeight = parseFloat(style.lineHeight)
+  const column = lines.at(-1)!.replaceAll('\t', '  ').length
+  pane.scrollTop = (lines.length - 1) * lineHeight - pane.clientHeight / 3
+  pane.scrollLeft = column * parseFloat(style.fontSize) * .6 - pane.clientWidth / 3
+}, { immediate: true })
+
 function edited() {
+  missing.value = false
   if (!isDocument.value) studio.prepareCompiler(file.value, input.value!.value)
 }
 
@@ -152,7 +203,16 @@ async function rename(event: Event) {
     <div v-if="!isDocument" class="switch" role="group" :aria-label="t('Vista del archivo')">
       <button :aria-pressed="view === 'source'" @click="view = 'source'">Vue</button><button :aria-pressed="view === 'code'" @click="view = 'code'">Vize · JS</button><button :aria-pressed="view === 'css'" @click="view = 'css'">WindRust · CSS</button>
     </div>
-    <div :key="file" class="editor">
+    <div v-if="declaration && control && view === 'source'" class="declaration">
+      <Field :key="defaultRevision" :label="t('Predeterminado de {name}', { name: declaration.name })" :value="control.default"
+        :type="control.type === 'boolean' ? 'checkbox' : control.type === 'option' ? 'select' : control.type"
+        :min="control.type === 'number' ? control.min : undefined" :max="control.type === 'number' ? control.max : undefined"
+        :step="control.type === 'number' ? control.step : undefined" :options="control.type === 'option' ? control.options : undefined"
+        @change="setDefault" />
+      <small>{{ t('Se aplica a las capas que heredan este valor.') }}</small>
+    </div>
+    <small v-if="declaration && missing && view === 'source'" role="status">{{ t('No se encontró una declaración estática en este borrador.') }}</small>
+    <div :key="file" ref="editor" class="editor">
       <div class="lines">
         <ol aria-hidden="true"><li v-for="n in shown.split('\n').length" :key="n">{{ n }}</li></ol>
         <div class="text">
@@ -182,6 +242,9 @@ async function rename(event: Event) {
 .shared { margin-top: -6px }
 .source-layer b { color: var(--muted); font-weight: 400 }
 .source-layer span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.declaration { display: grid; gap: 3px; padding: 8px; border-radius: 6px; background: var(--field) }
+.declaration :deep(.field) { grid-template-columns: minmax(0, 1fr) minmax(64px, 38%) }
+.declaration :deep(.field > span:first-child) { overflow-wrap: anywhere; white-space: normal }
 .editor { min-height: 86px }
 .draft { display: flex; align-items: center; color: var(--accent-text) }
 </style>
