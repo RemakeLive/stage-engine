@@ -1,0 +1,33 @@
+name: Claim issue
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  claim:
+    if: >-
+      github.event.issue.pull_request == null &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.user.type == 'User' &&
+      startsWith(github.event.comment.body, '/claim')
+    concurrency:
+      group: claim-${{ github.event.issue.number }}
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      # issue_comment uses the default branch. Never check out a contributor's branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/claim.mjs
+          sparse-checkout-cone-mode: false
+      - run: node scripts/claim.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
