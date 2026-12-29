@@ -21,6 +21,12 @@ const { layout: document, selection, run } = studio
 
 const { scene, layer, motion, point } = useKeyframes(studio)
 const controls = computed(() => document.value.components[layer.value?.component ?? '']?.controls ?? {})
+const picked = computed(() => studio.objects.current?.id)
+const layerControls = computed(() => Object.fromEntries(Object.entries(controls.value).filter(([, control]) => !control.object)))
+const objectControls = computed(() => Object.fromEntries(Object.entries(controls.value).filter(([, control]) => control.object && control.object === picked.value)))
+// Also expose hidden or unmounted objects so an override that hides its own target can be reset.
+const otherControls = computed(() => Object.fromEntries(Object.entries(controls.value).filter(([, control]) => control.object && control.object !== picked.value)))
+const showOthers = ref(false)
 const extraProps = computed(() => Object.fromEntries(Object.entries(layer.value?.props ?? {}).filter(([name]) => !Object.hasOwn(controls.value, name))))
 const signal = computed(() => (typeof scene.value?.start === 'object' ? scene.value.start : undefined))
 const targets = computed(() => {
@@ -182,10 +188,15 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
     <button v-if="studio.objects.current" class="picked-object" :title="t('Volver') + ' (Esc)'" @click="studio.objects.up()">
       <ArrowLeft />{{ studio.objects.current.name }}
     </button>
+    <PropertyControls v-if="Object.keys(objectControls).length" :key="propContext + '/' + picked" :studio="studio" :scene="scene.id" :layer="layer" :controls="objectControls" />
+    <details v-if="Object.keys(otherControls).length" @toggle="showOthers = ($event.target as HTMLDetailsElement).open">
+      <summary><h3>{{ t(picked ? 'Otros objetos' : 'Objetos') }}</h3><ChevronDown /></summary>
+      <PropertyControls v-if="showOthers" :key="propContext + '/' + picked" :studio="studio" :scene="scene.id" :layer="layer" :controls="otherControls" />
+    </details>
     <details open>
       <summary><h3>{{ t('Contenido') }}</h3><ChevronDown /></summary>
-      <PropertyControls v-if="Object.keys(controls).length" :key="propContext" :studio="studio" :scene="scene.id" :layer="layer" :controls="controls" />
-      <p v-else-if="!Object.keys(extraProps).length" class="hint">{{ t('El componente no recibe propiedades.') }}</p>
+      <PropertyControls v-if="Object.keys(layerControls).length" :key="propContext" :studio="studio" :scene="scene.id" :layer="layer" :controls="layerControls" />
+      <p v-if="!Object.keys(controls).length && !Object.keys(extraProps).length" class="hint">{{ t('El componente no recibe propiedades.') }}</p>
       <div v-for="(value, name) in extraProps" :key="`${propContext}/${name}`" class="prop" :data-property="name" :class="{ linked: binding(value), compact: !binding(value) && (isColor(String(name), value) || isNumber(value)) }">
         <Field v-if="binding(value)" :label="t('{name}: dato de la señal', { name: nameOf(name) })" :value="binding(value)!.$from" @change="$event && updateLayer({ props: { [name]: { ...binding(value), $from: $event } } })" />
         <template v-if="binding(value)">
