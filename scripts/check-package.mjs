@@ -33,6 +33,8 @@ const output = JSON.parse(runCli('build', 'scene.json', 'scene.html'))
 assert.equal(output.bytes, (await readFile(path.join(consumer, 'scene.html'))).length)
 
 await writeFile(path.join(consumer, 'index.mts'), `
+import assert from 'node:assert/strict'
+import { editDocument } from '@remakelive/stage-engine/control'
 import { enter, type StageDocument } from '@remakelive/stage-engine'
 import { createNodeCompiler } from '@remakelive/stage-engine/compiler/node'
 import { createCompiler, createWorkerCompiler } from '@remakelive/stage-engine/compiler'
@@ -44,6 +46,11 @@ const document: StageDocument = {
   version: 1, width: 100, height: 100, components: { a: { source: '<template><b class="flex">Hi</b></template>' } },
   scenes: [{ id: 'main', start: 'load', layers: [{ id: 'a', component: 'a', motions: [enter('fade')] }] }],
 }
+const target = { scene: 'main', layer: 'a' }
+assert.throws(() => editDocument(document, 'set_sequence', { scenes: {} }), /argumentos.scenes/)
+assert.throws(() => editDocument(document, 'remove_motion', { ...target, index: 'length' }), /argumentos.index/)
+assert.throws(() => editDocument(document, 'update_layer', { ...target, changes: { x: NaN } }), /finito/)
+assert.throws(() => editDocument(document, 'update_layer', { ...target, changes: { props: 'text' } }), /changes.props/)
 const html: string = exportHtml(await (await createNodeCompiler()).compile(document))
 if (!html.includes('display: flex') && !html.includes('display:flex')) throw new Error('The styles are missing')
 const player: StagePlayer | undefined = undefined

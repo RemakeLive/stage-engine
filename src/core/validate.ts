@@ -31,8 +31,10 @@ function text(value: unknown, path: string): string {
   return typeof value === 'string' ? value : fail(path, 'expected a string')
 }
 
+export const maxIdentifierLength = 64
+
 function identifier(value: unknown, path: string) {
-  if (typeof value !== 'string' || !/^[a-z][\w-]{0,63}$/i.test(value)) fail(path, 'expected a letter followed by letters, digits, "-" or "_"')
+  if (typeof value !== 'string' || value.length > maxIdentifierLength || !/^[a-z][\w-]*$/i.test(value)) fail(path, 'expected a letter followed by letters, digits, "-" or "_"')
   return value
 }
 
