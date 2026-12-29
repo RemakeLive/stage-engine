@@ -2,7 +2,8 @@
 import { t, type Message } from './i18n.ts'
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowLeft, BringToFront, ChevronDown, Settings2, Eye, EyeOff, Copy, Link, Plus, SendToBack, Trash2, Unlink, X } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
-import { DEFAULT_MOTION_EASING, easings, type MotionStop, type MotionValue } from '../../src/index.ts'
+import { motionDelay, DEFAULT_MOTION_EASING, easings, type MotionStop, type MotionValue } from '../../src/index.ts'
+import MotionMarkers from './MotionMarkers.vue'
 import Curve from './Curve.vue'
 import KeyframeEditor from './KeyframeEditor.vue'
 import { useKeyframes } from './keyframes.ts'
@@ -19,7 +20,7 @@ import type { Studio } from './studio.ts'
 const { studio, view } = defineProps<{ studio: Studio; view: 'design' | 'motion' }>()
 const { layout: document, selection, run } = studio
 
-const { scene, layer, motion, point } = useKeyframes(studio)
+const { scene, layer, markers, motion, point } = useKeyframes(studio)
 const controls = computed(() => document.value.components[layer.value?.component ?? '']?.controls ?? {})
 const extraProps = computed(() => Object.fromEntries(Object.entries(layer.value?.props ?? {}).filter(([name]) => !Object.hasOwn(controls.value, name))))
 const signal = computed(() => (typeof scene.value?.start === 'object' ? scene.value.start : undefined))
@@ -40,6 +41,12 @@ const propertyName = ref('')
 const updateDocument = (changes: object) => run('update_document', { changes })
 const updateScene = (changes: object, index?: number) => run('update_scene', { scene: scene.value!.id, changes, index })
 const updateLayer = (changes: object, index?: number) => run('update_layer', { scene: scene.value!.id, layer: layer.value!.id, changes, index })
+const motionStart = computed(() => (layer.value?.start ?? 0) + (motion.value ? motionDelay(motion.value, markers.value) : 0))
+const baseTime = computed(() => motionStart.value - (motion.value?.delay ?? 0))
+function linkMarker(key: string) {
+  const base = (layer.value?.start ?? 0) + (markers.value.get(key) ?? 0)
+  updateMotion({ marker: key || null, delay: Math.max(0, motionStart.value - base) })
+}
 const updateMotion = (changes: object) => run('update_motion', { scene: scene.value!.id, layer: layer.value!.id, index: selection.motion, changes })
 const place = () => ({ scene: scene.value!.id, layer: layer.value!.id })
 
@@ -125,7 +132,7 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
   <section v-if="layer && scene && view === 'motion' && motion" class="panel" :aria-label="t('Movimiento')">
     <header>
       <button class="icon" :aria-label="t('Volver a los movimientos')" :title="t('Volver')" @click="run('select', { scene: scene.id, layer: layer.id })"><ArrowLeft /></button>
-      <h2>{{ translated(names[motion.target ?? 'root'], motion.target ?? 'root') }}</h2>
+      <h2>{{ motion.name ?? motion.channel ?? translated(names[motion.target ?? 'root'], motion.target ?? 'root') }}</h2>
       <button class="icon" :aria-label="t('Eliminar movimiento')" :title="t('Eliminar movimiento')" @click="run('remove_motion', { ...place(), index: selection.motion })"><Trash2 /></button>
     </header>
     <KeyframeEditor v-if="point" :studio="studio" />
@@ -135,8 +142,12 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
       <div class="chips"><button v-for="curve in ['outExpo', 'inOutQuart', 'outBack', 'spring(0.5)', 'linear']" :key="curve" :aria-pressed="motion.ease === curve" :title="curve" :aria-label="t('Curva {curve}', { curve })" @click="updateMotion({ ease: curve })"><Curve :ease="curve" /></button></div>
     </div>
     <div class="grid">
-      <Field :label="t('Elemento')" type="select" :value="motion.target ?? 'root'" :options="[...new Set([...targets, motion.target ?? 'root'])].map(name => [name, translated(names[name], name)])" @change="updateMotion({ target: $event })" />
-      <Field :label="t('Momento')" type="select" :value="String(motion.at ?? 'start')" :options="[['start', t('Entrada')], ['end', t('Salida')], ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => [String(n), t('Paso {step}', { step: n })] as [string, string])]" @change="updateMotion({ at: Number($event) || $event })" />
+      <Field v-if="!motion.channel" :label="t('Elemento')" type="select" :value="motion.target ?? 'root'" :options="[...new Set([...targets, motion.target ?? 'root'])].map(name => [name, translated(names[name], name)])" @change="updateMotion({ target: $event })" />
+      <Field :label="t('Momento')" type="select" :value="String(motion.at ?? 'start')" :options="[['start', t('Entrada')], ['end', t('Salida')], ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => [String(n), t('Paso {step}', { step: n })] as [string, string])]" @change="updateMotion({ at: Number($event) || $event, ...(motion.marker ? { marker: null } : {}) })" />
+      <template v-if="!motion.at || motion.at === 'start'">
+        <Field :label="t('Inicio del movimiento')" type="number" unit="ms" :step="1" :min="baseTime" :value="motionStart" @change="updateMotion({ delay: Math.max(0, ($event ?? baseTime) - baseTime) })" />
+        <Field v-if="markers.size" :label="t('Marcador de inicio')" type="select" :value="motion.marker ?? ''" :options="[['', t('Inicio de capa')], ...markers.keys()]" @change="linkMarker($event)" />
+      </template>
       <Field :label="t('Retraso')" unit="ms" type="number" :min="0" :step="50" :value="motion.delay" placeholder="0" @change="updateMotion({ delay: $event })" />
       <Field :label="t('Duración')" unit="ms" type="number" :min="0" :step="50" :value="motion.duration" @change="updateMotion({ duration: $event })" />
       <Field :label="t('Escalonado')" unit="ms" type="number" :min="0" :step="50" :value="motion.spread" placeholder="0" @change="updateMotion({ spread: $event })" />
@@ -144,6 +155,7 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
       <Field :label="t('Repetir')" :value="motion.repeat" placeholder="1" :list="['infinite', '2', '3']" @change="updateMotion({ repeat: Number($event) || $event })" />
       <Field :label="t('Ida y vuelta')" type="checkbox" :value="motion.alternate" @change="updateMotion({ alternate: $event })" />
     </div>
+    <MotionMarkers :key="layer.id" :studio="studio" :layer="layer" />
     <h3>{{ t('Fotogramas') }}</h3>
     <div v-for="(stops, name) in motion.properties" :key="name" class="keys" :data-property="name">
       <header><b>{{ translated(shownProperties[name], String(name)) }}</b><code v-if="shownProperties[name]">{{ name }}</code><button class="icon" :aria-label="t('Añadir valor a {name}', { name: String(name) })" :title="t('Añadir valor')" @click="setStops(String(name), [...stops, stopOf(stops.at(-1)!).value])"><Plus /></button><button class="icon" :aria-label="t('Eliminar {name}', { name: String(name) })" :title="t('Eliminar propiedad')" @click="setStops(String(name), null)"><Trash2 /></button></header>
@@ -164,9 +176,10 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
     <h3 v-if="layer.motions?.length">{{ t('Movimientos de la capa') }}</h3>
     <div class="motions">
       <button v-for="(item, i) in layer.motions" :key="i" :class="{ exit: item.at === 'end', step: typeof item.at === 'number' }" @click="run('select', { ...place(), motion: i })">
-        <Curve :ease="item.ease" /><span><b>{{ translated(names[item.target ?? 'root'], item.target ?? 'root') }}</b>{{ summaryOf(item.properties) }}</span><small>{{ item.at === 'end' ? t('Salida') : typeof item.at === 'number' ? t('Paso {step}', { step: item.at }) : `${item.delay ?? 0} ms` }}</small>
+        <Curve :ease="item.ease" /><span><b>{{ item.name ?? item.channel ?? translated(names[item.target ?? 'root'], item.target ?? 'root') }}</b>{{ summaryOf(item.properties) }}</span><small>{{ item.at === 'end' ? t('Salida') : typeof item.at === 'number' ? t('Paso {step}', { step: item.at }) : `${motionDelay(item, markers)} ms` }}</small>
       </button>
     </div>
+    <MotionMarkers :key="layer.id" :studio="studio" :layer="layer" />
     <h3>{{ t('Añadir un efecto') }}</h3>
     <Field v-if="targets.length > 1" :label="t('Elemento')" type="select" :value="target" :options="targets.map(name => [name, translated(names[name], name)])" @change="target = $event" />
     <Effects @add="addPreset" />

@@ -30,6 +30,11 @@ export function timelineDuration(document: Outline) {
   return scenes.length && scenes.every(scene => scene.duration != null && !scene.loop)
     ? scenes.reduce((time, scene) => time + scene.duration!, 0) : null
 }
+/** One standalone loop can preview a subrange without becoming a finite sequence. */
+export function previewDuration(document: Outline) {
+  const scenes = durations(document)
+  return scenes.length === 1 ? scenes[0]!.duration ?? null : timelineDuration(document)
+}
 export const isTimeline = (document: Outline) => timelineDuration(document) !== null
 const offset = (document: Outline, index: number) => durations(document).slice(0, index).reduce((total, scene) => total + scene.duration!, 0)
 
