@@ -1,6 +1,6 @@
 <script setup>
 import { onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
-import { onFrame, useLayer } from '@remakelive/stage-engine/component'
+import { onFrame, useLayer, useObjectPicker } from '@remakelive/stage-engine/component'
 
 const layer = useLayer()
 const surface = useTemplateRef('motor')
@@ -67,7 +67,12 @@ function view(ms, basis, center) {
 function assembly(shapes) {
   const pieces = []
   const tracks = []
-  function part(shape, variant = 0) {
+  // Multiple meshes in one cartridge share an editable identity.
+  const objects = []
+  const groups = []
+  function part(shape, variant = 0, group = shape) {
+    if (!objects.includes(group)) objects.push(group)
+    groups.push(objects.indexOf(group) + 1)
     const id = pieces.length
     pieces.push(shapes[shape])
     return (x, y, z, angle, radius, depth = radius) => {
@@ -93,8 +98,10 @@ function assembly(shapes) {
       const size = scale * expand(time / 150) * expand((3500 - time) / 150)
       for (const update of elements) update(ms, z + travel, size)
     })
+    let group
     return (shape, motion, variant) => {
-      const place = part(shape, variant)
+      group ??= shape
+      const place = part(shape, variant, group)
       elements.push((ms, axis, size) => {
         if (!motion) return place(0, 0, axis, 0, size)
         const [x, y, dz, spin, ratio = 1] = motion(ms)
@@ -209,7 +216,7 @@ function assembly(shapes) {
   }
   // The missing quadrant on each end is closed by fifteen thin cooling vanes.
   for (let i = 0; i < 30; i++) {
-    const set = part('shell', i % 15)
+    const set = part('shell', i % 15, 'vents')
     const z = (i < 15 ? -1.78 : 0.35) + 0.03 + ((i % 15) * 1.37) / 14
     tracks.push(ms => {
       const t = ms - i * 30
@@ -222,6 +229,8 @@ function assembly(shapes) {
   const poses = new Float32Array(pieces.length * 8)
   return {
     pieces,
+    objects,
+    groups,
     poses,
     update(ms) {
       for (const sample of tracks) sample(ms)
@@ -828,9 +837,11 @@ function renderer(canvas, gl) {
     uniform vec2 lens;
     uniform vec3 lobes;
     out vec3 id, direction, toEye;
+    flat out float objectId;
 
     void main() {
       int index = 2 * int(part);
+      objectId = fract(part) * 32.;
       vec4 base = pose[index];
       vec4 axis = pose[index+1];
       if (base.w <= 0.00001 || axis.z <= 0.00001) {
@@ -860,13 +871,17 @@ function renderer(canvas, gl) {
   const paint = `#version 300 es
     precision highp float;
     in vec3 id, direction, toEye;
+    flat in float objectId;
     out vec4 result;
     void main(){
       vec3 n = normalize(direction);
       float sun = dot(n, normalize(vec3(0., 4., 5.)));
       float rim = sun * (1. - dot(n, toEye));
       float band = sun < .4 + .362 * fwidth(sun) ? 0. : (rim > .701 ? 1. : .5);
-      result = vec4(id, band);
+      // Five low bits identify the cartridge, two store the shade band.
+      // The high bit is free for material flags. Clear (255) means sky.
+      float tag = 64. * band + objectId;
+      result = vec4(id, tag / 255.);
     }`
   const screen = `#version 300 es
     void main(){
@@ -889,8 +904,9 @@ function renderer(canvas, gl) {
       bool line = dot(a,a) + dot(b,b) > .000225;
       vec4 face = texture(faces, uv);
       if (all(greaterThan(face.rgb, vec3(.999)))) return vec4(0.,0.,0.,line ? 1. : 0.);
-      vec3 shade = face.a < .25 ? vec3(.591, .584, .429) :
-        (face.a > .75 ? vec3(.533, .456, .301) : vec3(1., .992, .831));
+      float band = mod(round(face.a * 255.), 128.);
+      vec3 shade = band < 32. ? vec3(.591, .584, .429) :
+        (band >= 64. ? vec3(.533, .456, .301) : vec3(1., .992, .831));
       return vec4(line ? .2 * shade : shade, 1.);
     }
     void main(){
@@ -942,6 +958,13 @@ function renderer(canvas, gl) {
   gl.bindVertexArray(vao)
   const xyz = [],
     elements = []
+  if (machine.objects.length >= 32) throw new Error('Too many motor groups')
+  const vertices = new Map()
+  const meshes = machine.pieces.map(({ positions }) => {
+    if (!vertices.has(positions)) vertices.set(positions, new Float32Array(positions))
+    return vertices.get(positions)
+  })
+  vertices.clear()
   machine.pieces.forEach(({ positions, normals, colors, indices }, part) => {
     const start = xyz.length / 10
     for (let j = 0; j < positions.length; j += 3) {
@@ -955,7 +978,7 @@ function renderer(canvas, gl) {
         colors[j],
         colors[j + 1],
         colors[j + 2],
-        part,
+        part + machine.groups[part] / 32,
       )
     }
     for (const i of indices) elements.push(start + i)
@@ -1007,7 +1030,60 @@ function renderer(canvas, gl) {
   gl.useProgram(outline)
   gl.uniform2f(gl.getUniformLocation(outline, 'pixel'), 0.5 / w, 0.5 / h)
   gl.clearColor(1, 1, 1, 1)
+
+  // Project the retained mesh positions only when inspecting a stationary pose.
+  // The GPU depth test, never these boxes, decides which object is in front.
+  function objects() {
+    const names = {
+      core: 'Núcleo', flange: 'Brida', wheel: 'Rueda', race: 'Rodamiento', drum: 'Estátor',
+      escapement: 'Escape', spring: 'Resorte', boss: 'Leva', hub: 'Placas', rotor: 'Rotor',
+      lens: 'Lente', bezel: 'Aro', shell: 'Carcasa', collar: 'Collar', vents: 'Aletas',
+    }
+    const groups = machine.objects.map(id => ({ id, name: names[id] ?? id, left: w, top: h, right: 0, bottom: 0 }))
+    const pose = machine.poses
+    meshes.forEach((vertices, part) => {
+      const box = groups[machine.groups[part] - 1]
+      const i = part * 8
+      if (pose[i + 3] <= .00001 || pose[i + 6] <= .00001) return
+      for (let j = 0; j < vertices.length; j += 3) {
+        const u = vertices[j] * pose[i + 3], v = vertices[j + 1] * pose[i + 3]
+        const x = 10 * (pose[i] + u * pose[i + 4] - v * pose[i + 5])
+        const y = 10 * (pose[i + 1] + v * pose[i + 4] + u * pose[i + 5])
+        const z = 10 * (pose[i + 2] + vertices[j + 2] * pose[i + 6]) - 5
+        const depth = -(origin[2] + matrix[2] * x + matrix[5] * y + matrix[8] * z)
+        if (depth < 1) continue
+        const scale = h * .5 * focal / depth
+        const px = w * .5 + scale * (origin[0] + matrix[0] * x + matrix[3] * y + matrix[6] * z)
+        const py = h * .5 - scale * (origin[1] + matrix[1] * x + matrix[4] * y + matrix[7] * z)
+        box.left = Math.min(box.left, px)
+        box.right = Math.max(box.right, px)
+        box.top = Math.min(box.top, py)
+        box.bottom = Math.max(box.bottom, py)
+      }
+    })
+    return groups.filter(box => box.right > box.left && box.bottom > box.top).map(({ id, name, left, top, right, bottom }) => ({
+      id, name, bounds: { x: left, y: top, width: right - left, height: bottom - top },
+    }))
+  }
+  const samples = new Uint8Array(16)
   return {
+    objects,
+    pick(x, y) {
+      // One display pixel spans four depth-tested texels in the retained pass.
+      // Reading only on demand allows a transparent default framebuffer.
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target)
+      try {
+        gl.readPixels(x * 2, (h - 1 - y) * 2, 2, 2, gl.RGBA, gl.UNSIGNED_BYTE, samples)
+      } finally {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
+      }
+      for (let i = 3; i < samples.length; i += 4) {
+        const tag = samples[i]
+        const group = tag === 255 ? 0 : tag & 31
+        if (group) return machine.objects[group - 1]
+      }
+      return null
+    },
     draw(ms) {
       view(ms, matrix, origin)
       machine.update(ms)
@@ -1051,8 +1127,7 @@ let contextLost = false
 function redraw() {
   contextLost = false
   const canvas = surface.value
-  // The editor samples alpha after presentation, even while the motor is paused.
-  const gl = canvas.getContext('webgl2', { antialias: false, alpha: true, depth: false, preserveDrawingBuffer: true })
+  const gl = canvas.getContext('webgl2', { antialias: false, alpha: true, depth: false })
   if (!gl) {
     problem.value = 'WebGL 2 is required'
     return
@@ -1079,6 +1154,10 @@ function draw(ms) {
   if (motor) motor.draw(latest)
   else if (!contextLost && !problem.value) redraw()
 }
+useObjectPicker(surface, {
+  objects: () => motor?.objects() ?? [],
+  pick: (x, y) => motor?.pick(x, y) ?? null,
+})
 onFrame(draw)
 // A preference change can occur while the playhead is paused.
 watch(

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t, type Message } from './i18n.ts'
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowLeft, BringToFront, ChevronDown, Settings2, Eye, EyeOff, Copy, Link, Plus, SendToBack, Trash2, Unlink, X } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { DEFAULT_MOTION_EASING, easings, type MotionStop, type MotionValue } from '../../src/index.ts'
 import Curve from './Curve.vue'
 import Effects from './Effects.vue'
@@ -27,6 +27,9 @@ const targets = computed(() => {
 const curves = [...easings, 'spring(0.5)', 'steps(6)', 'cubic-bezier(.2, .8, .2, 1)']
 const alignments = computed<Array<[string, string]>>(() => [['', t('Llenar')], ['start', t('Inicio')], ['center', t('Centro')], ['end', t('Final')]])
 const target = ref('root')
+watch(() => studio.objects.current?.id, id => {
+  target.value = id && targets.value.includes(id) ? id : 'root'
+}, { immediate: true })
 const propName = ref('')
 const propertyName = ref('')
 
@@ -171,6 +174,9 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
       <button class="icon" :aria-label="t('Duplicar capa')" :title="t('Duplicar (Ctrl D)')" @click="run('duplicate_layer', place())"><Copy /></button>
       <button class="icon" :aria-label="t('Eliminar capa')" :title="t('Eliminar (Supr)')" @click="run('remove_layer', place())"><Trash2 /></button>
     </header>
+    <button v-if="studio.objects.current" class="picked-object" :title="t('Volver') + ' (Esc)'" @click="studio.objects.up()">
+      <ArrowLeft />{{ studio.objects.current.name }}
+    </button>
     <details open>
       <summary><h3>{{ t('Contenido') }}</h3><ChevronDown /></summary>
       <p v-if="!Object.keys(layer.props ?? {}).length" class="hint">{{ t('El componente no recibe propiedades.') }}</p>

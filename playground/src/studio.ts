@@ -1,4 +1,5 @@
 import { computed, reactive, readonly, ref, shallowRef } from 'vue'
+import { objectSelection } from './pick.ts'
 import { previewEdit } from './preview-edits.ts'
 import animation from '../../examples/animation/document.ts'
 import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
@@ -132,6 +133,7 @@ export function createStudio(inFrame = false) {
   const validationError = ref('')
   const draftValidationError = ref('')
   const log = ref<LogEntry[]>([])
+  const objects = objectSelection()
   const selection = reactive<{ scene: string; layer: string | null; motion: number | null }>({ scene: 'main', layer: null, motion: null })
   const opened = new Map<string, Json>()
   let inputs: SceneInput[] = []
@@ -379,7 +381,7 @@ export function createStudio(inFrame = false) {
     components: sources ? document.value.components : Object.keys(document.value.components),
   })
 
-  const summary = () => ({ audioEnabled: audioEnabled.value, volume: volume.value, state: state.value, selection: { ...selection }, failures: failures.value, canUndo: past.value.length > 0, canRedo: future.value.length > 0 })
+  const summary = () => ({ audioEnabled: audioEnabled.value, volume: volume.value, state: state.value, selection: { ...selection, ...(objects.current && { object: objects.current.id }) }, failures: failures.value, canUndo: past.value.length > 0, canRedo: future.value.length > 0 })
 
   const signalScenes = (name: string, data: Json) => document.value.scenes
     .filter(({ start }) => typeof start === 'object' && matchesSignal(start, name, data))
@@ -410,6 +412,7 @@ export function createStudio(inFrame = false) {
       if (scene) findScene(document.value, scene)
       const row = layer !== null && findLayer(document.value, { scene, layer })
       if (motion !== null && (!row || !row.motions?.[motion])) throw new Error(`No existe el movimiento ${motion} en la capa "${layer}"`)
+      objects.choose()
       Object.assign(selection, { scene, layer, motion: layer === null ? null : motion })
     },
     play: () => player!.play(),
@@ -585,7 +588,7 @@ export function createStudio(inFrame = false) {
       if (draftValidationError.value && error.value === draftValidationError.value) error.value = validationError.value
       draftValidationError.value = ''
     },
-    log, selection: readonly(selection), execute,
+    log, selection: readonly(selection), objects, execute,
     /** For the interface: shows the error instead of throwing it. */
     run,
     sendSample(name: string, data: Json) {

@@ -37,6 +37,7 @@ const translations = {
   "Exportar HTML": "Export HTML",
   "Contenido y biblioteca": "Contents and library",
   "Capas": "Layers",
+  "Objetos": "Objects",
   "Biblioteca": "Library",
   "Cerrar el aviso": "Dismiss notice",
   "Tiempo, señales y audio": "Time, signals and audio",

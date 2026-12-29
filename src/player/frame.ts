@@ -1,5 +1,5 @@
 import type { StageBundle } from '../core/types.ts'
-import { hitLayer } from './hit.ts'
+import { hitLayer, layerObjects } from './hit.ts'
 import { hasInteractiveKeyTarget } from './keyboard.ts'
 import { mountStage } from './stage.ts'
 import type { Placement, PlacementPlayer, PlayerCall, PlayerOptions } from './types.ts'
@@ -12,6 +12,7 @@ export type FrameRequest =
   | { kind: 'load'; revision: number; bundle: StageBundle; options: PlayerOptions; then?: PlayerCall[] }
   | (AcknowledgedCall & { revision: number; id: number })
   | { kind: 'hit'; x: number; y: number }
+  | { kind: 'objects'; scene: string; layer: string }
   | ({ kind: 'call'; revision: number } & PlayerCall)
 
 export type FrameReply =
@@ -52,9 +53,10 @@ addEventListener('message', async ({ source, data, ports }: MessageEvent<FrameRe
       error = failure instanceof Error ? failure.message : String(failure)
     }
     post({ kind: 'acknowledged', revision, id, error })
-  } else if (data.kind === 'hit' && ports[0]) {
+  } else if ((data.kind === 'hit' || data.kind === 'objects') && ports[0]) {
     try {
-      ports[0].postMessage(player && hitLayer(player.element, data.x, data.y))
+      ports[0].postMessage(player && (data.kind === 'hit' ? hitLayer(player.element, data.x, data.y)
+        : layerObjects(player.element, data.scene, data.layer)))
     } catch {
       ports[0].postMessage(undefined)
     }
