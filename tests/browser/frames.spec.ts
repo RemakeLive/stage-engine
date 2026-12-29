@@ -167,8 +167,14 @@ test('offline render waits identify stuck layers, support cancellation and recov
     <img v-if="layer.time === 100" src="data:image/png;base64,YQ==" />
   </template>`
   await page.evaluate(source => (window as any).stageControl.execute('set_document', {
-    document: { version: 1, width: 320, height: 180, components: { Card: { source } },
-      scenes: [{ id: 'opening', duration: 3000, layers: [{ id: 'logo', component: 'Card' }] }],
+    document: { version: 1, width: 320, height: 180, components: {
+      Card: { source },
+      Broken: { source: "<script setup>throw new Error('bad setup')</script><template><div /></template>" },
+    },
+      scenes: [{ id: 'opening', duration: 3000, layers: [
+        { id: 'logo', component: 'Card' },
+        { id: 'broken', component: 'Broken', start: 1200, end: 1600 },
+      ] }],
       sequence: { scenes: ['opening'] } },
   }), source)
   const download = page.waitForEvent('download')
@@ -181,6 +187,10 @@ test('offline render waits identify stuck layers, support cancellation and recov
   const result = await page.evaluate(async () => {
     const player = (window as any).stage
     player.pause()
+    player.seek(1200)
+    await player.flush()
+    player.seek(1350)
+    const broken = await player.whenRendered({ timeout: 400 }).catch((e: Error) => e.message)
     player.seek(700)
     const timeout = await player.whenRendered({ timeout: 400 }).catch((e: Error) => e.message)
     const abort = new AbortController()
@@ -194,8 +204,8 @@ test('offline render waits identify stuck layers, support cancellation and recov
     const image = await player.whenRendered().catch((e: Error) => e.message)
     player.seek(0)
     await player.whenRendered()
-    return [timeout, await cancelled, failed, retry, image, player.state.time]
+    return [broken, timeout, await cancelled, failed, retry, image, player.state.time]
   })
-  expect(result).toEqual([expect.stringContaining('opening/logo'), 'AbortError',
+  expect(result).toEqual(['opening/broken: bad setup', expect.stringContaining('opening/logo'), 'AbortError',
     'opening/logo: bad sample', 'opening/logo: bad sample', expect.stringContaining('opening/logo: image'), 0])
 })
