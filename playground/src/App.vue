@@ -118,7 +118,8 @@ async function create() {
 }
 async function save() {
   closeProject()
-  const project = await studio.currentProject()
+  // The embedded editor round-trips the host's document file exactly.
+  const project = await (embedded ? studio.currentDocument() : studio.currentProject())
   const url = URL.createObjectURL(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' }))
   Object.assign(globalThis.document.createElement('a'), { href: url, download: 'stage.json' }).click()
   URL.revokeObjectURL(url)
