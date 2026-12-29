@@ -1,5 +1,6 @@
 import { parseEasing } from './easing.ts'
 import { isBinding } from './data.ts'
+import { layoutFields, layoutKey } from './layout.ts'
 import type { StageDocument } from './types.ts'
 
 type Fields = Record<string, unknown>
@@ -89,16 +90,31 @@ function motion(value: unknown, path: string) {
   }
 }
 
+function layout(row: Fields, path: string) {
+  optional(row, path, ['width', 'height', 'scale'], range(0))
+  optional(row, path, ['x', 'y', 'rotate'], finite)
+  optional(row, path, ['opacity'], range(0, 1))
+  optional(row, path, ['justify', 'align'], oneOf('start', 'center', 'end', 'stretch'))
+}
+
 function layer(value: unknown, path: string, components: Fields) {
-  const row = fields(value, path, ['id', 'name', 'component', 'hidden', 'start', 'end', 'x', 'y', 'width', 'height', 'justify', 'align', 'scale', 'rotate', 'opacity', 'props', 'motions'])
+  const row = fields(value, path, ['id', 'name', 'component', 'hidden', 'start', 'end', ...layoutFields, 'layouts', 'props', 'motions'])
   const component = text(row.component, `${path}.component`)
   if (!Object.hasOwn(components, component)) fail(`${path}.component`, `there is no component "${component}"`)
   optional(row, path, ['name'], text)
   optional(row, path, ['hidden'], flag)
-  optional(row, path, ['start', 'end', 'width', 'height', 'scale'], range(0))
-  optional(row, path, ['x', 'y', 'rotate'], finite)
-  optional(row, path, ['opacity'], range(0, 1))
-  optional(row, path, ['justify', 'align'], oneOf('start', 'center', 'end', 'stretch'))
+  optional(row, path, ['start', 'end'], range(0))
+  layout(row, path)
+  if (row.layouts !== undefined) {
+    for (const [key, entry] of Object.entries(fields(row.layouts, path + '.layouts'))) {
+      const at = path + '.layouts.' + key
+      const [width = 0, height = 0] = key.split('x').map(Number)
+      if (layoutKey({ width, height }) !== key) fail(at, 'expected a canvas size such as 1080x1920')
+      range(1, 16384)(width, at)
+      range(1, 16384)(height, at)
+      layout(fields(entry, at, [...layoutFields]), at)
+    }
+  }
   if (row.end !== undefined && (row.end as number) <= ((row.start as number | undefined) ?? 0)) fail(`${path}.end`, 'must be after the start')
   if (row.props !== undefined) {
     for (const [name, prop] of Object.entries(fields(row.props, `${path}.props`))) {

@@ -1,6 +1,7 @@
 import { createApp, h, shallowReactive, type App, type Component } from 'vue'
 import { layerKey, stageKey, type LayerContext, type StageActions } from '../component.ts'
 import { resolveProps } from '../core/data.ts'
+import { layoutFor } from '../core/layout.ts'
 import { sceneEnd, type Run } from '../core/director.ts'
 import { createTracks, sampleTracks, type LayerClock, type TrackMap } from '../core/motion.ts'
 import type { Layer, StageBundle } from '../core/types.ts'
@@ -62,12 +63,13 @@ export class LayerView {
       playing: playback.playing, reducedMotion: playback.reduced, width, height,
     })
     this.element.dataset.layer = layer.id
-    this.place(layer)
+    const layout = layoutFor(layer, host.document)
+    this.place(layout)
     const shadow = this.element.attachShadow({ mode: 'open' })
     shadow.adoptedStyleSheets = host.styles
     this.root.className = 'stage-root'
-    this.root.style.justifyItems = layer.justify ?? 'stretch'
-    this.root.style.alignItems = layer.align ?? 'stretch'
+    this.root.style.justifyItems = layout.justify ?? 'stretch'
+    this.root.style.alignItems = layout.align ?? 'stretch'
     shadow.append(this.root)
     this.props = shallowReactive(resolveProps(layer.props, run.data)) as Record<string, unknown>
     this.app = createApp({ render: () => h(host.component, this.props) })

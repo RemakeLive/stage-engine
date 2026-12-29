@@ -5,6 +5,7 @@ import { computed, ref } from 'vue'
 import { DEFAULT_MOTION_EASING, easings, type MotionStop, type MotionValue } from '../../src/index.ts'
 import Curve from './Curve.vue'
 import Effects from './Effects.vue'
+import LayoutScope from './LayoutScope.vue'
 import Field from './Field.vue'
 import JsonField from './JsonField.vue'
 import { labelOf } from './colors.ts'
@@ -13,7 +14,7 @@ import { fromText, toText } from './json.ts'
 import type { Studio } from './studio.ts'
 
 const { studio, view } = defineProps<{ studio: Studio; view: 'design' | 'motion' }>()
-const { document, selection, run } = studio
+const { layout: document, selection, run } = studio
 
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
 const layer = computed(() => scene.value?.layers.find(row => row.id === selection.layer))
@@ -191,6 +192,7 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
     </details>
     <details open>
       <summary><h3>{{ t('Posición') }}</h3><ChevronDown /></summary>
+      <LayoutScope :studio="studio" :layer="layer" />
       <div class="buttons alignment"><button v-for="[axis, at, title, icon] in alignButtons" :key="title" class="icon" :aria-label="t(title)" :title="t(title)" @click="align(axis, at)"><component :is="icon" /></button><i class="gap" />
         <button class="icon" :aria-label="t('Traer adelante')" :title="t('Traer adelante')" :disabled="scene.layers.at(-1) === layer" @click="updateLayer({}, scene.layers.indexOf(layer) + 1)"><BringToFront /></button>
         <button class="icon" :aria-label="t('Enviar atrás')" :title="t('Enviar atrás')" :disabled="scene.layers[0] === layer" @click="updateLayer({}, scene.layers.indexOf(layer) - 1)"><SendToBack /></button>

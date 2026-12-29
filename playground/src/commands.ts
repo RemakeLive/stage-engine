@@ -1,7 +1,7 @@
 import { blockNames, catalog, type BlockName } from '../../examples/blocks/catalog.ts'
 import type { Block } from '../../examples/blocks/index.ts'
 import { commands as base, editDocument as edit, findLayer, findScene, free, input, insert, type Args, type Command } from '../../src/control/commands.ts'
-import type { Layer, StageDocument } from '../../src/index.ts'
+import { layoutKey, type Layer, type StageDocument } from '../../src/index.ts'
 
 export { checkArgs, emptyDocument, findLayer, findScene, restoreStyles, shortenStyles } from '../../src/control/commands.ts'
 
@@ -62,7 +62,8 @@ export const commands: Record<string, Command> = {
       // Resolve the position when this command reaches the front of the queue.
       const layer = findLayer(document, args)
       const axis: 'x' | 'y' = args.axis
-      layer[axis] = (layer[axis] ?? 0) + args.delta
+      const target = layer.layouts?.[layoutKey(document)] ?? layer
+      target[axis] = (target[axis] ?? layer[axis] ?? 0) + args.delta
     },
   },
 }
