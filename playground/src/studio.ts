@@ -363,10 +363,12 @@ export function createStudio(inFrame = false) {
     future.value = []
   }
 
+  let historyRevision = 0
   async function travel(from: typeof past, to: typeof past, empty: string) {
     const next = from.value.at(-1)
     if (!next) throw new Error(empty)
     const current = await transition(next)
+    historyRevision++
     from.value = from.value.slice(0, -1)
     to.value = [...to.value, current]
   }
@@ -591,6 +593,19 @@ export function createStudio(inFrame = false) {
     log, selection: readonly(selection), keyframe, execute,
     /** For the interface: shows the error instead of throwing it. */
     run,
+    /** Build a field edit at the head of the command queue, before logging and validation.
+     * Earlier field edits may commit, but undo, redo and project switches invalidate the cursor. */
+    runFieldEdit(name: string, prepare: () => Args | undefined) {
+      const project = projectRevision.value, history = historyRevision
+      const args: Args = {}
+      return run(name, args, () => {
+        if (project !== projectRevision.value || history !== historyRevision) return false
+        const changes = prepare()
+        if (!changes) return false
+        Object.assign(args, changes)
+        return true
+      })
+    },
     sendSample(name: string, data: Json) {
       // Queue the pair in one turn so a switch cannot split playback and delivery.
       run('send_signal', { name, data })

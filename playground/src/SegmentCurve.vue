@@ -4,9 +4,10 @@ import { parseEasing } from '../../src/index.ts'
 import { t } from './i18n.ts'
 
 const { ease, progress, fixed, overridden } = defineProps<{ ease: string; progress: number; fixed: boolean; overridden: boolean }>()
-const emit = defineEmits<{ change: [ease: string | undefined] }>()
+const emit = defineEmits<{ change: [ease: string | undefined | ((ease: string) => string)] }>()
 const names = ['X1', 'Y1', 'X2', 'Y2']
-const handles = computed(() => ease.startsWith('cubic-bezier(') ? ease.slice(13, -1).split(',').map(Number) : null)
+const controls = (source: string) => source.startsWith('cubic-bezier(') ? source.slice(13, -1).split(',').map(Number) : null
+const handles = computed(() => controls(ease))
 const drag = shallowRef<{ pointer: number; index: number; box: DOMRect; bounds: number[]; values: number[] }>()
 const points = computed(() => drag.value?.values ?? handles.value)
 const bezier = (values: number[]) => 'cubic-bezier(' + values.join(', ') + ')'
@@ -47,13 +48,18 @@ function finish(event: PointerEvent) {
   if (!fixed && values !== handles.value) emit('change', bezier(values))
 }
 function setCoordinate(index: number, input: HTMLInputElement) {
-  const next = handles.value!.slice()
-  if (!input.validity.valid || !Number.isFinite(input.valueAsNumber)) {
-    input.value = String(next[index])
+  const value = input.valueAsNumber
+  if (!input.validity.valid || !Number.isFinite(value)) {
+    input.value = String(handles.value![index])
     return
   }
-  next[index] = input.valueAsNumber
-  emit('change', bezier(next))
+  // Replace only this coordinate, using any earlier tab-through edits.
+  emit('change', source => {
+    const next = controls(source)
+    if (!next) return source
+    next[index] = value
+    return bezier(next)
+  })
 }
 watch([() => fixed, () => ease], () => { drag.value = undefined })
 </script>
