@@ -109,6 +109,28 @@ async function pauseStudio(page: Page, time: number) {
   await expect(page.frameLocator('iframe').locator('[data-layer=motor] canvas')).toBeVisible()
 }
 
+test('the first scoped CSS edit of Motor.vue applies and reloads without downloading WASM', async ({ page }) => {
+  const compilerRequests: string[] = []
+  page.on('request', request => {
+    if (/\.wasm$|\/anime\.esm/.test(new URL(request.url()).pathname)) compilerRequests.push(request.url())
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await pauseStudio(page, 2700)
+  await page.getByRole('tab', { name: 'Código' }).click()
+  await page.getByLabel('Archivo', { exact: true }).selectOption('Motor')
+  const input = page.getByLabel('Código fuente')
+  const source = await input.inputValue()
+  expect(source).toContain('width: 100%;')
+  await input.fill(source.replace('width: 100%;', 'width: 95%;'))
+  await page.getByRole('button', { name: 'Aplicar' }).click()
+  const canvas = page.frameLocator('.stage iframe').locator('[data-layer=motor] canvas')
+  await expect.poll(() => canvas.evaluate(element => parseFloat(getComputedStyle(element).width))).toBeCloseTo(978 * .95, 0)
+  await page.waitForFunction(() => localStorage.getItem('stage-engine:document')?.includes('width: 95%;'))
+  await page.reload()
+  await expect.poll(() => canvas.evaluate(element => parseFloat(getComputedStyle(element).width))).toBeCloseTo(978 * .95, 0)
+  expect(compilerRequests).toEqual([])
+})
+
 test('the paused motor is selectable through its painted pixels, including after context recovery', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await pauseStudio(page, 2700)
