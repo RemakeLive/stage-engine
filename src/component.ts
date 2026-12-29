@@ -7,7 +7,7 @@ export type { ObjectPicker, StageObject } from './player/object-picker.ts'
 export interface LayerContext {
   /** Time in ms since the layer appeared. It follows pauses, jumps and the playback rate. */
   readonly time: number
-  /** Sample a named component track at the current clock, or at a static pose in layer ms. */
+  /** Live samples honor reduced motion. An explicit time in layer ms selects an exact still. */
   sample(channel: string, property: string, index?: number, time?: number): MotionValue | undefined
   /** Time the layer stays visible, or `null` when it holds. */
   readonly duration: number | null
