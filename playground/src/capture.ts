@@ -38,11 +38,15 @@ async function thumbnails() {
       },
     }
   }
-  const moments: Record<string, [scene: string, time?: number, step?: number, also?: string]> = { impact: ['arena', 2800], music: ['session', 3000], animation: ['name', 2300], overlay: ['alert', undefined, 0, 'live'], presentation: ['cover', 3000], webgl: ['volcano', 19200], yoru: ['main', 13500], nadir: ['expedition', 6000] }
+  const moments: Record<string, [scene: string, time?: number, step?: number, also?: string]> = { engine: ['engine', 2700], impact: ['arena', 2800], music: ['session', 3000], animation: ['name', 2300], overlay: ['alert', undefined, 0, 'live'], presentation: ['cover', 3000], webgl: ['volcano', 19200], yoru: ['main', 13500], nadir: ['expedition', 6000] }
   for (const name of Object.keys(examples)) {
     const { document } = await loadExample(name)
     const [scene, time, step, also] = moments[name]!
-    pictures[`example-${name}`] = { document: name === 'overlay' ? { ...document, background: '#3d4b63' } : document, scene, time, step, also }
+    const preview = { ...document }
+    if (name === 'overlay') preview.background = '#3d4b63'
+    // The gallery crops to 16:9. Keep the motor's original aspect ratio in the player.
+    if (name === 'engine') preview.height = preview.width * 9 / 16
+    pictures[`example-${name}`] = { document: preview, scene, time, step, also }
   }
   const compiler = createWorkerCompiler(new Worker(new URL('../../src/compiler/worker.ts', import.meta.url), { type: 'module' }))
   return {

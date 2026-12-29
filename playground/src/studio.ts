@@ -146,7 +146,12 @@ export function createStudio(inFrame = false) {
     if (import.meta.env.PROD && !opening && Object.keys(animation.components).every(id => Object.hasOwn(next.components, id))) {
       opening = (await import('./animation.generated.ts')).default
     }
-    const artifacts = cached ?? editedPreview(next)
+    let artifacts = cached ?? editedPreview(next)
+    // Load the engine example lazily, and never reuse its code for a modified project.
+    if (!artifacts && import.meta.env.PROD && Object.hasOwn(next.components, 'Motor')) {
+      const { default: engine } = await import('../../examples/engine/document.ts')
+      if (sources === sourceKey(engine)) artifacts = (await import('./engine.generated.ts')).default
+    }
     if (artifacts) {
       const { components, theme, ...scene } = validateDocument(next)
       return snapshotBundle({ ...artifacts, version: 1, document: structuredClone(scene) })
