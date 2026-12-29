@@ -1,0 +1,248 @@
+import { expect, test, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+
+async function ready(page: Page) {
+  await page.waitForFunction(() => 'stageControl' in window)
+  await command(page, 'pause')
+}
+
+const command = (page: Page, name: string, args = {}) =>
+  page.evaluate(([name, args]) => (window as any).stageControl.execute(name, args), [name, args])
+
+const stored = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('stage-engine:document') ?? 'null'))
+
+test('a recovered project starts with clean history and the first edit can be undone', async ({ page }) => {
+  await page.goto('/#animation')
+  await ready(page)
+  await command(page, 'update_document', { changes: { name: 'Recovered' } })
+  await expect.poll(() => stored(page)).toMatchObject({ name: 'Recovered' })
+
+  await page.reload()
+  await ready(page)
+  await expect(page.getByRole('button', { name: 'Deshacer' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Rehacer' })).toBeDisabled()
+  await page.keyboard.press('Control+z')
+  expect(await command(page, 'get_state')).toMatchObject({ canUndo: false, canRedo: false })
+  expect(await command(page, 'get_document', { sources: true })).toEqual(await stored(page))
+
+  await command(page, 'update_document', { changes: { name: 'Edited' } })
+  await command(page, 'undo')
+  expect(await command(page, 'get_document')).toMatchObject({ name: 'Recovered' })
+  expect(await command(page, 'get_state')).toMatchObject({ canUndo: false, canRedo: true })
+  await command(page, 'redo')
+  expect(await command(page, 'get_document')).toMatchObject({ name: 'Edited' })
+})
+
+test('signal samples follow projects across undo, redo and exported demos', async ({ page }) => {
+  await page.goto('/#animation')
+  await ready(page)
+  const samples = page.locator('.samples')
+  async function check(own: string, other: string) {
+    await expect(samples).toContainText(own)
+    await expect(samples).not.toContainText(other)
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Exportar HTML' }).click(),
+    ])
+    const html = await readFile(await download.path(), 'utf8')
+    expect(html).toContain(own)
+    expect(html).not.toContain(other)
+  }
+  await command(page, 'send_signal', { name: 'follow', data: { name: 'FirstMarker' } })
+  await command(page, 'load_example', { name: 'overlay' })
+  await command(page, 'send_signal', { name: 'follow', data: { name: 'SecondMarker' } })
+  await page.getByRole('tab', { name: 'Señales' }).click()
+  await command(page, 'undo')
+  await check('FirstMarker', 'SecondMarker')
+  await command(page, 'redo')
+  await check('SecondMarker', 'FirstMarker')
+  await command(page, 'new_document')
+  await expect(samples.locator('button')).toHaveCount(0)
+  await command(page, 'undo')
+  await check('SecondMarker', 'FirstMarker')
+  await command(page, 'redo')
+  await expect(samples.locator('button')).toHaveCount(0)
+})
+
+test('a submitted signal stays with the project that owned the form', async ({ page }) => {
+  await page.goto('/#animation')
+  await ready(page)
+  const name = page.getByLabel('Nombre de la señal')
+  await page.getByRole('tab', { name: 'Señales' }).click()
+  await name.fill('ProjectOnly')
+  await page.locator('.signals form').evaluate(form => {
+    (form as HTMLFormElement).requestSubmit()
+    return (window as any).stageControl.execute('load_example', { name: 'overlay' })
+  })
+  await command(page, 'pause')
+  await expect(name).toHaveValue('')
+  await expect(page.locator('.samples')).not.toContainText('ProjectOnly')
+  await command(page, 'undo')
+  await expect(page.locator('.samples')).toContainText('ProjectOnly')
+})
+
+test('a signal submitted behind a pending switch cannot leak into the new project', async ({ page }) => {
+  await page.goto('/#animation')
+  await ready(page)
+  await page.getByRole('tab', { name: 'Señales' }).click()
+  await page.getByLabel('Nombre de la señal').fill('PreviousProjectOnly')
+  await page.locator('.signals form').evaluate(async form => {
+    const { execute } = (window as any).stageControl
+    const earlier = execute('pause')
+    const opening = execute('load_example', { name: 'overlay' })
+    // Submit in the same turn, before Vue has made the controls inert.
+    const element = form as HTMLFormElement
+    element.requestSubmit()
+    await Promise.all([earlier, opening, execute('send_signal', { name: 'CurrentProjectOnly' })])
+  })
+  await expect(page.locator('.samples')).toContainText('CurrentProjectOnly')
+  await expect(page.locator('.samples')).not.toContainText('PreviousProjectOnly')
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Exportar HTML' }).click(),
+  ])
+  const html = await readFile(await download.path(), 'utf8')
+  expect(html).toContain('CurrentProjectOnly')
+  expect(html).not.toContain('PreviousProjectOnly')
+})
+
+test('Ctrl/Cmd+S commits focused fields and leaves Vue drafts unapplied', async ({ page }) => {
+  await page.goto('/#animation')
+  await ready(page)
+  const title = page.getByLabel('Nombre del proyecto')
+  await title.fill('Guardado')
+  await title.press('Control+s')
+  await expect(page.locator('.notice')).toHaveText('Guardado en este navegador')
+  expect(await stored(page)).toMatchObject({ name: 'Guardado' })
+
+  await page.getByRole('button', { name: 'Ajustes del documento' }).click()
+  const css = page.getByLabel('CSS común')
+  await css.fill('h1 { color: coral }')
+  await css.press('Meta+s')
+  await expect.poll(() => stored(page)).toMatchObject({ styles: 'h1 { color: coral }' })
+
+  await page.getByRole('tab', { name: 'Código' }).click()
+  await page.locator('.code select').selectOption('station')
+  const source = page.getByLabel('Código fuente')
+  const original = await source.inputValue()
+  await source.fill(original.replace('RADIO FM', 'DraftMarker'))
+  await source.press('Control+s')
+  await expect(page.locator('.notice')).toHaveText('Hay cambios de código sin aplicar')
+  expect((await stored(page)).components.station.source).toBe(original)
+  await page.reload()
+  await ready(page)
+  expect(await command(page, 'get_document', { sources: true })).toMatchObject({ name: 'Guardado', styles: 'h1 { color: coral }' })
+})
+
+test('a rejected field or storage write never gets a successful save notice', async ({ page }) => {
+  await page.goto('/#animation')
+  await ready(page)
+  await page.getByRole('button', { name: 'Ajustes del documento' }).click()
+  const width = page.getByLabel('Ancho', { exact: true })
+  await width.fill('0')
+  await width.press('Control+s')
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.locator('.notice')).toHaveCount(0)
+  expect(await stored(page)).toBeNull()
+
+  await page.evaluate(() => { Storage.prototype.setItem = () => { throw new Error('quota') } })
+  await width.fill('1280')
+  await width.press('Control+s')
+  await expect(page.locator('.notice')).toContainText('No se pudo guardar')
+  await expect(page.locator('.top .status')).toBeEmpty()
+})
+
+test('browsing gallery examples protects the pending autosave on reload', async ({ page }) => {
+  await page.goto('/#animation')
+  await ready(page)
+  await command(page, 'update_document', { changes: { name: 'My project' } })
+  await page.getByRole('button', { name: 'Proyecto', exact: true }).click()
+  await page.locator('.examples button').filter({ hasText: 'Onda Corta' }).click()
+  await expect(page.getByLabel('Nombre del proyecto')).toHaveValue('Onda Corta')
+  await command(page, 'get_state')
+  await expect(page.locator('.top .status')).toBeEmpty()
+  await expect.poll(() => stored(page)).toMatchObject({ name: 'My project' })
+  await page.goto('/?restore')
+  await ready(page)
+  expect(await command(page, 'get_document')).toMatchObject({ name: 'My project' })
+})
+
+test('undoing a gallery visit restores projects containing only unused components', async ({ page }) => {
+  await page.goto('/#animation')
+  await ready(page)
+  await command(page, 'new_document')
+  await command(page, 'set_component', { id: 'Title', source: '<template><h1>Title</h1></template>' })
+  const project = await command(page, 'get_document', { sources: true })
+  await command(page, 'load_example', { name: 'animation' })
+  await command(page, 'undo')
+  expect(await command(page, 'get_document', { sources: true })).toEqual(project)
+  await command(page, 'redo')
+  expect(await command(page, 'get_document')).toMatchObject({ name: 'Onda Corta' })
+  await page.reload()
+  await ready(page)
+  expect(await stored(page)).toEqual(project)
+})
+
+test('renaming Frecuencia keeps the inspector, preview and playhead together through undo and redo', async ({ page }) => {
+  await page.goto('/#animation')
+  await ready(page)
+  await page.locator('.outline .scene .pick[aria-label=tuner]').click()
+  const { state } = await command(page, 'get_state')
+  expect(state).toMatchObject({ scene: 'tuner', playing: false })
+  expect(state.time).toBeGreaterThan(0)
+  const field = page.getByRole('textbox', { name: 'Id', exact: true })
+  async function check(scene: string, time: number) {
+    expect(await command(page, 'get_state')).toMatchObject({
+      selection: { scene }, state: { scene, time, step: state.step, playing: false },
+    })
+    await expect(field).toHaveValue(scene)
+    await expect(page.frameLocator('.stage iframe').locator(`[data-scene="${scene}"]`)).toHaveCount(1)
+  }
+  await field.fill('prueba')
+  await field.blur()
+  await check('prueba', state.time)
+  await command(page, 'undo')
+  await check('tuner', state.time)
+  await command(page, 'seek', { time: state.time - 200 })
+  await command(page, 'redo')
+  await check('prueba', state.time - 200)
+  await command(page, 'update_scene', { scene: 'program', changes: { id: 'inactive' } })
+  await check('prueba', state.time - 200)
+})
+
+test('a single-scene sequence stays paused at the same frame after an ID change', async ({ page }) => {
+  await page.goto('/#animation')
+  await ready(page)
+  const document = await command(page, 'get_document', { sources: true })
+  document.scenes = document.scenes.slice(-1)
+  document.sequence.scenes = ['tuner']
+  await command(page, 'set_document', { document })
+  await command(page, 'pause')
+  await command(page, 'seek', { time: 2700 })
+  await command(page, 'update_scene', { scene: 'tuner', changes: { id: 'solo' } })
+  expect((await command(page, 'get_state')).state).toMatchObject({ scene: 'solo', time: 2700, playing: false })
+  await command(page, 'undo')
+  expect((await command(page, 'get_state')).state).toMatchObject({ scene: 'tuner', time: 2700, playing: false })
+})
+
+test('renaming a slide preserves its step and local time', async ({ page }) => {
+  await page.goto('/#presentation')
+  await ready(page)
+  await command(page, 'go_to', { scene: 'route', step: 2 })
+  await command(page, 'seek', { time: 1700 })
+  await command(page, 'update_scene', { scene: 'route', changes: { id: 'map' } })
+  expect((await command(page, 'get_state')).state).toMatchObject({ scene: 'map', step: 2, time: 1700, playing: false })
+})
+
+test('a renamed signal scene retains its open data through later edits', async ({ page }) => {
+  await page.goto('/#overlay')
+  await ready(page)
+  await command(page, 'send_signal', { name: 'follow', data: { name: 'Marker' } })
+  await command(page, 'seek', { scene: 'alert', time: 800 })
+  await command(page, 'update_scene', { scene: 'alert', changes: { id: 'notice' } })
+  const heading = page.frameLocator('.stage iframe').locator('[data-scene="notice"] h2')
+  await expect(heading).toHaveText('Marker')
+  await command(page, 'update_document', { changes: { name: 'Edited' } })
+  await expect(heading).toHaveText('Marker')
+  expect((await command(page, 'get_state')).state.active).toContainEqual(expect.objectContaining({ scene: 'notice', time: 800 }))
+})

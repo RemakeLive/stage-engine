@@ -37,7 +37,7 @@ const connected = ref(false)
 const menu = ref(false)
 const help = ref<HTMLDialogElement>()
 const projectButton = ref<HTMLButtonElement>()
-const currentExample = ref('')
+const { currentExample } = studio
 function closeProject() {
   if (!menu.value) return
   menu.value = false
@@ -72,7 +72,7 @@ const tabs = [['design', 'Diseño'], ['motion', 'Movimiento'], ['code', 'Código
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
 const inSequence = computed(() => !!document.value.sequence?.scenes.includes(selection.scene))
 const playing = computed(() => !!state.value?.playing && !state.value.ended)
-let ready = false
+let pendingSave: StageDocument | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
 let noticeTimer: ReturnType<typeof setTimeout>
 let unbind = () => {}
@@ -108,8 +108,6 @@ function openLibrary() {
 async function example(name: string) {
   closeProject()
   if (!await run('load_example', { name })) return
-  currentExample.value = name
-  if (!embedded) history.replaceState(null, '', `#${name}`)
   bottom.value = (name === 'webgl' || name === 'impact' || name === 'music') ? 'audio' : 'time'
   mobile.value = 'main'
 }
@@ -143,25 +141,22 @@ async function openFile(event: Event) {
 async function exportHtml() {
   if (await run('export_html')) say('Se solicitó la descarga del HTML.')
 }
-function flushSave() { if (timer !== undefined) store() }
-function store() {
+function flushSave() { if (pendingSave) store(pendingSave) }
+function store(project: StageDocument) {
   clearTimeout(timer)
-  timer = undefined
+  pendingSave = undefined
   if (embedded) return
   try {
-    localStorage.setItem(storage, JSON.stringify(document.value))
-    saved.value = true
+    localStorage.setItem(storage, JSON.stringify(project))
+    saved.value = project === document.value
   } catch {
     saved.value = false
     say('No se pudo guardar. Usa Proyecto → Guardar como JSON.')
   }
 }
-// The undo history tells an edit from an example that has just been opened.
-watch(document, () => {
-  if (!ready) return
-  saved.value = false
-  clearTimeout(timer)
-  timer = setTimeout(store, 600)
+// An edited example is no longer the example. Reload the edited document instead.
+watch(currentExample, name => {
+  if (!embedded) history.replaceState(null, '', name ? `#${name}` : location.pathname + location.search)
 })
 watch(light, value => {
   globalThis.document.documentElement.dataset.theme = value ? 'light' : 'dark'
@@ -204,7 +199,7 @@ function sound() {
   if (studio.volume.value) previousVolume = studio.volume.value
   return run('set_volume', { volume: studio.volume.value ? 0 : previousVolume })
 }
-function shortcut(event: KeyboardEvent) {
+async function shortcut(event: KeyboardEvent) {
   const key = event.key.toLowerCase()
   if (help.value?.open) return
   if (key === 'escape') {
@@ -222,18 +217,17 @@ function shortcut(event: KeyboardEvent) {
   const command = event.ctrlKey || event.metaKey
   if (command && key === 's') {
     event.preventDefault()
-    if (embedded) {
-      // Ctrl/Cmd+S does not commit a focused input like clicking the menu does.
-      if (event.target instanceof HTMLInputElement || (event.target instanceof HTMLTextAreaElement && event.target.closest('.field'))) {
-        event.target.blur()
-        event.target.focus({ preventScroll: true })
-      }
-      save()
-      return
+    // Commit the focused field, but keep Vue code drafts separate from the saved document.
+    if (event.target instanceof HTMLInputElement || (event.target instanceof HTMLTextAreaElement && event.target.closest('.field'))) {
+      event.target.blur()
+      event.target.focus({ preventScroll: true })
     }
-    store()
-    if (hasDrafts.value) say('Hay cambios de código sin aplicar')
-    else if (saved.value) say('Guardado en este navegador')
+    if (embedded) return save()
+    notice.value = ''
+    const project = await studio.currentDocument()
+    if (error.value) return
+    store(project)
+    if (saved.value) say(hasDrafts.value ? 'Hay cambios de código sin aplicar' : 'Guardado en este navegador')
     return
   }
   if ((event.target as HTMLElement).closest('input, textarea, select')) return
@@ -275,11 +269,14 @@ onMounted(async () => {
   if (Object.hasOwn(examples, name)) await example(name)
   else if (stored && await run('set_document', { document: stored })) saved.value = true
   else await example('animation')
-  ready = true
-  // An edited example is no longer the example: reloading must open the edited one.
+  // Opening a gallery preview must not replace the user's last autosave, even
+  // when the previous edit is still waiting for the debounce timer.
   watch(past, () => {
-    currentExample.value = ''
-    if (location.hash) history.replaceState(null, '', location.pathname)
+    saved.value = false
+    if (currentExample.value) return flushSave()
+    pendingSave = document.value
+    clearTimeout(timer)
+    timer = setTimeout(flushSave, 600)
   })
   disconnect = connectControl(studio, value => { connected.value = value })
 })
@@ -328,7 +325,7 @@ onBeforeUnmount(() => {
       <label class="project-title"><input :disabled="loadingProject" class="name" :title="t('Nombre del proyecto')" :aria-label="t('Nombre del proyecto')" :value="document.name" @change="run('update_document', { changes: { name: ($event.target as HTMLInputElement).value || null } })"><Pencil /></label>
       <small class="status" role="status">
         <template v-if="hasDrafts && !loadingProject">{{ t('Hay cambios de código sin aplicar') }}</template>
-        <template v-else-if="saved && !loadingProject && !busy"><Check />{{ t('Guardado en este navegador') }}</template>
+        <template v-else-if="saved && !error && !loadingProject && !busy"><Check />{{ t('Guardado en este navegador') }}</template>
       </small>
       <select :aria-label="t('Idioma')" :title="t('Idioma')" :value="locale" @change="setLocale(($event.target as HTMLSelectElement).value as Locale)"><option value="es">ES</option><option value="en">EN</option></select>
       <button class="icon" :aria-label="light ? t('Tema oscuro') : t('Tema claro')" :title="light ? t('Tema oscuro') : t('Tema claro')" @click="light = !light"><Moon v-if="light" /><Sun v-else /></button>
@@ -368,7 +365,7 @@ onBeforeUnmount(() => {
       <div v-show="!wide && !collapsed" class="bottom">
         <Timeline v-if="bottom === 'time'" :studio="studio" />
         <Mixer v-else-if="bottom === 'audio'" :studio="studio" />
-        <Signals v-else :studio="studio" />
+        <Signals v-else :key="studio.projectRevision.value" :studio="studio" />
       </div>
     </section>
 

@@ -21,6 +21,15 @@ export interface LogEntry {
 
 type Args = Record<string, any>
 type Edit = { name: string; args: Args }
+type Sample = { signal: string; data: Json; button?: string }
+// Only a change of project swaps signal samples. Ordinary edits keep the live session.
+type HistoryEntry = { document: StageDocument; samples?: Sample[]; example?: string; rename?: Edit }
+
+function sceneRename(edit?: Edit): { from: string; to: string } | undefined {
+  if (edit?.name !== 'update_scene') return
+  const { scene, changes } = edit.args
+  if (changes.id && changes.id !== scene) return { from: scene, to: changes.id }
+}
 
 // These are the inputs that determine component code, scoped styles and linked modules.
 const sourceKey = (doc: StageDocument) => JSON.stringify([doc.components, doc.theme])
@@ -85,11 +94,13 @@ export function createStudio(inFrame = false) {
   const document = shallowRef<StageDocument>(emptyDocument())
   const bundle = shallowRef<StageBundle>()
   const state = shallowRef<StageState>()
-  const past = shallowRef<StageDocument[]>([])
-  const future = shallowRef<StageDocument[]>([])
-  const samples = shallowRef<Array<{ signal: string; data: Json; button?: string }>>([])
+  const past = shallowRef<HistoryEntry[]>([])
+  const future = shallowRef<HistoryEntry[]>([])
+  const samples = shallowRef<Sample[]>([])
+  const currentExample = ref('')
   const busy = ref(false)
   const loading = ref(false)
+  let pendingLoads = 0
   const projectRevision = ref(0)
   const failures = ref<string[]>([])
   const error = ref('')
@@ -177,6 +188,11 @@ export function createStudio(inFrame = false) {
     const position = keepPosition && bundle.value && state.value && readPosition(bundle.value.document, state.value, opened)
     // Retry failed previews, and restart when the user explicitly opens a document.
     const unchanged = keepPosition && !!player && !loadFailed && !failures.value.length && sameBundle(result)
+    const rename = sceneRename(edit)
+    if (position && rename) {
+      if (position.current?.scene === rename.from) position.current.scene = rename.to
+      for (const item of position.open) if (item.scene === rename.from) item.scene = rename.to
+    }
     failures.value = []
     if (!player) {
       player = await createPlayer(container, result)
@@ -193,6 +209,11 @@ export function createStudio(inFrame = false) {
     if (restart) {
       opened.clear()
       player.play()
+    } else if (rename) {
+      const data = opened.get(rename.from)
+      opened.delete(rename.from)
+      if (data !== undefined) opened.set(rename.to, data)
+      else opened.delete(rename.to)
     }
     document.value = next
     bundle.value = result
@@ -240,11 +261,34 @@ export function createStudio(inFrame = false) {
     }
   }
 
+  async function transition(next: HistoryEntry, edit = next.rename): Promise<HistoryEntry> {
+    const replacing = next.samples !== undefined
+    const previous: HistoryEntry = {
+      document: document.value,
+      ...(replacing && { samples: samples.value, example: currentExample.value }),
+    }
+    // Record the inverse for both directions of travel. Restore the live playhead,
+    // not the time at which the original rename was committed.
+    const rename = sceneRename(edit)
+    if (rename) previous.rename = { name: 'update_scene', args: { scene: rename.to, changes: { id: rename.from } } }
+    await show(next.document, !replacing, edit)
+    if (next.samples) samples.value = next.samples
+    currentExample.value = next.example ?? ''
+    return previous
+  }
+
+  async function commit(next: HistoryEntry, edit?: Edit) {
+    // The empty placeholder before the first successful load is not a user document.
+    const initialized = !!bundle.value
+    const previous = await transition(next, edit)
+    if (initialized) past.value = [...past.value, previous].slice(-100)
+    future.value = []
+  }
+
   async function travel(from: typeof past, to: typeof past, empty: string) {
     const next = from.value.at(-1)
     if (!next) throw new Error(empty)
-    const current = document.value
-    await show(next, true)
+    const current = await transition(next)
     from.value = from.value.slice(0, -1)
     to.value = [...to.value, current]
   }
@@ -271,11 +315,11 @@ export function createStudio(inFrame = false) {
     get_state: summary,
     async load_example({ name }) {
       const example = await loadExample(name)
-      const before = document.value
-      await show(example.document, false)
-      if (bundle.value && before.scenes.some(scene => scene.layers.length)) past.value = [...past.value, before].slice(-100)
-      future.value = []
-      samples.value = example.samples.map(({ signal, data = {}, button }) => ({ signal, data, button }))
+      await commit({
+        document: example.document,
+        example: name,
+        samples: example.samples.map(({ signal, data = {}, button }) => ({ signal, data, button })),
+      })
     },
     undo: () => travel(past, future, 'No hay cambios que deshacer'),
     redo: () => travel(future, past, 'No hay cambios que rehacer'),
@@ -365,10 +409,7 @@ export function createStudio(inFrame = false) {
     const next = editDocument(before, name, name === 'add_block' ? { ...args, design: blocks[args.block as BlockName] } : args)
     // The in-editor document.json tab passes through the current component map.
     const replacing = name === 'new_document' || (name === 'set_document' && args.document.components !== before.components)
-    await show(next, !replacing, { name, args })
-    past.value = [...past.value, before].slice(-100)
-    future.value = []
-    if (replacing) samples.value = []
+    await commit({ document: next, samples: replacing ? [] : undefined }, { name, args })
     const signal = name === 'add_block' && args.scene === undefined ? blocks[args.block as BlockName].signal : undefined
     if (signal && !samples.value.some(sample => sample.signal === signal.name)) samples.value = [...samples.value, { signal: signal.name, data: signal.data }]
     return { ok: true, state: state.value, failures: failures.value }
@@ -380,13 +421,23 @@ export function createStudio(inFrame = false) {
     const entry = reactive<LogEntry>({ id: ++count, source, name, args, done: false })
     const repeated = last && last.name === name && last.source === source && ['seek', 'get_state'].includes(name)
     log.value = [...(repeated ? log.value.slice(0, -1) : log.value), entry].slice(-200)
+    // Disable edits as soon as a switch is queued, including time spent behind other commands.
+    const openingProject = ['load_example', 'new_document', 'set_document'].includes(name)
+    if (openingProject) {
+      pendingLoads++
+      loading.value = true
+    }
+    const revision = projectRevision.value
     const task = queue.then(async () => {
-      const openingProject = ['load_example', 'new_document', 'set_document'].includes(name)
-      if (openingProject) loading.value = true
       try {
+        // A form submission or trigger already dispatched by the old UI belongs to that project.
+        // Programmatic batches can intentionally open a document and then signal it.
+        if (source === 'user' && revision !== projectRevision.value && (name === 'send_signal' || name === 'play')) {
+          throw new Error('El proyecto cambió antes de reproducir la señal.')
+        }
         return await perform(name, args)
       } finally {
-        if (openingProject) loading.value = false
+        if (openingProject && --pendingLoads === 0) loading.value = false
       }
     })
     queue = task.catch(() => {})
@@ -395,10 +446,12 @@ export function createStudio(inFrame = false) {
       return result
     }, failure => {
       entry.error = failure instanceof Error ? failure.message : String(failure)
+      if (source === 'user') error.value = entry.error
       throw failure
     }).finally(() => { entry.done = true })
   }
 
+  const run = (name: string, args: Args = {}) => execute(name, args, 'user').then(() => true, () => false)
   return {
     audioEnabled, volume,
     prepareCompiler(id: string, source: string) {
@@ -412,12 +465,14 @@ export function createStudio(inFrame = false) {
         audioEnabled.value = true
       } catch (failure) { error.value = String(failure) }
     },
-    document, bundle, state, past, future, samples, busy, loading, projectRevision, failures, error, log, selection: readonly(selection), execute,
+    document, bundle, state, past, future, samples, currentExample, busy, loading, projectRevision, failures, error, log, selection: readonly(selection), execute,
     /** For the interface: shows the error instead of throwing it. */
-    run: (name: string, args: Args = {}) => execute(name, args, 'user').then(() => true, failure => {
-      error.value = failure instanceof Error ? failure.message : String(failure)
-      return false
-    }),
+    run,
+    sendSample(name: string, data: Json) {
+      // Queue the pair in one turn so a switch cannot split playback and delivery.
+      run('send_signal', { name, data })
+      run('play')
+    },
     follow: (scene: string) => { Object.assign(selection, { scene, layer: null, motion: null }) },
     /** Layers protected from the pointer. It only affects the editor. */
     locked,
