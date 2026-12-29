@@ -7,7 +7,10 @@ import { chromium } from '@playwright/test'
 
 const [, , url, zoom = '100', count = '12'] = process.argv
 assert.ok(url && [50, 100, 150].includes(+zoom) && Number.isInteger(+count) && +count > 0)
-const browser = await chromium.launch({ args: process.env.SWIFTSHADER ? ['--enable-unsafe-swiftshader'] : [] })
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_EXECUTABLE_PATH,
+  args: process.env.SWIFTSHADER ? ['--enable-unsafe-swiftshader'] : [],
+})
 const runs = []
 try {
   for (const playing of [false, true]) {
@@ -29,7 +32,10 @@ try {
       document.addEventListener('pointerup', () => { window.trace.up = time() }, true)
       window.addEventListener('message', ({ source, data }) => {
         if (source !== document.querySelector('.stage iframe')?.contentWindow) return
-        if (data.kind === 'acknowledged' && window.trace?.up) window.trace.ack ??= time()
+        const trace = window.trace
+        if (data.kind === 'acknowledged' && trace?.up) {
+          trace.replies.push({ id: data.id, revision: data.revision, at: time(), error: data.error })
+        }
       })
     }, playing)
     for (let i = 0; i < Math.abs(+zoom - 100) / 25; i++) {
@@ -39,6 +45,7 @@ try {
     const frame = await (await page.locator('.stage iframe').elementHandle()).contentFrame()
     const canvas = await frame.locator('[data-layer=motor] canvas').elementHandle()
     const renderer = await canvas.evaluate(node => {
+      node.addEventListener('webglcontextlost', () => { window.contextLost = true })
       const gl = node.getContext('webgl2')
       const info = gl.getExtension('WEBGL_debug_renderer_info')
       return gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER)
@@ -46,7 +53,13 @@ try {
     await frame.evaluate(() => {
       window.addEventListener('message', ({ data }) => {
         const trace = window.trace
-        if (!trace || data.kind !== 'call' || data.method !== 'place') return
+        if (!trace) return
+        if (data.kind === 'load') trace.loads++
+        if (data.kind === 'placement' && data.scene === 'engine' && data.layer === 'motor') {
+          trace.commits++
+          trace.commit = { id: data.id, revision: data.revision }
+        }
+        if (data.kind !== 'call' || data.method !== 'place') return
         const index = trace.calls++
         const time = () => performance.timeOrigin + performance.now()
         trace.applied ??= time()
@@ -62,7 +75,7 @@ try {
       const x = box.x + box.width / 2, y = box.y + box.height / 2
       await page.mouse.move(x, y)
       await page.evaluate(() => {
-        const trace = window.trace = { missed60Hz: 0, moves: [] }
+        const trace = window.trace = { missed60Hz: 0, moves: [], replies: [] }
         let previous
         function tick(now) {
           if (trace.up) return
@@ -72,14 +85,21 @@ try {
         }
         requestAnimationFrame(tick)
       })
-      await frame.evaluate(() => { window.trace = { calls: 0, painted: [] } })
+      await frame.evaluate(() => { window.trace = { calls: 0, painted: [], loads: 0, commits: 0 } })
       await page.mouse.down()
       await page.mouse.move(x + sign * 48, y + sign * 20, { steps: 8 })
       await page.mouse.up()
-      await page.waitForFunction(() => window.trace.ack, null, { timeout: 8000 })
+      await page.waitForFunction(() => window.trace.replies.length, null, { timeout: 8000 })
       await frame.waitForFunction(() => window.trace.calls && window.trace.painted.length === window.trace.calls, null, { timeout: 8000 })
-      const { moves, up, ack, missed60Hz } = await page.evaluate(() => window.trace)
-      const { applied, painted, calls } = await frame.evaluate(() => window.trace)
+      const { moves, up, missed60Hz } = await page.evaluate(() => window.trace)
+      const { applied, painted, calls, loads, commits, commit } = await frame.evaluate(() => window.trace)
+      assert.equal(commits, 1, 'Expected one placement commit per drag')
+      const reply = await page.waitForFunction(({ id, revision }) =>
+        window.trace.replies.find(item => item.id === id && item.revision === revision), commit, { timeout: 8000 })
+      const { at: ack, error } = await reply.jsonValue()
+      assert.equal(error, undefined, 'Placement failed')
+      assert.equal(loads, 0, 'Player reloaded during placement')
+      assert.equal(await frame.evaluate(() => window.contextLost), undefined, 'Motor lost its WebGL context')
       assert.equal(await canvas.evaluate(node => node.isConnected), true, 'Motor canvas was replaced')
       if (i < 2) continue
       // A merged batch has no reliable one-to-one correspondence beyond its first paint.
