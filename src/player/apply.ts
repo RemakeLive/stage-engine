@@ -6,7 +6,7 @@ const written = new WeakMap<Element, Map<string, string>>()
 const px = (value: MotionValue | undefined) => (typeof value === 'number' ? `${value}px` : (value ?? '0px'))
 const deg = (value: MotionValue | undefined) => (typeof value === 'number' ? `${value}deg` : (value ?? '0deg'))
 
-const spatial = ['rotateX', 'rotateY', 'skewX', 'skewY']
+const spatial = ['rotateX', 'rotateY', 'rotateZ', 'skewX', 'skewY']
 const special = new Set(['x', 'y', 'z', 'radial', 'rotate', 'scale', 'scaleX', 'scaleY', 'blur', 'draw', ...spatial])
 const unitless = new Set(['opacity', 'z-index', 'flex', 'flex-grow', 'flex-shrink', 'order', 'line-height', 'font-weight', 'fill-opacity', 'stroke-opacity', 'stroke-dashoffset', 'stroke-width', 'zoom', 'aspect-ratio'])
 

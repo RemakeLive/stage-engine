@@ -100,9 +100,17 @@ A motion animates any property of the layer (`target: 'root'`, the default) or o
 ```
 
 - `at`: `start`, `end` (finishes with the layer) or a step number.
-- Shortcuts: `x`, `y`, `z`, `rotate`, `rotateX`, `rotateY`, `skewX`, `skewY`, `scale`, `scaleX`, `scaleY`, `blur`, `draw` (SVG strokes) and `radial`. Any other name is a CSS property or variable.
+- Shortcuts: `x`, `y`, `z`, `rotate`, `rotateX`, `rotateY`, `rotateZ`, `skewX`, `skewY`, `scale`, `scaleX`, `scaleY`, `blur`, `draw` (SVG strokes) and `radial`. Any other name is a CSS property or variable.
 - `ease`: names such as `outBack`, `cubic-bezier(…)`, `steps(n)` or `spring(bounce)`.
 - `enter()`, `exit()` and `emphasize()` return ordinary motions.
+
+### Motion workspace
+
+Open **Project → Engine build** or `/#engine` on desktop. The example starts paused at 4717 ms. Use the project bar to open files, the timeline to select a track, the diamond next to a value to insert a stop, and the ruler to scrub. Drag either edge of a bar to trim it. The magnet snaps to 50 ms intervals. The lower right slider zooms the timeline. Click **Cover** or **Teardown** to jump to the corresponding cue.
+
+Press Escape or use the red window control to return to the standard workspace. The **Motion editor** button in the standard toolbar opens this layout for any project. At 900 px and below the editor switches to the mobile layout. Both views share a player, history and selection.
+
+This example animates four projected SVG parts and a camera target. Its `props.tracks` and `props.markers` provide optional names, colours, ordering and cues. The six read-only reference values in the camera inspector (`loopDelay`, `reversed`, `autoplay`, `playbackEase`, `frameRate` and `composition`) are metadata. They do not change playback.
 
 ### Edit a motion in the studio
 

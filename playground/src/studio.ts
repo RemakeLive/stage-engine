@@ -149,7 +149,12 @@ export function createStudio(inFrame = false) {
     if (import.meta.env.PROD && !opening && Object.keys(animation.components).every(id => Object.hasOwn(next.components, id))) {
       opening = (await import('./animation.generated.ts')).default
     }
-    const artifacts = cached ?? editedPreview(next)
+    let artifacts = cached ?? editedPreview(next)
+    // A saved scene can reuse this preview only if all component sources match.
+    if (!artifacts && import.meta.env.PROD && Object.hasOwn(next.components, 'Assembly')) {
+      const engine = await import('../../examples/engine/document.ts')
+      if (sources === sourceKey(engine.default)) artifacts = (await import('./engine.generated.ts')).default
+    }
     if (artifacts) {
       const { components, theme, ...scene } = validateDocument(next)
       return snapshotBundle({ ...artifacts, version: 1, document: structuredClone(scene) })

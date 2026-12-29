@@ -200,3 +200,47 @@ dd { color: var(--muted) }
 .wide :is(.top, .left, .side, .places) { display: none }
 .wide .dock { display: block }
 .wide .playback { max-width: 1100px; margin-inline: auto }
+
+/* Motion workspace keeps the canvas flush with the three docked tools. */
+.app.motion-view {
+  grid-template-rows: 39px minmax(0, 1fr) auto;
+  border: 1px solid var(--line); border-radius: 9px 9px 0 0;
+  font-family: Cantarell, "Hanken Grotesk Variable", system-ui, sans-serif;
+  overflow: hidden; --line: #33312f; background: #403e3b; --text: #cec1b4; --muted: #b7aba0;
+}
+:root[data-theme=light] .app.motion-view { --text: #373431; --muted: #625f5c }
+.motion-view.no-side {
+  grid-template-areas: "top top" "left canvas" "dock dock";
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+}
+.motion-view .top {
+  position: relative; background: var(--chrome, #282725);
+  justify-content: space-between; padding-inline: 13px 10px; box-shadow: 0 1px #1d1c1b;
+}
+.motion-view .top svg { width: 13px; height: 13px; stroke-width: 2 }
+.motion-view .top .project {
+  position: absolute; left: 50%; transform: translateX(-50%); width: 50%;
+  height: 24px; display: flex; background: var(--address, #383736); border-radius: 4px;
+}
+.motion-view .top .project > button {
+  min-height: 0; padding: 0; height: 24px; gap: 0; flex: 1; font-size: 12px; font-weight: 600;
+}
+.motion-view .top .project > button:first-child svg { width: 25px; padding-inline: 6px; opacity: .5; border-right: 1px solid var(--panel) }
+.motion-view .top .project > button.replay { flex: none; width: 25px; border-left: 1px solid var(--panel); border-radius: 0 }
+.motion-view .project > button > span { flex: 1; opacity: .55; text-overflow: ellipsis; overflow: hidden }
+.motion-view .top .menu { left: 50%; transform: translateX(-50%); top: 30px }
+.motion-view .top .pop, .window-buttons button {
+  width: 21px; height: 21px; min-height: 0; border-radius: 3px; background: none; color: var(--muted); padding: 0;
+}
+.window-buttons { display: flex; gap: 2px; align-items: center }
+.window-buttons button:nth-child(-n+3) { width: 16px }
+.window-buttons button:nth-child(3) { margin-right: 6px }
+.window-buttons button:nth-child(-n+3)::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: #ff4b4b }
+.window-buttons button:nth-child(2)::before { background: #ffe22a }
+.window-buttons button:nth-child(3)::before { background: #8dff55 }
+.motion-view .viewport { padding: 0 }
+.motion-view .viewport > .area { inset: 0 }
+.motion-view .bleed .viewport { overflow: hidden }
+.motion-view .bleed .canvas { position: absolute; inset: -100%; margin: auto }
+.motion-view .divider:not(:hover, :focus-visible, .dragging)::after { opacity: 0 }
+.motion-view .dock { border-top: 0 }

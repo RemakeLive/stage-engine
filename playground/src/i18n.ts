@@ -92,6 +92,7 @@ const translations = {
   "{count} en cola": "{count} queued",
   "Velocidad": "Speed",
   "Al cargar": "On load",
+  "Editor de movimiento": "Motion editor",
   "Controles de selección": "Selection controls",
   "Animaciones": "Animations",
   "Líneas de tiempo": "Timelines",

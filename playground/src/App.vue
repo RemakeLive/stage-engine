@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { t, locale, setLocale, type Locale, type Message } from './i18n.ts'
 import { ChevronDown, Clock3, Download, FilePlus2, FolderOpen, Keyboard, Layers, LibraryBig, Moon, AudioLines, Volume2, VolumeX, Redo2, Save, SlidersHorizontal, Sun, Undo2, X, Zap, Eye } from '@lucide/vue'
-import { ChevronUp, Check, Pencil } from '@lucide/vue'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ChevronUp, Check, Pencil, ArrowUpRight, ChevronLeft, ChevronRight, RotateCw, AlignLeft, PanelsTopLeft } from '@lucide/vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { StageDocument } from '../../src/index.ts'
 import { bindKeyboard, type StagePlayer } from '../../src/player/index.ts'
 import Control from './Control.vue'
@@ -23,6 +23,20 @@ import Timeline from './Timeline.vue'
 
 import { bindProject, embedded, showExamples } from './embed.ts'
 
+const MotionWorkspace = defineAsyncComponent(() => import('./MotionWorkspace.vue'))
+const desktop = matchMedia('(min-width: 901px)')
+const large = ref(desktop.matches)
+const motionMode = ref(location.hash === '#engine')
+const motion = computed(() => motionMode.value && large.value && !wide.value)
+const motionSide = ref(true)
+const guides = ref(false)
+const snap = ref(true)
+const host = location.host
+function media() { large.value = desktop.matches }
+function standard(view?: 'design' | 'code') {
+  if (view) tab.value = view
+  motionMode.value = false
+}
 const storage = 'stage-engine:document'
 const studio = createStudio(embedded)
 const { document, bundle, state, past, future, busy, failures, error, selection, run } = studio
@@ -68,7 +82,7 @@ const light = ref(storedValue('stage-engine:theme') === 'light')
 const upload = ref<HTMLInputElement>()
 const readingFile = ref(false)
 const loadingProject = computed(() => studio.loading.value || readingFile.value)
-const exampleCategories = { kinetic: 'Animación', impact: 'Física 3D', music: 'Audiovisual', animation: 'Animación', overlay: 'Overlay', presentation: 'Presentación', webgl: 'Escena 3D', yoru: 'Escena 3D', nadir: 'Overlay' } as const satisfies Record<keyof typeof examples, Message>
+const exampleCategories = { engine: 'Animación', kinetic: 'Animación', impact: 'Física 3D', music: 'Audiovisual', animation: 'Animación', overlay: 'Overlay', presentation: 'Presentación', webgl: 'Escena 3D', yoru: 'Escena 3D', nadir: 'Overlay' } as const satisfies Record<keyof typeof examples, Message>
 const tabs = [['design', 'Diseño'], ['motion', 'Movimiento'], ['code', 'Código'], ['control', 'Control']] as const
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
 const inSequence = computed(() => !!document.value.sequence?.scenes.includes(selection.scene))
@@ -102,13 +116,30 @@ function openCode(name: string) {
   mobile.value = 'side'
 }
 function openLibrary() {
+  standard()
   wide.value = false
   left.value = 'library'
   mobile.value = 'left'
 }
+async function selectActiveMotion() {
+  const id = state.value?.scene ?? selection.scene
+  const row = document.value.scenes.find(item => item.id === id)
+  if (!row) return
+  const layer = row.layers.find(item => item.motions?.length)
+  await run('select', { scene: id, ...(layer && { layer: layer.id, motion: 0 }) })
+}
 async function example(name: string) {
   closeProject()
   if (!await run('load_example', { name })) return
+  motionMode.value = name === 'engine'
+  if (motionMode.value) {
+    await run('pause')
+    await run('select', { scene: 'engine', layer: 'camera', motion: 0 })
+    await run('seek', { scene: 'engine', time: 4717 })
+    guides.value = false
+    motionSide.value = true
+    collapsed.value = false
+  }
   if (name === 'kinetic') {
     await run('select', { scene: 'assembly', layer: 'drive', motion: 0 })
     tab.value = 'motion'
@@ -137,7 +168,7 @@ async function openFile(event: Event) {
   mobile.value = 'main'
   readingFile.value = true
   try {
-    await run('set_document', { document: JSON.parse(await source.text()) as StageDocument })
+    if (await run('set_document', { document: JSON.parse(await source.text()) as StageDocument }) && motionMode.value) await selectActiveMotion()
   } catch (failure) {
     error.value = (failure as Error).message
   } finally {
@@ -155,6 +186,7 @@ function store() {
   if (embedded) return
   try {
     localStorage.setItem(storage, JSON.stringify(document.value))
+    localStorage.setItem('stage-engine:workspace', motionMode.value ? 'motion' : 'standard')
     saved.value = true
   } catch {
     saved.value = false
@@ -215,6 +247,7 @@ function shortcut(event: KeyboardEvent) {
   if (help.value?.open) return
   if (key === 'escape') {
     closeProject()
+    if (!wide.value && motion.value) standard()
     wide.value = false
     return
   }
@@ -259,7 +292,7 @@ function shortcut(event: KeyboardEvent) {
     const axis = key === 'arrowleft' || key === 'arrowright' ? 'x' : 'y'
     const step = (key === 'arrowleft' || key === 'arrowup' ? -1 : 1) * (event.shiftKey ? 10 : 1)
     run('update_layer', { ...place, changes: { [axis]: (layer[axis] ?? 0) + step } })
-  } else if (key === ' ' && !document.value.sequence && !(event.target as HTMLElement).closest('button')) {
+  } else if (key === ' ' && (motion.value || !document.value.sequence) && !(event.target as HTMLElement).closest('button')) {
     event.preventDefault()
     toggle()
   }
@@ -268,6 +301,7 @@ const closeMenu = (event: Event) => { if (!(event.target as Element).closest('.p
 
 onMounted(async () => {
   const name = location.hash.slice(1)
+  desktop.addEventListener('change', media)
   addEventListener('pagehide', flushSave)
   addEventListener('keydown', shortcut)
   addEventListener('pointerdown', closeMenu)
@@ -279,7 +313,11 @@ onMounted(async () => {
   let stored: StageDocument | undefined
   try { stored = JSON.parse(storedValue(storage) ?? 'null') } catch { say('No se pudo leer el proyecto guardado.') }
   if (Object.hasOwn(examples, name)) await example(name)
-  else if (stored && await run('set_document', { document: stored })) saved.value = true
+  else if (stored && await run('set_document', { document: stored })) {
+    saved.value = true
+    motionMode.value = storedValue('stage-engine:workspace') === 'motion'
+    if (motionMode.value) await selectActiveMotion()
+  }
   else await example('animation')
   ready = true
   // An edited example is no longer the example: reloading must open the edited one.
@@ -292,6 +330,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   flushSave()
   clearTimeout(noticeTimer)
+  desktop.removeEventListener('change', media)
   removeEventListener('pagehide', flushSave)
   removeEventListener('keydown', shortcut)
   removeEventListener('pointerdown', closeMenu)
@@ -303,11 +342,19 @@ onBeforeUnmount(() => {
 <style src="./workspace.css"></style>
 
 <template>
-  <div class="app" :class="[`show-${wide ? 'main' : mobile}`, { wide, collapsed, starting: loadingProject && !bundle }]" @keydown="navigateTabs">
+  <div class="app" :class="[`show-${wide ? 'main' : mobile}`, { wide, collapsed, 'motion-view': motion, 'no-side': motion && !motionSide, starting: loadingProject && !bundle }]" @keydown="navigateTabs">
     <header class="top">
-      <h1><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 8h20v5H2zM6 14.5h24v5H6zM2 21h14v5H2z" /></svg><span>Stage Engine</span></h1>
+      <div v-if="motion" class="window-buttons">
+        <button title="Standard workspace" @click="standard()" />
+        <button title="Toggle timeline" @click="collapsed = !collapsed" />
+        <button title="Toggle inspector" @click="motionSide = !motionSide" />
+        <button :aria-label="t('Deshacer')" :disabled="!past.length" @click="run('undo')"><ChevronLeft /></button>
+        <button :aria-label="t('Rehacer')" :disabled="!future.length" @click="run('redo')"><ChevronRight /></button>
+      </div>
+      <h1 v-else><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 8h20v5H2zM6 14.5h24v5H6zM2 21h14v5H2z" /></svg><span>Stage Engine</span></h1>
       <div class="project" @focusout="onProjectBlur">
-        <button ref="projectButton" :aria-expanded="menu" aria-controls="project-menu" :aria-label="t('Proyecto')" @click="menu = !menu"><FolderOpen /><span>{{ t('Proyecto') }}</span><ChevronDown /></button>
+        <button ref="projectButton" :aria-expanded="menu" aria-controls="project-menu" :aria-label="t('Proyecto')" @click="menu = !menu"><template v-if="motion"><AlignLeft /><span>{{ host || document.name }}</span></template><template v-else><FolderOpen /><span>{{ t('Proyecto') }}</span><ChevronDown /></template></button>
+        <button v-if="motion" class="replay" title="Restart scene" @click="run('seek', { scene: selection.scene, time: 0 })"><RotateCw /></button>
         <div v-if="menu" id="project-menu" class="menu">
           <div class="file-actions">
             <button @click="create"><FilePlus2 />{{ t('Documento nuevo') }}</button>
@@ -328,11 +375,16 @@ onBeforeUnmount(() => {
         </div>
         <input ref="upload" type="file" accept=".json,application/json" :aria-label="t('Abrir un documento')" hidden @change="openFile">
       </div>
+      <button v-if="motion" class="pop" :title="t('Ampliar el lienzo')" @click="wide = true"><ArrowUpRight /></button>
+      <template v-else>
       <i class="gap" />
       <button class="icon" :aria-label="t('Deshacer')" :title="t('Deshacer (Ctrl Z)')" :disabled="loadingProject || !past.length" @click="run('undo')"><Undo2 /></button>
       <button class="icon" :aria-label="t('Rehacer')" :title="t('Rehacer (Ctrl Mayús Z)')" :disabled="loadingProject || !future.length" @click="run('redo')"><Redo2 /></button>
       <label class="project-title"><input :disabled="loadingProject" class="name" :title="t('Nombre del proyecto')" :aria-label="t('Nombre del proyecto')" :value="document.name" @change="run('update_document', { changes: { name: ($event.target as HTMLInputElement).value || null } })"><Pencil /></label>
-      <div id="canvas-tools" />
+      </template>
+      <div id="canvas-tools" v-show="!motion" />
+      <template v-if="!motion">
+      <button v-if="large" class="icon motion-switch" :title="t('Editor de movimiento')" :aria-label="t('Editor de movimiento')" @click="motionMode = true; motionSide = true; if (!selection.layer) selectActiveMotion()"><PanelsTopLeft /></button>
       <small class="status" role="status">
         <template v-if="hasDrafts && !loadingProject">{{ t('Hay cambios de código sin aplicar') }}</template>
         <template v-else-if="saved && !loadingProject && !busy"><Check />{{ t('Guardado en este navegador') }}</template>
@@ -340,9 +392,12 @@ onBeforeUnmount(() => {
       <select :aria-label="t('Idioma')" :title="t('Idioma')" :value="locale" @change="setLocale(($event.target as HTMLSelectElement).value as Locale)"><option value="es">ES</option><option value="en">EN</option></select>
       <button class="icon" :aria-label="light ? t('Tema oscuro') : t('Tema claro')" :title="light ? t('Tema oscuro') : t('Tema claro')" @click="light = !light"><Moon v-if="light" /><Sun v-else /></button>
       <button class="primary" :title="t('Exportar HTML')" :aria-label="t('Exportar HTML')" :disabled="!bundle || loadingProject" @click="exportHtml"><Download /><span>{{ t('Exportar HTML') }}</span></button>
+      </template>
     </header>
 
-    <aside class="left">
+    <MotionWorkspace v-if="motion" :studio="studio" :guides="guides" v-model:collapsed="collapsed" v-model:side="motionSide" v-model:snap="snap"
+      @standard="standard()" @design="standard('design')" @code="standard('code')" @export="exportHtml" @guides="guides = !guides" />
+    <aside v-else class="left">
       <nav role="tablist" :aria-label="t('Contenido y biblioteca')">
         <button role="tab" :aria-selected="left === 'layers'" :tabindex="left === 'layers' ? 0 : -1" @click="left = 'layers'"><Layers />{{ t('Capas') }}</button>
         <button role="tab" :aria-selected="left === 'library'" :tabindex="left === 'library' ? 0 : -1" @click="left = 'library'"><LibraryBig />{{ t('Biblioteca') }}</button>
@@ -352,12 +407,12 @@ onBeforeUnmount(() => {
     </aside>
 
     <main :aria-busy="loadingProject || busy">
-      <Canvas :inert="loadingProject" v-model:wide="wide" :studio="studio" @library="openLibrary" />
+      <Canvas :motion="motion" :handles-visible="guides" v-model:magnet="snap" :inert="loadingProject" v-model:wide="wide" :studio="studio" @library="openLibrary" />
       <p v-if="error || failures.length" role="alert"><span>{{ [error, ...failures].filter(Boolean).join('\n') }}</span><button class="icon" :aria-label="t('Cerrar el aviso')" @click="error = ''; failures = []"><X /></button></p>
     </main>
     <LoadingStatus :project="loadingProject" :compiling="busy" :initial="!bundle" />
 
-    <section class="dock" :inert="loadingProject">
+    <section v-if="!motion" class="dock" :inert="loadingProject">
       <div class="playback">
         <Transport :studio="studio" :playing="playing" @restart="restart" @toggle="toggle" />
       </div>
@@ -379,7 +434,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <aside class="side">
+    <aside v-show="!motion" class="side regular-side">
       <nav role="tablist" :aria-label="t('Panel')"><button v-for="[id, label] in tabs" :key="id" role="tab" :aria-selected="tab === id" :tabindex="tab === id ? 0 : -1" @click="tab = id">{{ t(label) }}</button></nav>
       <Inspector :inert="loadingProject" v-if="tab === 'design' || tab === 'motion'" :studio="studio" :view="tab" />
       <Control :inert="loadingProject" v-else-if="tab === 'control'" :studio="studio" :connected="connected" />
@@ -388,7 +443,7 @@ onBeforeUnmount(() => {
       </KeepAlive>
     </aside>
 
-    <PanelDividers v-if="!wide" :code="tab === 'code'" :collapsed="collapsed" :main="mobile === 'main'" />
+    <PanelDividers :key="motion ? 'motion' : 'standard'" :side="!motion || motionSide" :motion="motion" v-if="!wide" :code="!motion && tab === 'code'" :collapsed="collapsed" :main="mobile === 'main'" />
     <nav class="places" :aria-label="t('Zona visible')">
       <button :aria-pressed="mobile === 'left'" @click="mobile = 'left'"><Layers />{{ t('Contenido') }}</button><button :aria-pressed="mobile === 'main'" @click="mobile = 'main'"><Eye />{{ t('Lienzo') }}</button><button :aria-pressed="mobile === 'side'" @click="mobile = 'side'"><SlidersHorizontal />{{ t('Editar') }}</button>
     </nav>

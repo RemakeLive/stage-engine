@@ -2,10 +2,10 @@
 import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import { t, type Message } from './i18n.ts'
 
-const props = defineProps<{ code: boolean; main: boolean; collapsed: boolean }>()
+const props = defineProps<{ code: boolean; main: boolean; collapsed: boolean; motion: boolean; side: boolean }>()
 const root = ref<HTMLElement>()
 const viewport = ref({ width: innerWidth, height: innerHeight })
-const storage = 'stage-engine:panels'
+const storage = props.motion ? 'stage-engine:motion-panels' : 'stage-engine:panels'
 type Panel = 'rail' | 'inspector' | 'code' | 'drawer' | 'phone' | 'preview'
 type Sizes = Partial<Record<Panel, number>>
 const sizes = ref<Sizes>({})
@@ -35,13 +35,13 @@ const layout = computed(() => {
   const available = Math.max(minRail + minSide, width - 320 - 2)
   const side = props.code
     ? size('code', clamp(width * .34, 320, 680), minSide, available - minRail)
-    : size('inspector', compact ? minSide : 288, minSide, available - minRail)
-  const rail = size('rail', compact ? minRail : 288, minRail, available - side.value)
+    : size('inspector', compact ? minSide : props.motion ? 286 : 288, minSide, available - minRail)
+  const rail = size('rail', compact ? minRail : props.motion ? 286 : 288, minRail, available - side.value)
   side.max = available - rail.value
   // Leave space for top bar, transport, mobile navigation and a usable canvas.
   const drawer = mobile
     ? size('phone', clamp(height * .26, 130, 300), 112, Math.max(112, height - 398))
-    : size('drawer', height <= 680 ? 132 : clamp(height * .27, 176, 310), 112, Math.max(112, height - 326))
+    : size('drawer', height <= 680 ? 132 : clamp(height * (props.motion ? .2774 : .27), 176, 310), 112, Math.max(112, height - 326))
   const preview = size('preview', Math.min(height * .38, width * .5625 + 46), 150, Math.max(150, height - 360))
   return { rail, side, drawer, preview, mobile, height, width }
 })
@@ -64,7 +64,7 @@ const labels = {
 type Edge = keyof typeof labels
 const edges = computed(() => {
   const { mobile, height, drawer } = layout.value
-  const result: Edge[] = mobile ? [] : ['rail', 'side']
+  const result: Edge[] = mobile ? [] : props.side ? ['rail', 'side'] : ['rail']
   if (mobile && !props.main) return height >= 700 ? ['preview'] as const : result
   if (!props.collapsed && drawer.max > drawer.min) result.push('drawer')
   return result

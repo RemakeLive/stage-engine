@@ -7,16 +7,17 @@ import { pick } from './pick.ts'
 import { labelOf } from './colors.ts'
 import type { Studio } from './studio.ts'
 
-const { studio } = defineProps<{ studio: Studio }>()
+const { studio, motion, handlesVisible } = defineProps<{ studio: Studio; motion: boolean; handlesVisible: boolean }>()
 const emit = defineEmits<{ library: [] }>()
 const { document, selection, run, state, locked, place, bundle } = studio
 const area = ref<HTMLElement>()
 const stage = ref<HTMLElement>()
 const size = ref({ width: 1, height: 1 })
 const controls = ref(true)
+const showBoxes = computed(() => motion ? handlesVisible : controls.value)
 const grid = ref(false)
 const safe = ref(false)
-const magnet = ref(true)
+const magnet = defineModel<boolean>('magnet', { required: true })
 const wide = defineModel<boolean>('wide', { required: true })
 // Share the title bar on desktop so canvas tools never cover the artwork.
 const desktop = matchMedia('(min-width: 1181px)')
@@ -36,7 +37,11 @@ const format = computed(() => formats.findIndex(([, width, height]) => width ===
 const ratio = computed(() => ['16:9', '9:16', '1:1', '4:5', '16:9'][format.value])
 const backdrops = [['studio', 'Estudio'], ['checkers', 'Transparente'], ['black', 'Negro'], ['white', 'Blanco'], ['green', 'Croma']] as const
 
-const scale = computed(() => (Math.min(size.value.width / document.value.width, size.value.height / document.value.height) * zoom.value) / 100)
+const bleed = computed(() => motion && zoom.value === 100 && !handlesVisible && scene.value?.id === 'engine')
+const scale = computed(() => {
+  const fit = bleed.value ? Math.max : Math.min
+  return fit(size.value.width / document.value.width, size.value.height / document.value.height) * zoom.value / 100
+})
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
 const active = computed(() => state.value?.active.findLast(item => item.scene === selection.scene))
 const boxOf = (layer: Layer): Box => ({ x: layer.x ?? 0, y: layer.y ?? 0, width: layer.width ?? document.value.width, height: layer.height ?? document.value.height, rotate: layer.rotate ?? 0 })
@@ -50,7 +55,7 @@ function clearHover() {
   hover.value = undefined
 }
 function inspect(event: PointerEvent) {
-  if (!controls.value || event.buttons || event.pointerType === 'touch' || state.value?.playing) return
+  if (!showBoxes.value || event.buttons || event.pointerType === 'touch' || state.value?.playing) return
   clearHover()
   const request = revision
   // Only probe once after the pointer comes to rest, never per frame or while dragging.
@@ -214,7 +219,9 @@ async function drag(event: PointerEvent, direct?: Layer, handle?: Handle) {
   }
   const layer = direct ?? before.scenes.find(row => row.id === at.scene)?.layers.find(item => item.id === at.layer)
   if (!layer || layer.hidden) return cancel()
-  if (selection.scene !== at.scene || selection.layer !== at.layer) run('select', at)
+  if (selection.scene !== at.scene || selection.layer !== at.layer) {
+    run('select', motion && layer.motions?.length ? { ...at, motion: 0 } : at)
+  }
   if (locked.has(`${at.scene}/${at.layer}`)) return cancel()
 
   const start = boxOf(layer)
@@ -301,9 +308,9 @@ const handles: Array<[string, number, number]> = [['nw', -1, -1], ['n', 0, -1], 
 </script>
 
 <template>
-  <div class="canvas-panel">
+  <div class="canvas-panel" :class="{ bleed }">
     <Teleport defer to="#canvas-tools" :disabled="wide || !dockTools">
-    <div class="bar" :inert="studio.loading.value">
+    <div v-show="!motion" class="bar" :inert="studio.loading.value">
       <div class="canvas-format">
         <span aria-hidden="true"><template v-if="ratio">{{ ratio }}</template><Ratio v-else /><ChevronDown /></span>
         <select :aria-label="t('Formato del lienzo')" :title="t('Formato del lienzo')" :value="format" @change="resizeCanvas">
@@ -333,7 +340,7 @@ const handles: Array<[string, number, number]> = [['nw', -1, -1], ['n', 0, -1], 
         <div ref="stage" class="stage" :class="{ movable: hover || moved }" @pointerdown="drag($event)" @pointermove="inspect" @pointerleave="clearHover" />
         <div v-if="grid" class="gridlines" /><div v-if="safe" class="safe" />
         <div v-if="bundle && scene && !scene.layers.length" class="empty"><p>{{ t('Escena vacía') }}</p><button @click="emit('library')"><Plus />{{ t('Añadir un bloque') }}</button></div>
-        <template v-if="controls && scene && (!state?.playing || selection.layer)">
+        <template v-if="showBoxes && scene && (!state?.playing || selection.layer)">
           <div v-for="item in boxes" :key="item.layer.id" class="box" :class="{ chosen: item.chosen, locked: item.locked }" :aria-label="item.chosen ? t('Mover la capa') : undefined" :style="styleOf(item)">
             <span @pointerdown="drag($event, item.layer)">{{ item.layer.name ?? item.layer.id }}</span>
             <template v-if="item.chosen && !item.locked">
