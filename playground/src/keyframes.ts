@@ -4,7 +4,7 @@ import { boundedTime, editTime, pointsOf, sampler, type Point } from './keyframe
 import type { Studio } from './studio.ts'
 
 export function useKeyframes(studio: Studio) {
-  const { document, selection, keyframe, state, run, locked, loading } = studio
+  const { layout: document, selection, keyframe, state, run, locked, loading } = studio
   const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
   const layer = computed(() => scene.value?.layers.find(row => row.id === selection.layer))
   const end = computed(() => Math.min(layer.value?.end ?? Infinity, scene.value?.duration ?? Infinity))
