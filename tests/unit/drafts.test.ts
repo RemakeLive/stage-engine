@@ -18,7 +18,28 @@ test('a conflicting choice affects only its field; structural edits require a de
   })
   expect(mergeDraft({ rows: [1, 2] }, { rows: [2, 1] }, { rows: [1, 3] }).conflicts).toEqual(['rows'])
   const initial = [{ id: 'a' }, { id: 'b' }]
-  expect(mergeDraft(initial, initial.toReversed(), [{ id: 'a', name: 'New' }, { id: 'b' }]).conflicts).toEqual(['document.json'])
+  expect(mergeDraft(initial, initial.toReversed(), [{ id: 'a', name: 'New' }, { id: 'b' }])).toEqual({
+    document: [{ id: 'b' }, { id: 'a', name: 'New' }], conflicts: [],
+  })
+})
+
+test('a CLI reorder keeps the draft attached to the original layer', () => {
+  const left = { id: 'left', props: { gap: 8 } }
+  const right = { id: 'right', props: { gap: 12 } }
+  const edited = { ...left, props: { gap: 24 } }
+  const moved = { ...right, x: 80 }
+  const base = { layers: [left, right] }
+  const draft = { layers: [edited, right] }
+  const current = { layers: [moved, left] }
+  const expected = { document: { layers: [moved, edited] }, conflicts: [] }
+  expect(mergeDraft(base, draft, current)).toEqual(expected)
+  expect(mergeDraft(base, current, draft)).toEqual(expected)
+})
+
+test('different reorders and duplicate IDs still require a decision', () => {
+  const a = { id: 'a' }, b = { id: 'b' }, c = { id: 'c' }
+  expect(mergeDraft([a, b, c], [b, a, c], [a, c, b]).conflicts).toEqual(['document.json'])
+  expect(mergeDraft([a, a], [a, { ...a, x: 1 }], [{ ...a, y: 2 }, a]).conflicts).toEqual(['document.json'])
 })
 
 test('SFC conflict decisions are scoped to the edited blocks and preserve formatting', () => {
