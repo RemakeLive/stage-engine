@@ -327,6 +327,13 @@ export function createStudio(inFrame = false) {
 
   const summary = () => ({ audioEnabled: audioEnabled.value, volume: volume.value, state: state.value, selection: { ...selection }, failures: failures.value, canUndo: past.value.length > 0, canRedo: future.value.length > 0 })
 
+  const signalScenes = (name: string, data: Json) => document.value.scenes
+    .filter(({ start }) => typeof start === 'object' && matchesSignal(start, name, data))
+  const projectFile = (): StageDocument => {
+    const { samples: _, ...project } = document.value
+    return samples.value.length ? { ...project, samples: samples.value } : project
+  }
+
   const actions: Record<string, (args: Args) => unknown> = {
     get_document: ({ sources }) => structuredClone(outline(sources)),
     get_component: ({ id }) => {
@@ -397,12 +404,14 @@ export function createStudio(inFrame = false) {
     },
     send_signal({ name, data = {}, id }) {
       if (!acceptSignalId(deliveries, id)) return { matched: [] }
-      const matched = document.value.scenes.filter(({ start }) => typeof start === 'object' && matchesSignal(start, name, data)).map(scene => scene.id)
+      const matched = signalScenes(name, data).map(scene => scene.id)
       if (name && !samples.value.some(sample => sample.signal === name && JSON.stringify(sample.data) === JSON.stringify(data))) {
-        // Keep the controls the project exposes. Only recent, unlabeled samples share the limit.
+        // Preserve authored buttons and cap matched and unmatched history separately.
         const next = [...samples.value, { signal: name, data }]
-        let overflow = next.filter(sample => !sample.button).length - 12
-        samples.value = next.filter(sample => sample.button || overflow-- <= 0)
+        const sameGroup = new Set(next.filter(sample => !sample.button &&
+          Boolean(signalScenes(sample.signal, sample.data).length) === Boolean(matched.length)))
+        let overflow = sameGroup.size - 12
+        samples.value = next.filter(sample => !sameGroup.has(sample) || overflow-- <= 0)
       }
       if (samplePreview && matched.includes(samplePreview)) {
         // Discard the placeholder immediately, without queuing behind its exit animation.
@@ -510,10 +519,8 @@ export function createStudio(inFrame = false) {
     mount(element: HTMLElement) { container = element },
     /** Include pending edits without clearing errors or logging another user command. */
     currentDocument: () => queue.then(() => document.value),
-    currentProject: () => queue.then((): StageDocument => {
-      const { samples: _, ...project } = document.value
-      return samples.value.length ? { ...project, samples: samples.value } : project
-    }),
+    projectFile,
+    currentProject: () => queue.then(projectFile),
     /** Everything another player needs to show the same instant. */
     snapshot: async () => {
       await queue

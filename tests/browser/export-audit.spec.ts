@@ -43,13 +43,15 @@ test('sample controls survive unrelated signals and a JSON file round trip', asy
   const first = await exported(page)
   const quake = (first.options.samples as SignalSample[]).find(sample => sample.signal === 'quake')!
   expect(quake).toMatchObject({ button: 'Simular sismo' })
+  const unlabeled = { signal: 'quake', data: { magnitude: 4.2 } }
+  await execute(page, 'send_signal', { name: unlabeled.signal, data: unlabeled.data })
   await page.evaluate(async () => {
     for (let index = 0; index < 12; index++) {
       const reply = await (window as any).stageControl.execute('send_signal', { name: 'unmatched', data: { index } })
       if (reply.matched.length) throw new Error('Expected unmatched signals')
     }
   })
-  expect((await exported(page)).options.samples).toContainEqual(quake)
+  expect((await exported(page)).options.samples).toEqual(expect.arrayContaining([quake, unlabeled]))
   await page.getByRole('button', { name: 'Proyecto', exact: true }).click()
   const [file] = await Promise.all([
     page.waitForEvent('download'),
@@ -63,7 +65,12 @@ test('sample controls survive unrelated signals and a JSON file round trip', asy
       name: 'misti.json', mimeType: 'application/json', buffer: await readFile(await file.path()),
     })
     await expect(other.getByRole('textbox', { name: 'Nombre del proyecto' })).toHaveValue('Misti')
-    expect((await exported(other)).options.samples).toContainEqual(quake)
+    expect((await exported(other)).options.samples).toEqual(expect.arrayContaining([quake, unlabeled]))
+    await execute(other, 'update_document', { changes: { name: 'Misti edited' } })
+    await other.waitForFunction(() => JSON.parse(localStorage.getItem('stage-engine:document') || '{}').name === 'Misti edited')
+    await other.reload()
+    await expect(other.getByRole('textbox', { name: 'Nombre del proyecto' })).toHaveValue('Misti edited')
+    expect((await exported(other)).options.samples).toEqual(expect.arrayContaining([quake, unlabeled]))
   } finally {
     await restored.close()
   }

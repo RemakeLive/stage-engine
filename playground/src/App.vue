@@ -72,7 +72,7 @@ const tabs = [['design', 'Diseño'], ['motion', 'Movimiento'], ['code', 'Código
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
 const inSequence = computed(() => !!document.value.sequence?.scenes.includes(selection.scene))
 const playing = computed(() => !!state.value?.playing && !state.value.ended)
-let pendingSave: StageDocument | undefined
+let pendingSave: { source: StageDocument; file: StageDocument } | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
 let noticeTimer: ReturnType<typeof setTimeout>
 let unbind = () => {}
@@ -143,14 +143,14 @@ async function exportHtml() {
   await studio.currentDocument()
   if (!error.value && await run('export_html')) say('Se solicitó la descarga del HTML.')
 }
-function flushSave() { if (pendingSave) store(pendingSave) }
-function store(project: StageDocument) {
+function flushSave() { if (pendingSave) store(pendingSave.file, pendingSave.source) }
+function store(project: StageDocument, source: StageDocument) {
   clearTimeout(timer)
   pendingSave = undefined
   if (embedded) return
   try {
     localStorage.setItem(storage, JSON.stringify(project))
-    saved.value = project === document.value
+    saved.value = source === document.value
   } catch {
     saved.value = false
     say('No se pudo guardar. Usa Proyecto → Guardar como JSON.')
@@ -226,9 +226,9 @@ async function shortcut(event: KeyboardEvent) {
     }
     if (embedded) return save()
     notice.value = ''
-    const project = await studio.currentDocument()
+    await studio.currentDocument()
     if (error.value) return
-    store(project)
+    store(studio.projectFile(), document.value)
     if (saved.value) say(hasDrafts.value ? 'Hay cambios de código sin aplicar' : 'Guardado en este navegador')
     return
   }
@@ -272,10 +272,10 @@ onMounted(async () => {
   else await example('animation')
   // Opening a gallery preview must not replace the user's last autosave, even
   // when the previous edit is still waiting for the debounce timer.
-  watch(past, () => {
+  watch([past, studio.samples], () => {
     saved.value = false
     if (currentExample.value) return flushSave()
-    pendingSave = document.value
+    pendingSave = { source: document.value, file: studio.projectFile() }
     clearTimeout(timer)
     timer = setTimeout(flushSave, 600)
   })
