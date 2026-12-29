@@ -24,7 +24,7 @@ test('local capture samples one cycle of a looping Engine scene', async ({ page,
 })
 
 test.describe('optional local FFmpeg encoder', () => {
-  test.skip(['ffmpeg', 'ffprobe'].some(binary => spawnSync(binary, ['-version']).error), 'Requires FFmpeg and ffprobe on PATH')
+  test.skip(!process.env.CI && ['ffmpeg', 'ffprobe'].some(binary => spawnSync(binary, ['-version']).error), 'Requires FFmpeg and ffprobe on PATH')
 
   test('MP4 keeps the music example on the Stage clock, including a delayed track in a partial range', async ({ page, baseURL }, info) => {
     test.setTimeout(60_000)

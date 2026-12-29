@@ -20,4 +20,12 @@ jobs:
       - run: bun run build
       - run: bun run test:package
       - run: bun x --no-install playwright install --with-deps --only-shell chromium
+      - name: Provision FFmpeg for the video export tests
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version
+          ffprobe -version
       - run: bun run test:browser
