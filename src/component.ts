@@ -1,5 +1,5 @@
 import { inject, onMounted, watch, type Ref, type InjectionKey } from 'vue'
-import type { Json } from './core/types.ts'
+import type { Json, MotionValue } from './core/types.ts'
 import { objectPickers, type ObjectPicker } from './player/object-picker.ts'
 export type { ObjectPicker, StageObject } from './player/object-picker.ts'
 
@@ -7,6 +7,8 @@ export type { ObjectPicker, StageObject } from './player/object-picker.ts'
 export interface LayerContext {
   /** Time in ms since the layer appeared. It follows pauses, jumps and the playback rate. */
   readonly time: number
+  /** Sample a named component track at the current clock, or at a static pose in layer ms. */
+  sample(channel: string, property: string, index?: number, time?: number): MotionValue | undefined
   /** Time the layer stays visible, or `null` when it holds. */
   readonly duration: number | null
   /** Data of the signal that opened the scene. */
