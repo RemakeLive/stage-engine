@@ -133,6 +133,27 @@ Labels and groups are optional. Numbers accept optional limits and a positive st
 
 In **Engine build**, select **Motor** and adjust the camera, part spacing and shell tint while paused. `get_controls {"scene":"engine","layer":"motor"}` returns the declarations, effective values and saved overrides. `set_control {"scene":"engine","layer":"motor","name":"camera","value":30}` edits one instance. On a linked prop it edits the fallback. Pass `null` to reset it while keeping `$from`. Use `update_layer` to explicitly replace a link. `set_component` accepts `controls` and preserves an existing declaration on source-only edits.
 
+### Selecting objects inside a layer
+
+Pause the [motor example](https://remakelive.github.io/stage-engine/#engine) at 4717 ms and click the bezel, lens or rotor. The outline, canvas, inspector and timeline share the same selection. **Alt + click** cycles overlapping hits within a layer. **Esc** goes to the parent and **Enter** returns to the child. The editor exposes the selected object's ID in `get_state().selection.object`. Placement handles still move the whole layer.
+
+For HTML or SVG, mark an element with `data-stage-object="dial"` and optionally `data-stage-name="Dial"`. Nest markers to declare parents. The editor also recognizes `data-motion` and selects the matching target for new motion presets. Repeated IDs form one group. Keep IDs stable and unique within a layer.
+
+For Canvas 2D and WebGL, register a picker in the component's `<script setup>` and bind its ref to the canvas. Use backing pixels, measured from the top left, for both point queries and bounds. Return `null` for transparent pixels or a list of IDs in front-to-back order for overlapping hits.
+
+```js
+import { useTemplateRef } from 'vue'
+import { useObjectPicker } from '@remakelive/stage-engine/component'
+
+const canvas = useTemplateRef('surface')
+useObjectPicker(canvas, {
+  objects: () => [{ id: 'dial', name: 'Dial', bounds: { x: 40, y: 40, width: 80, height: 80 } }],
+  pick: (x, y) => Math.hypot(x - 80, y - 80) <= 40 ? 'dial' : null,
+})
+```
+
+An object can specify a `parent` ID. Return only objects present at the current time. The editor requests metadata on selection and when the preview settles. It hides bounds during playback. The motor stores group IDs in the shade channel of its existing depth-tested texture and reads just four texels per pointer query.
+
 ### Native APIs
 
 A component is ordinary browser code: it can use WebGL2, Canvas 2D, Web Workers from a `blob:` URL, WebAssembly, `OfflineAudioContext`, `FontFace` or DOM events. `examples/webgl` uses most of them in a 3D scene. Three rules keep such a component exact:

@@ -13,6 +13,13 @@ const outline = ref<HTMLElement>()
 watch([outline, () => selection.scene, () => selection.layer], () => {
   outline.value?.querySelector('.layer.chosen')?.scrollIntoView({ block: 'nearest' })
 }, { flush: 'post' })
+watch(() => studio.objects.current?.id, () => {
+  outline.value?.querySelector('.objects [aria-pressed=true]')?.scrollIntoView({ block: 'nearest' })
+}, { flush: 'post' })
+async function choose(id: string) {
+  if (selection.motion !== null && !await run('select', { scene: selection.scene, layer: selection.layer })) return
+  studio.objects.choose(id)
+}
 const component = ref('')
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
 const layers = computed(() => scene.value?.layers ?? [])
@@ -83,18 +90,26 @@ function toggleLock(id: string) {
         </div>
         <div v-if="selection.scene === row.id" class="layers" role="group" :aria-label="t('Capas')">
           <p v-if="!layers.length" class="hint">{{ t('Esta escena está vacía.') }} <button class="link" :aria-label="t('Añadir desde la biblioteca')" @click="emit('library')">{{ t('Añade un bloque') }}</button> {{ t('o una capa con uno de tus componentes.') }}</p>
-          <div
-            v-for="layer in [...layers].reverse()" :key="layer.id" class="item layer" :class="{ chosen: selection.layer === layer.id, hidden: layer.hidden, over: over === `layer/${layer.id}` }" :style="{ '--label': labelOf(scene, layer.id) }" draggable="true"
-            @dragstart="dragged = { kind: 'layer', id: layer.id }" @dragover.prevent="over = `layer/${layer.id}`" @dragend="over = ''" @drop.prevent="drop('layer', layer.id)"
-          >
-            <GripVertical class="grip" />
-            <button class="pick" :aria-label="layer.id" :title="layer.name ?? layer.id" :aria-pressed="selection.layer === layer.id" @click="run('select', { scene: selection.scene, layer: layer.id })"><i class="label" /><span>{{ layer.name ?? layer.id }}</span></button>
-            <span class="tools">
-              <button class="icon" :aria-label="t('Duplicar {name}', { name: layer.id })" :title="t('Duplicar')" @click="run('duplicate_layer', { scene: selection.scene, layer: layer.id })"><Copy /></button>
-              <button class="icon" :class="{ kept: locked.has(`${selection.scene}/${layer.id}`) }" :aria-label="t(locked.has(`${selection.scene}/${layer.id}`) ? 'Desbloquear {name}' : 'Bloquear {name}', { name: layer.id })" :title="t('Bloquear en el lienzo')" @click="toggleLock(layer.id)"><Lock v-if="locked.has(`${selection.scene}/${layer.id}`)" /><LockOpen v-else /></button>
-              <button class="icon" :class="{ kept: layer.hidden }" :aria-label="t(layer.hidden ? 'Mostrar {name}' : 'Ocultar {name}', { name: layer.id })" :title="t(layer.hidden ? 'Mostrar' : 'Ocultar')" @click="run('update_layer', { scene: selection.scene, layer: layer.id, changes: { hidden: layer.hidden ? null : true } })"><EyeOff v-if="layer.hidden" /><Eye v-else /></button>
-            </span>
-          </div>
+          <template v-for="layer in [...layers].reverse()" :key="layer.id">
+            <div
+              class="item layer" :class="{ chosen: selection.layer === layer.id, hidden: layer.hidden, over: over === `layer/${layer.id}` }" :style="{ '--label': labelOf(scene, layer.id) }" draggable="true"
+              @dragstart="dragged = { kind: 'layer', id: layer.id }" @dragover.prevent="over = `layer/${layer.id}`" @dragend="over = ''" @drop.prevent="drop('layer', layer.id)"
+            >
+              <GripVertical class="grip" />
+              <button class="pick" :aria-label="layer.id" :title="layer.name ?? layer.id" :aria-pressed="selection.layer === layer.id" @click="run('select', { scene: selection.scene, layer: layer.id })"><i class="label" /><span>{{ layer.name ?? layer.id }}</span></button>
+              <span class="tools">
+                <button class="icon" :aria-label="t('Duplicar {name}', { name: layer.id })" :title="t('Duplicar')" @click="run('duplicate_layer', { scene: selection.scene, layer: layer.id })"><Copy /></button>
+                <button class="icon" :class="{ kept: locked.has(`${selection.scene}/${layer.id}`) }" :aria-label="t(locked.has(`${selection.scene}/${layer.id}`) ? 'Desbloquear {name}' : 'Bloquear {name}', { name: layer.id })" :title="t('Bloquear en el lienzo')" @click="toggleLock(layer.id)"><Lock v-if="locked.has(`${selection.scene}/${layer.id}`)" /><LockOpen v-else /></button>
+                <button class="icon" :class="{ kept: layer.hidden }" :aria-label="t(layer.hidden ? 'Mostrar {name}' : 'Ocultar {name}', { name: layer.id })" :title="t(layer.hidden ? 'Mostrar' : 'Ocultar')" @click="run('update_layer', { scene: selection.scene, layer: layer.id, changes: { hidden: layer.hidden ? null : true } })"><EyeOff v-if="layer.hidden" /><Eye v-else /></button>
+              </span>
+            </div>
+            <div v-if="selection.layer === layer.id && studio.objects.items.length" class="objects" role="group" :aria-label="t('Objetos')">
+              <button
+                v-for="item in studio.objects.items" :key="item.id" :data-object="item.id" :title="item.name" :class="{ child: item.parent }"
+                :aria-pressed="studio.objects.current?.id === item.id" @click="choose(item.id)"
+              >{{ item.name }}</button>
+            </div>
+          </template>
           <button v-if="layers.length" class="insert-block" :aria-label="t('Añadir desde la biblioteca')" :title="t('Añadir desde la biblioteca')" @click="emit('library')"><Plus />{{ t('Añadir un bloque') }}</button>
           <select v-if="components.length" v-model="component" class="add" :aria-label="t('Añadir capa con un componente')" @change="addLayer(component)"><option value="" disabled>{{ t('Añadir capa con…') }}</option><option v-for="name in components" :key="name">{{ name }}</option></select>
         </div>
