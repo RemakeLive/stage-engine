@@ -6,7 +6,7 @@ import { acceptSignalId } from '../../src/core/data.ts'
 import { validateDocument } from '../../src/core/validate.ts'
 import { matchesSignal, sceneSteps, type Json, type SceneInput, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
 import { createPlayer, type Placement, type StagePlayer } from '../../src/player/index.ts'
-import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, shortenStyles } from './commands.ts'
+import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, restoreStyles, shortenStyles } from './commands.ts'
 import { blocks, type BlockName } from '../../examples/blocks/index.ts'
 import { loadExample } from './examples.ts'
 import { isTimeline, positionCalls, readPosition, restTime, seekScene } from './position.ts'
@@ -289,6 +289,10 @@ export function createStudio(inFrame = false) {
     // not the time at which the original rename was committed.
     const rename = sceneRename(edit)
     if (rename) previous.rename = { name: 'update_scene', args: { scene: rename.to, changes: { id: rename.from } } }
+    if (edit?.name === 'update_layer') {
+      const { scene, layer, changes } = edit.args
+      if (changes.id && changes.id !== layer) previous.rename = { name: 'update_layer', args: { scene, layer: changes.id, changes: { id: layer } } }
+    }
     await show(next.document, !replacing, edit)
     if (next.samples) samples.value = next.samples
     currentExample.value = next.example ?? ''
@@ -430,8 +434,10 @@ export function createStudio(inFrame = false) {
     }
     const before = document.value
     const next = editDocument(before, name, name === 'add_block' ? { ...args, design: blocks[args.block as BlockName] } : args)
-    // The in-editor document.json tab passes through the current component map.
-    const replacing = name === 'new_document' || (name === 'set_document' && args.document.components !== before.components)
+    // Only the in-editor document.json tab passes through the current component map.
+    const applyingDraft = name === 'set_document' && args.document.components === before.components
+    if (applyingDraft && next.styles) next.styles = restoreStyles(next.styles, before.styles)
+    const replacing = name === 'new_document' || (name === 'set_document' && !applyingDraft)
     await commit({ document: next, samples: replacing ? [] : undefined }, { name, args })
     const signal = name === 'add_block' && args.scene === undefined ? blocks[args.block as BlockName].signal : undefined
     if (signal && !samples.value.some(sample => sample.signal === signal.name)) samples.value = [...samples.value, { signal: signal.name, data: signal.data }]

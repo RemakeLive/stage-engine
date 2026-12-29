@@ -3,7 +3,7 @@ import type { Block } from '../../examples/blocks/index.ts'
 import { commands as base, editDocument as edit, findLayer, findScene, free, input, insert, type Args, type Command } from '../../src/control/commands.ts'
 import type { Layer, StageDocument } from '../../src/index.ts'
 
-export { checkArgs, emptyDocument, findLayer, findScene, shortenStyles } from '../../src/control/commands.ts'
+export { checkArgs, emptyDocument, findLayer, findScene, restoreStyles, shortenStyles } from '../../src/control/commands.ts'
 
 const signalOf = (id: BlockName) => {
   const row = catalog[id] as { signal?: { name: string } }
