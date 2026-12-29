@@ -174,3 +174,37 @@ test('synchronous arrow bursts accumulate against committed stops and undo one s
   await command(page, 'redo')
   expect(await position()).toBeCloseTo(2712, 6)
 })
+
+test('tabbing through time, value and Bézier fields preserves every change queued before preview', async ({ page }) => {
+  await page.locator('.lane .add-point').press('Insert')
+  const editor = page.locator('.keyframe-editor')
+  await editor.getByText('Bézier').click()
+  await expect(editor.locator('input')).toHaveCount(6)
+  // Dispatch in a single task so the first preview cannot finish between changes.
+  await editor.evaluate(element => {
+    const fields = element.querySelectorAll('input')
+    for (const [i, value] of ['1350', '0.8', '0.15', '-0.4', '0.9', '1.4'].entries()) {
+      fields[i]!.value = value
+      fields[i]!.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+  })
+  expect((await stops(page))[1]).toEqual({ offset: .25, value: .8, ease: 'cubic-bezier(0.15, -0.4, 0.9, 1.4)' })
+  await command(page, 'undo')
+  expect((await stops(page))[1]).toEqual({ offset: .25, value: .8, ease: 'cubic-bezier(0.15, -0.4, 0.9, 1)' })
+})
+
+test('an intervening undo or selection change invalidates queued inspector edits', async ({ page }) => {
+  await page.locator('.lane .add-point').press('Insert')
+  const editor = page.locator('.keyframe-editor')
+  await editor.getByText('Bézier').click()
+  await expect(editor.locator('input')).toHaveCount(6)
+  for (const name of ['undo', 'select']) {
+    await editor.evaluate((element, name) => {
+      const field = element.querySelectorAll('input')[1]!
+      void (window as any).stageControl.execute(name, name === 'select' ? { scene: 'name', layer: 'dial' } : {})
+      field.value = '0.9'
+      field.dispatchEvent(new Event('change', { bubbles: true }))
+    }, name)
+    expect((await stops(page))[1]).toEqual({ offset: .5, value: .5 })
+  }
+})

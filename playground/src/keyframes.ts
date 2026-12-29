@@ -28,7 +28,7 @@ export function useKeyframes(studio: Studio) {
   const read = (ms: number, key: string) => sample.value!(ms - origin.value!, key)
 
   function visit(key: string, index: number, position: number) {
-    keyframe.value = { key, index }
+    if (keyframe.value?.key !== key || keyframe.value.index !== index) keyframe.value = { key, index }
     if (state.value?.playing) run('pause')
     // End of the first iteration and end of a cut are exclusive.
     const ms = time(position)
@@ -61,15 +61,31 @@ export function useKeyframes(studio: Studio) {
     points.sort((a, b) => a.offset - b.offset)
     return write(key, points.indexOf(value), points)
   }
-  function patch(key: string, index: number, changes: Partial<MotionStop>) {
+  function movePoint(key: string, index: number, position: number) {
     const points = lanes.value.find(lane => lane.key === key)!.points.slice()
-    const current = points[index]!
-    const next = { ...current, ...changes }
-    if (next.ease === undefined) delete next.ease
-    next.offset = Math.max(points[index - 1]?.offset ?? 0, Math.min(points[index + 1]?.offset ?? 1, next.offset))
-    if (current.offset === next.offset && current.value === next.value && current.ease === next.ease) return visit(key, index, current.offset)
-    points[index] = next
+    points[index] = { ...points[index]!, offset: position }
     return write(key, index, points)
+  }
+  async function editPoint(patch: (current: Point) => Partial<MotionStop>) {
+    const cursor = keyframe.value
+    if (!cursor || fixed.value) return
+    const { key, index } = cursor
+    const count = active.value?.points.length
+    const ok = await studio.runFieldEdit('update_motion', () => {
+      const m = motion.value, points = active.value?.points.slice()
+      // Selection and project changes clear the cursor. Structural edits can
+      // also move a different point into the same index.
+      if (fixed.value || keyframe.value !== cursor || !m || !points?.[index] || points.length !== count) return
+      const current = points[index]
+      const next = { ...current, ...patch(current) }
+      if (next.ease === undefined) delete next.ease
+      next.offset = Math.max(points[index - 1]?.offset ?? 0, Math.min(points[index + 1]?.offset ?? 1, next.offset))
+      if (current.offset === next.offset && current.value === next.value && current.ease === next.ease) return
+      points[index] = next
+      return { scene: selection.scene, layer: selection.layer, index: selection.motion,
+        changes: { properties: { ...m.properties, [key]: points } } }
+    })
+    if (ok && keyframe.value === cursor && point.value) visit(key, index, point.value.offset)
   }
   async function nudge(key: string, index: number, delta: number) {
     const revision = studio.projectRevision.value
@@ -106,5 +122,5 @@ export function useKeyframes(studio: Studio) {
     points.splice(index, 1)
     return write(key, Math.min(index, points.length - 1), points)
   }
-  return { scene, layer, motion, lanes, active, point, fixed, now, time, offset, read, visit, insert, patch, nudge, duplicate, remove }
+  return { scene, layer, motion, lanes, active, point, fixed, now, time, offset, read, visit, insert, movePoint, editPoint, nudge, duplicate, remove }
 }

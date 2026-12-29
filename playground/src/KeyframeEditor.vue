@@ -10,7 +10,7 @@ import { t } from './i18n.ts'
 
 const { studio } = defineProps<{ studio: Studio }>()
 const { keyframe } = studio
-const { active, point, motion, time, offset, now, read, fixed, insert, patch, duplicate, remove } = useKeyframes(studio)
+const { active, point, motion, time, offset, now, read, fixed, insert, editPoint, duplicate, remove } = useKeyframes(studio)
 const root = ref<HTMLElement>()
 const index = computed(() => keyframe.value?.index ?? 0)
 const sample = computed(() => active.value && now.value != null ? read(now.value, active.value.key) : undefined)
@@ -21,16 +21,21 @@ const progress = computed(() => {
 })
 const ms = (position: number) => +time(position).toFixed(4)
 function retime(input: HTMLInputElement) {
-  const row = active.value!
   if (!input.validity.valid || !Number.isFinite(input.valueAsNumber)) {
     input.value = String(ms(point.value!.offset))
     return
   }
-  patch(row.key, index.value, { offset: offset(input.valueAsNumber) })
+  const value = input.valueAsNumber
+  editPoint(() => ({ offset: offset(value) }))
 }
 function setValue(text: string) {
   const value = /^[+-]?\.\d+$/.test(text.trim()) ? Number(text) : fromText(text)
-  patch(active.value!.key, index.value, { value: typeof value === 'number' || typeof value === 'string' ? value : text })
+  editPoint(() => ({ value: typeof value === 'number' || typeof value === 'string' ? value : text }))
+}
+function setEase(edit: string | undefined | ((ease: string) => string)) {
+  editPoint(current => ({
+    ease: typeof edit === 'function' ? edit(current.ease ?? motion.value?.ease ?? DEFAULT_MOTION_EASING) : edit,
+  }))
 }
 function close() { keyframe.value = undefined }
 watch([root, keyframe], () => root.value?.scrollIntoView({ block: 'nearest' }), { flush: 'post' })
@@ -56,7 +61,7 @@ watch([root, keyframe], () => root.value?.scrollIntoView({ block: 'nearest' }), 
       </label>
     </div>
     <SegmentCurve v-if="index > 0" :key="active.key + index" :fixed="fixed" :progress="progress" :overridden="point.ease !== undefined"
-      :ease="point.ease ?? motion.ease ?? DEFAULT_MOTION_EASING" @change="patch(active.key, index, { ease: $event })" />
+      :ease="point.ease ?? motion.ease ?? DEFAULT_MOTION_EASING" @change="setEase" />
     <small v-else>{{ t('Selecciona el final de un tramo para editar su curva.') }}</small>
     <output v-if="sample">{{ t('Cabezal') }} · {{ typeof sample.value === 'number' ? Number(sample.value.toFixed(4)) : sample.value }}</output>
   </div>

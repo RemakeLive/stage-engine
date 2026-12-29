@@ -7,7 +7,7 @@ import type { Studio } from './studio.ts'
 
 const { studio, length, top, interval } = defineProps<{ studio: Studio; length: number; top: number; interval: number }>()
 const { keyframe } = studio
-const { lanes, motion, fixed, visit, time, offset, now, insert, patch, nudge, duplicate, remove } = useKeyframes(studio)
+const { lanes, motion, fixed, visit, time, offset, now, insert, movePoint, nudge, duplicate, remove } = useKeyframes(studio)
 const root = ref<HTMLElement>()
 const percent = (ms: number) => 100 * Math.min(1, Math.max(0, ms / length)) + '%'
 const label = (key: string, i: number, point: Point) =>
@@ -65,7 +65,7 @@ function finish(event: PointerEvent, lane: Lane) {
   cancel()
   const from = lane.points[index]!.offset
   if (fixed.value || ms === time(from)) visit(key, index, from)
-  else patch(key, index, { offset: offset(ms) })
+  else movePoint(key, index, offset(ms))
 }
 
 function add(event: MouseEvent, key: string) {
