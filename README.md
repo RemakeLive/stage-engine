@@ -114,7 +114,7 @@ A motion animates any property of the layer (`target: 'root'`, the default) or o
 
 Components can use `useLayer()` (time, duration, data, step), `onFrame()` and `useStage()` from `@remakelive/stage-engine/component`. CSS animations follow pause, seek and rate. Timers and other animation libraries keep their own clock unless you drive them from `onFrame()`.
 
-### Typed layer controls
+### Typed layer and object controls
 
 Declare optional `controls` next to a component's `source`. Keys match its Vue props. The editor reads the JSON declarations without running the SFC. Each layer inherits the defaults and saves its own overrides in `props`.
 
@@ -130,6 +130,10 @@ const controls: Record<string, PropertyControl> = {
 ```
 
 Labels and groups are optional. Numbers accept optional limits and a positive step measured from `min` (or zero). Two limits enable the slider. Colors use `#RRGGBB` and options are distinct nonempty strings. Invalid declarations or overrides reject the edit. A signal value outside the declared type, range or options uses the linked fallback, then the component default.
+
+Use the code icon beside a property to jump to its `defineProps` declaration in the current draft. For typed controls the shared default above the source editor belongs to the component's Stage metadata. Changing it immediately updates inheriting layers, including linked properties without their own fallback. It never rewrites the Vue source or applies pending drafts. Use `set_control_default {"id":"Motor","name":"spacing","value":1.2}` from the CLI. Computed keys, imported types and dynamic expressions stay editable by hand.
+
+Set the optional `object` on a control to a stable `data-stage-object`, `data-motion` or `useObjectPicker` ID. Selecting that object brings its controls above the layer fields. The Objects section also lets you reset hidden parts. Prop names remain unique across the component and values stay on the layer. In **Engine build**, pause at 4717 ms and select **Lente**. Run `get_controls {"scene":"engine","layer":"motor","object":"lens"}` to inspect its axial offset. Try `set_control {"scene":"engine","layer":"motor","object":"lens","name":"lensOffset","value":0.5}`. An explicit object guards against editing a different part.
 
 In **Engine build**, select **Motor** and adjust the camera, part spacing and shell tint while paused. `get_controls {"scene":"engine","layer":"motor"}` returns the declarations, effective values and saved overrides. `set_control {"scene":"engine","layer":"motor","name":"camera","value":30}` edits one instance. On a linked prop it edits the fallback. Pass `null` to reset it while keeping `$from`. Use `update_layer` to explicitly replace a link. `set_component` accepts `controls` and preserves an existing declaration on source-only edits.
 
@@ -184,6 +188,21 @@ stage-engine edit project.json set_layer_layout '{"scene":"main","layer":"title"
 
 An empty entry activates local editing. While it exists, `update_layer` writes placement fields to the current size. Other fields stay shared. Supplying a whole `layouts` map in `update_layer` replaces the map and applies accompanying placement fields to the base. Files without this map retain their original absolute coordinates. Older readers with strict validation require a newer engine to open files containing `layouts`.
 
+### Groups and stacks
+
+Select a layer and open **Design → Group layers**. Check the other layers in the preferred flow order. Free mode preserves the original boxes. Choose a row or column to pack their explicit sizes with a gap, padding and cross-axis alignment. The stack fits the layer boxes, including their scale. Text and font changes inside those boxes do not alter the flow. Hidden and timed layers keep their slots to avoid jumps. Anchors position the stack against the canvas and set the pivot for rotation and scale. In free mode the anchor is only a pivot.
+
+```sh
+stage-engine edit project.json group_layers '{"scene":"main","group":"header","layers":["title","cta"]}'
+stage-engine edit project.json update_group '{"scene":"main","group":"header","changes":{"flow":"row","gap":24,"padding":48}}'
+stage-engine edit project.json update_document '{"changes":{"width":1080,"height":1920}}'
+stage-engine edit project.json update_group '{"scene":"main","group":"header","local":true,"changes":{"flow":"column","reverse":true}}'
+stage-engine edit project.json update_group '{"scene":"main","group":"header","reset":true}'
+stage-engine edit project.json ungroup_layers '{"scene":"main","group":"header"}'
+```
+
+The optional version 1 scene field `groups` contains disjoint lists of layer IDs. The layer array still defines paint order. Use `layoutScene(scene, document)` for final canvas coordinates. `update_layer` accepts canvas positions and converts them to free coordinates or fine stack offsets (`stackX`, `stackY`). Use the layer format toggle for local child edits and the separate group format toggle for local distribution. Ungrouping preserves the current and authored format poses. Grouped documents need a reader that supports groups.
+
 ## Entry points
 
 | Import | Contents |
@@ -225,10 +244,22 @@ Use `stage-engine call get_document '{"sources":true}' > project.json` to save a
 
 ### Export PNG frames from the local editor
 
-With the local editor open on a finite sequence, run `stage-engine frames ./engine-frames '{"start":0,"end":5400,"fps":60,"width":1920}'`. Install Chromium with `npx playwright install chromium` if it is unavailable. The output directory must be new. Timestamps are milliseconds and the end is exclusive, so this example writes 324 images numbered from zero. When you omit options, the command captures the whole sequence at 60 fps and uses the project width, up to 1920 pixels. Press Ctrl+C to cancel and keep the files already written.
+With the local editor open on a finite sequence or a single looping chapter (one cycle), run `stage-engine frames ./engine-frames '{"start":0,"end":5400,"fps":60,"width":1920}'`. Install Chromium with `npx playwright install chromium` if it is unavailable. The output directory must be new. Timestamps are milliseconds and the end is exclusive, so this example writes 324 images numbered from zero. When you omit options, the command captures the whole sequence at 60 fps and uses the project width, up to 1920 pixels. Press Ctrl+C to cancel and keep the files already written.
 
 Each PNG is rendered at its Stage timestamp in a separate paused player. The sequence and scenes opened automatically share the same capture clock. Components can signal asynchronous drawing with `aria-busy="true"` until it finishes. Author procedural motion from the Stage clock and use fixed seeds when you need repeatable frames. The capture samples the sequence without replaying external signals, and exports image frames without audio. Use the local development or preview server to access the capture endpoint.
 
+### Encode a local video
+
+Install FFmpeg on `PATH` and run one of these commands against the local editor. The video command accepts the same range, frame rate and width as the PNG command.
+
+```sh
+stage-engine video ./motor.mp4 '{"fps":60,"width":978}'
+stage-engine video ./overlay.webm '{"start":250,"end":2250,"fps":30,"audio":false}'
+```
+
+MP4 uses H.264 (`libx264`) with AAC and pads odd dimensions to even sizes. Use a solid project background for MP4. WebM uses VP9 (`libvpx-vp9`) with Opus and preserves transparency in players with alpha support. The video runs for the number of captured frames divided by the requested fps. Align the range to whole frames for an exact duration.
+
+Audio defaults to embedded mono or stereo tracks from the sequence and scenes opened on load. The capture page mixes them at 48 kHz from the same project snapshot, including offsets, fades, mutes and loops. External audio requires embedding or `"audio":false`. The CLI streams PNGs to FFmpeg and uses temporary disk space next to the destination for PCM (192 kB per second) and the encoded file. It publishes the completed file with an exclusive hard link, so the filesystem must support hard links. Ctrl+C cancels the export. An existing file stays untouched. GitHub Pages and the standalone HTML include no encoder.
 
 The server only controls the editor, on your machine. It has no authentication: do not expose the port to a network that you do not trust.
 
@@ -292,3 +323,9 @@ the development control server. Scripts run in the player's separate sandbox.
 On an open, unassigned issue, post a new comment containing only `/claim`.
 Check the Assignees field before starting work. The workflow assigns the person
 who commented, skips pull requests and leaves existing assignments intact.
+
+### Measure placement latency
+
+Serve a production build with `bun run build:playground && bun x --no-install vite preview --config playground/vite.config.ts --port 4261`. In a second terminal run `node scripts/measure-placement.mjs http://localhost:4261/ 100 12 > drag.json`. The last two arguments specify the zoom relative to fit (50, 100 or 150 percent) and the measured gesture count per playback state. Set `SWIFTSHADER=1` to enable Chromium's software fallback and check the reported renderer before comparing machines.
+
+The script opens Engine build in fresh browser contexts, seeks to 2700 ms and moves the selected layer by ±48 × 20 CSS pixels in eight steps with snapping disabled. After two warmups it records each trial and reports median and p95 for the first pressed pointer move to iframe placement (`applyMs`), through two subsequent animation callbacks (`paintMs`), and release to player acknowledgment (`confirmMs`). Two callbacks bracket a paint opportunity, not physical display latency. `missed60Hz` estimates missed host callback slots relative to 60 Hz during each drag. The script also counts preview messages and fails on canvas replacement or a WASM request.

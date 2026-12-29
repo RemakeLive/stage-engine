@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t, type Message } from './i18n.ts'
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowLeft, BringToFront, ChevronDown, Settings2, Eye, EyeOff, Copy, Link, Plus, SendToBack, Trash2, Unlink, X } from '@lucide/vue'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowLeft, BringToFront, ChevronDown, Settings2, FileCode2, Eye, EyeOff, Copy, Link, Plus, SendToBack, Trash2, Unlink, X } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { motionDelay, DEFAULT_MOTION_EASING, easings, type MotionStop, type MotionValue } from '../../src/index.ts'
 import MotionMarkers from './MotionMarkers.vue'
@@ -8,6 +8,7 @@ import Curve from './Curve.vue'
 import KeyframeEditor from './KeyframeEditor.vue'
 import { useKeyframes } from './keyframes.ts'
 import Effects from './Effects.vue'
+import GroupLayout from './GroupLayout.vue'
 import LayoutScope from './LayoutScope.vue'
 import Field from './Field.vue'
 import JsonField from './JsonField.vue'
@@ -17,11 +18,18 @@ import { shortenStyles } from './commands.ts'
 import { fromText, toText } from './json.ts'
 import type { Studio } from './studio.ts'
 
+const emit = defineEmits<{ declaration: [component: string, name: string] }>()
 const { studio, view } = defineProps<{ studio: Studio; view: 'design' | 'motion' }>()
 const { layout: document, selection, run } = studio
 
 const { scene, layer, markers, motion, point } = useKeyframes(studio)
 const controls = computed(() => document.value.components[layer.value?.component ?? '']?.controls ?? {})
+const picked = computed(() => studio.objects.current?.id)
+const layerControls = computed(() => Object.fromEntries(Object.entries(controls.value).filter(([, control]) => !control.object)))
+const objectControls = computed(() => Object.fromEntries(Object.entries(controls.value).filter(([, control]) => control.object && control.object === picked.value)))
+// Also expose hidden or unmounted objects so an override that hides its own target can be reset.
+const otherControls = computed(() => Object.fromEntries(Object.entries(controls.value).filter(([, control]) => control.object && control.object !== picked.value)))
+const showOthers = ref(false)
 const extraProps = computed(() => Object.fromEntries(Object.entries(layer.value?.props ?? {}).filter(([name]) => !Object.hasOwn(controls.value, name))))
 const signal = computed(() => (typeof scene.value?.start === 'object' ? scene.value.start : undefined))
 const targets = computed(() => {
@@ -195,10 +203,15 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
     <button v-if="studio.objects.current" class="picked-object" :title="t('Volver') + ' (Esc)'" @click="studio.objects.up()">
       <ArrowLeft />{{ studio.objects.current.name }}
     </button>
+    <PropertyControls @declaration="emit('declaration', layer.component, $event)" v-if="Object.keys(objectControls).length" :key="propContext + '/' + picked" :studio="studio" :scene="scene.id" :layer="layer" :controls="objectControls" />
+    <details v-if="Object.keys(otherControls).length" @toggle="showOthers = ($event.target as HTMLDetailsElement).open">
+      <summary><h3>{{ t(picked ? 'Otros objetos' : 'Objetos') }}</h3><ChevronDown /></summary>
+      <PropertyControls @declaration="emit('declaration', layer.component, $event)" v-if="showOthers" :key="propContext + '/' + picked" :studio="studio" :scene="scene.id" :layer="layer" :controls="otherControls" />
+    </details>
     <details open>
       <summary><h3>{{ t('Contenido') }}</h3><ChevronDown /></summary>
-      <PropertyControls v-if="Object.keys(controls).length" :key="propContext" :studio="studio" :scene="scene.id" :layer="layer" :controls="controls" />
-      <p v-else-if="!Object.keys(extraProps).length" class="hint">{{ t('El componente no recibe propiedades.') }}</p>
+      <PropertyControls @declaration="emit('declaration', layer.component, $event)" v-if="Object.keys(layerControls).length" :key="propContext" :studio="studio" :scene="scene.id" :layer="layer" :controls="layerControls" />
+      <p v-if="!Object.keys(controls).length && !Object.keys(extraProps).length" class="hint">{{ t('El componente no recibe propiedades.') }}</p>
       <div v-for="(value, name) in extraProps" :key="`${propContext}/${name}`" class="prop" :data-property="name" :class="{ linked: binding(value), compact: !binding(value) && (isColor(String(name), value) || isNumber(value)) }">
         <Field v-if="binding(value)" :label="t('{name}: dato de la señal', { name: nameOf(name) })" :value="binding(value)!.$from" @change="$event && updateLayer({ props: { [name]: { ...binding(value), $from: $event } } })" />
         <template v-if="binding(value)">
@@ -208,6 +221,7 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
         <JsonField v-else-if="isJsonProp(value)" :label="nameOf(name)" :value="value" @change="updateLayer({ props: { [name]: $event } })" />
         <Field v-else :label="nameOf(name)" :type="isColor(String(name), value) ? 'color' : isNumber(value) ? 'number' : 'text'" :value="toText(value)" @change="updateLayer({ props: { [name]: typeof value === 'string' ? String($event ?? '') : typeof value === 'number' ? ($event ?? 0) : fromText(String($event ?? '')) } })" />
         <span class="tools">
+          <button class="icon" :aria-label="t('Ver declaración de {name}', { name: String(name) })" :title="t('Ver declaración de {name}', { name: String(name) })" @click="emit('declaration', layer.component, String(name))"><FileCode2 /></button>
           <button class="icon" :aria-pressed="!!binding(value)" :aria-label="t(binding(value) ? 'Usar un valor fijo en {name}' : 'Enlazar {name}', { name: String(name) })" :title="binding(value) ? t('Usar un valor fijo') : t('Leer el dato de la señal')" @click="linkProp(String(name), value, !binding(value))"><Unlink v-if="binding(value)" /><Link v-else /></button>
           <button class="icon" :aria-label="t('Eliminar la propiedad {name}', { name: String(name) })" :title="t('Eliminar propiedad')" @click="updateLayer({ props: { [name]: null } })"><X /></button>
         </span>
@@ -231,6 +245,7 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
       <Field :label="t('Rotación')" type="slider" :min="-180" :max="180" :step="1" :value="layer.rotate" placeholder="0" @input="preview({ rotate: $event })" @change="updateLayer({ rotate: $event })" />
       <Field :label="t('Opacidad')" type="slider" :min="0" :max="1" :step="0.01" :value="layer.opacity" placeholder="1" @input="preview({ opacity: $event })" @change="updateLayer({ opacity: $event })" />
     </details>
+    <GroupLayout :studio="studio" :scene="scene" :layer="layer" />
     <details>
       <summary><h3>{{ t('Tiempo y componente') }}</h3><ChevronDown /></summary>
       <div class="grid">

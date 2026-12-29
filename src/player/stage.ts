@@ -1,3 +1,4 @@
+import { layoutScene } from '../core/layout.ts'
 import { Director, layerClock } from '../core/director.ts'
 import { audioMixer } from './audio.ts'
 import type { Json, Layer, StageBundle, StageState } from '../core/types.ts'
@@ -208,7 +209,7 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
       styles = createStyles(next, nonce)
     }
     bundle = next
-    director = new Director(bundle.document, event => events.emit(event.type, event))
+    director = new Director({ ...bundle.document, scenes: bundle.document.scenes.map(scene => layoutScene(scene, bundle.document)) }, event => events.emit(event.type, event))
     frame.resize(bundle.document.width, bundle.document.height)
     element.style.background = bundle.document.background ?? 'transparent'
     last = undefined

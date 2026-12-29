@@ -4,7 +4,8 @@ import {
 } from '../index.ts'
 import { acceptsControl, controlOverride, resolveProps } from '../core/data.ts'
 import { maxIdentifierLength } from '../core/validate.ts'
-import { layoutFields, layoutKey } from '../core/layout.ts'
+import { detachGroup, groupEdit } from './groups.ts'
+import { groupFields, layoutFields, layoutKey } from '../core/layout.ts'
 
 export interface Schema {
   type?: string | string[]
@@ -38,10 +39,12 @@ export const input = (properties: Record<string, Schema> = {}, ...required: stri
 
 const scene = text('Id de la escena')
 const layer = text('Id de la capa')
+const controlObject = text('ID del objeto dentro de la capa. Si se omite, se admiten todas las propiedades.')
+const group = text('Id del grupo')
 const motionIndex = integer('Posición del movimiento en la capa, desde 0')
 const data = object('Datos JSON que leen las propiedades enlazadas con $from')
 
-const sceneFields = 'name, start ("manual", "load" o { signal, where }), duration (ms o null para mantenerla abierta), loop, overlap ("replace", "queue", "stack", "ignore"), limit, layers, audio (pistas con id, src, volume, muted, loop, start, end, offset, fadeIn, fadeOut)'
+const sceneFields = 'name, start ("manual", "load" o { signal, where }), duration (ms o null para mantenerla abierta), loop, overlap ("replace", "queue", "stack", "ignore"), limit, layers, groups, audio (pistas con id, src, volume, muted, loop, start, end, offset, fadeIn, fadeOut)'
 const layerFields = 'name, component, hidden, start, end (ms), x, y, width, height (px del lienzo), justify, align ("start", "center", "end", "stretch"), scale, rotate, opacity (0-1), layouts (ajustes por tamaño de lienzo), props, markers (ms o { after, offset }), motions'
 const motionFields = 'name, marker (inicio relativo), channel (pista de componente), elements (cantidad), target ("root" o un data-motion del componente), at ("start", "end" o número de paso), delay, duration (ms), ease, spread (ms), spreadFrom, repeat (número o "infinite"), alternate, properties ({ propiedad: [valor, valor | { value, offset, ease }] })'
 
@@ -57,7 +60,7 @@ export function layerControls(document: StageDocument, args: Args, data: Json = 
   const row = findLayer(document, args)
   const controls = document.components[row.component]!.controls ?? {}
   const values = resolveProps(row.props, data, controls)
-  return Object.fromEntries(Object.entries(controls).map(([name, control]) => [
+  return Object.fromEntries(Object.entries(controls).filter(([, control]) => args.object === undefined || control.object === args.object).map(([name, control]) => [
     name, { ...control, value: values[name], ...(row.props && Object.hasOwn(row.props, name) && { override: row.props[name] }) },
   ]))
 }
@@ -164,7 +167,7 @@ export const commands: Record<string, Command> = {
     description: 'Crea o reemplaza un componente Vue (SFC). Admite clases de Tailwind, <style scoped>, defineProps y, desde "@remakelive/stage-engine/component", useLayer, useStage y onFrame. Marca con data-motion="nombre" lo que quieras animar.',
     input: input({
       id: text('Id: letra seguida de letras, números, "-" o "_"'), source: text('Código del archivo .vue'),
-      controls: object('Mapa de props con type (number, color, option o boolean), default, label, group y, según el tipo, min, max, step, unit u options. {} elimina las declaraciones.'),
+      controls: object('Mapa de props con type (number, color, option o boolean), default, label, group, object y, según el tipo, min, max, step, unit u options. {} elimina las declaraciones.'),
     }, 'id', 'source'),
     edit(document, { id, source, controls = document.components[id]?.controls }) {
       document.components[id] = { source, ...(controls !== undefined && { controls }) }
@@ -221,14 +224,16 @@ export const commands: Record<string, Command> = {
   duplicate_layer: {
     description: 'Copia una capa y la deja delante, un poco desplazada.', input: input({ scene, layer }, 'scene', 'layer'),
     edit(document, args) {
-      const { layers } = findScene(document, args.scene)
+      const parent = findScene(document, args.scene)
+      const { layers } = parent
       const row = findLayer(document, args)
-      const copy = structuredClone(row)
+      const group = parent.groups?.find(item => item.layers.includes(row.id))
+      const copy = structuredClone(group ? detachGroup(parent, document, group).find(item => item.id === row.id)! : row)
+      const offset = copy.width !== undefined || copy.x !== undefined
       copy.id = free(row.id, layers.map(item => item.id))
-      const offset = row.width !== undefined || row.x !== undefined
       if (offset) {
-        copy.x = (row.x ?? 0) + 40
-        copy.y = (row.y ?? 0) + 40
+        copy.x = (copy.x ?? 0) + 40
+        copy.y = (copy.y ?? 0) + 40
       }
       // Inherited coordinates already follow the base. Move explicit ones only once.
       for (const layout of Object.values(copy.layouts ?? {})) {
@@ -247,15 +252,27 @@ export const commands: Record<string, Command> = {
   },
   get_controls: {
     description: 'Devuelve los controles declarados, los valores de la capa y sus enlaces con datos.',
-    input: input({ scene, layer }, 'scene', 'layer'), readOnly: true,
+    input: input({ scene, layer, object: controlObject }, 'scene', 'layer'), readOnly: true,
+  },
+  set_control_default: {
+    description: 'Cambia el valor inicial del componente sin tocar su código ni las excepciones de cada capa.',
+    input: input({ id: text('Id del componente'), name: text('Propiedad declarada'), value: { description: 'Número, color #RRGGBB, opción o booleano' } }, 'id', 'name', 'value'),
+    edit(document, { id, name, value }) {
+      const controls = Object.hasOwn(document.components, id) && document.components[id]!.controls
+      if (!controls || !Object.hasOwn(controls, name)) throw new Error('No existe el control ' + name)
+      const control = controls[name]!
+      if (!acceptsControl(control, value)) throw new Error('Valor inválido para ' + name)
+      control.default = value
+    },
   },
   set_control: {
     description: 'Edita una propiedad declarada o su valor de reserva si está enlazada. null restablece el valor inicial y conserva el enlace.',
-    input: input({ scene, layer, name: text('Propiedad declarada'), value: { description: 'Número, color #RRGGBB, opción, booleano o null' } }, 'scene', 'layer', 'name', 'value'),
+    input: input({ scene, layer, object: controlObject, name: text('Propiedad declarada'), value: { description: 'Número, color #RRGGBB, opción, booleano o null' } }, 'scene', 'layer', 'name', 'value'),
     edit(document, args) {
       const row = findLayer(document, args)
       const controls = document.components[row.component]!.controls
       if (!controls || !Object.hasOwn(controls, args.name)) throw new Error('No existe el control ' + args.name)
+      if (args.object !== undefined && args.object !== controls[args.name]!.object) throw new Error('El control no pertenece al objeto ' + args.object)
       if (args.value !== null && !acceptsControl(controls[args.name]!, args.value)) throw new Error('Valor inválido para ' + args.name)
       const next = controlOverride(row.props?.[args.name], args.value)
       if (next === null) {
@@ -264,6 +281,47 @@ export const commands: Record<string, Command> = {
           if (!Object.keys(row.props).length) delete row.props
         }
       } else (row.props ??= {})[args.name] = next
+    },
+  },
+  group_layers: {
+    description: 'Agrupa capas en el orden indicado, sin cambiar su profundidad ni sus tiempos.',
+    input: input({ scene, group, layers: { type: 'array', items: layer } }, 'scene', 'layers'),
+    edit(document, args) {
+      const groups = findScene(document, args.scene).groups ??= []
+      groups.push({ id: args.group ?? free('group', groups.map(item => item.id)), layers: args.layers })
+    },
+  },
+  update_group: {
+    description: 'Cambia un grupo libre o una pila. local aplica solo en este formato, reset borra esa excepción.',
+    input: input({ scene, group, changes: object(groupFields.join(', ')), local: flag('Solo en este formato'), reset: flag('Heredar') }, 'scene', 'group'),
+    edit(document, args) {
+      const row = find(findScene(document, args.scene).groups ?? [], args.group, 'el grupo')
+      const key = layoutKey(document)
+      if (args.reset) {
+        if (args.changes) throw new Error('Indica changes o reset, solo uno')
+        if (row.layouts) {
+          delete row.layouts[key]
+          if (!Object.keys(row.layouts).length) delete row.layouts
+        }
+        return
+      }
+      for (const name of Object.keys(args.changes ?? {})) {
+        if (!groupFields.some(field => field === name)) throw new Error('argumentos.changes.' + name)
+      }
+      const target = args.local ? ((row.layouts ??= {})[key] ??= {}) : row
+      merge(target, args.changes ?? {})
+    },
+  },
+  ungroup_layers: {
+    description: 'Desagrupa conservando la posición actual y las disposiciones por formato.',
+    input: input({ scene, group }, 'scene', 'group'),
+    edit(document, args) {
+      const parent = findScene(document, args.scene)
+      const row = find(parent.groups ?? [], args.group, 'el grupo')
+      const flat = new Map(detachGroup(parent, document, row).map(item => [item.id, item]))
+      parent.layers = parent.layers.map(item => flat.get(item.id) ?? item)
+      parent.groups = parent.groups!.filter(item => item !== row)
+      if (!parent.groups.length) delete parent.groups
     },
   },
   set_layer_layout: {
@@ -295,6 +353,10 @@ export const commands: Record<string, Command> = {
       const row = findLayer(document, args)
       const { props, ...changes } = args.changes
       if (props !== null && props !== undefined) checkArgs(props, { type: 'object' }, 'argumentos.changes.props')
+      const parent = findScene(document, args.scene)
+      const group = parent.groups?.find(item => item.layers.includes(row.id))
+      if (group && !Object.hasOwn(changes, 'layouts')) groupEdit(parent, document, row, group, changes)
+      if (group && changes.id) group.layers[group.layers.indexOf(row.id)] = changes.id
       // Full layout replacements describe the base and the override map together.
       const local = row.layouts?.[layoutKey(document)]
       if (local && !Object.hasOwn(changes, 'layouts')) {
@@ -315,6 +377,11 @@ export const commands: Record<string, Command> = {
       const row = findLayer(document, args)
       const parent = findScene(document, args.scene)
       parent.layers = parent.layers.filter(item => item !== row)
+      if (parent.groups) {
+        for (const group of parent.groups) group.layers = group.layers.filter(id => id !== row.id)
+        parent.groups = parent.groups.filter(group => group.layers.length)
+        if (!parent.groups.length) delete parent.groups
+      }
     },
   },
   add_motion: {

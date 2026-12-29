@@ -2,7 +2,7 @@ import { blockNames, catalog, type BlockName } from '../../examples/blocks/catal
 import type { Block } from '../../examples/blocks/index.ts'
 import { boundedTime, pointsOf } from './keyframe-sampling.ts'
 import { commands as base, editDocument as edit, findLayer, findScene, free, input, insert, type Args, type Command } from '../../src/control/commands.ts'
-import { layoutKey, type Layer, type StageDocument } from '../../src/index.ts'
+import { layoutScene, type Layer, type StageDocument } from '../../src/index.ts'
 
 export { checkArgs, emptyDocument, findLayer, findScene, restoreStyles, shortenStyles } from '../../src/control/commands.ts'
 
@@ -88,10 +88,10 @@ export const commands: Record<string, Command> = {
     }, 'scene', 'layer', 'axis', 'delta'),
     edit(document, args) {
       // Resolve the position when this command reaches the front of the queue.
-      const layer = findLayer(document, args)
+      const scene = layoutScene(findScene(document, args.scene), document)
+      const layer = scene.layers.find(row => row.id === args.layer)
       const axis: 'x' | 'y' = args.axis
-      const target = layer.layouts?.[layoutKey(document)] ?? layer
-      target[axis] = (target[axis] ?? layer[axis] ?? 0) + args.delta
+      base.update_layer!.edit!(document, { scene: args.scene, layer: args.layer, changes: { [axis]: (layer?.[axis] ?? 0) + args.delta } })
     },
   },
 }
