@@ -272,7 +272,7 @@ const targetOf = (motion: Motion) => motion.target ?? t('capa')
 .seekable input::-moz-range-thumb { width: 1px }
 .seekable:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px }
 .track { position: relative; border-top: 1px solid var(--line) }
-.clip, .motion { scroll-margin-top: 30px; position: absolute; overflow: hidden; border-radius: 3px; cursor: grab; touch-action: none; white-space: nowrap }
+.clip, .motion { scroll-margin-top: 30px; position: absolute; overflow: hidden; border-radius: 3px; cursor: grab; touch-action: pan-y; white-space: nowrap }
 .clip {
   top: 5px;
   height: 25px;
