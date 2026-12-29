@@ -120,6 +120,7 @@ export function createStudio(inFrame = false) {
   let loadFailed = false
   let container: HTMLElement
   let queue: Promise<unknown> = Promise.resolve()
+  const skipped = Symbol('project changed')
   let count = 0
   /** Owned copy of the last previewed artifacts so in-place edits to `bundle` cannot fake a match. */
   let loaded: StageBundle | undefined
@@ -438,7 +439,7 @@ export function createStudio(inFrame = false) {
   }
 
   /** Runs one command at a time, in order, whether it comes from the interface or from outside. */
-  function execute(name: string, args: Args = {}, source: LogEntry['source'] = 'program'): Promise<unknown> {
+  function execute(name: string, args: Args = {}, source: LogEntry['source'] = 'program', expectedProjectRevision?: number): Promise<unknown> {
     const last = log.value.at(-1)
     const entry = reactive<LogEntry>({ id: ++count, source, name, args, done: false })
     const repeated = last && last.name === name && last.source === source && ['seek', 'get_state'].includes(name)
@@ -452,6 +453,7 @@ export function createStudio(inFrame = false) {
     const revision = projectRevision.value
     const task = queue.then(async () => {
       try {
+        if (expectedProjectRevision !== undefined && expectedProjectRevision !== projectRevision.value) return skipped
         // A form submission or trigger already dispatched by the old UI belongs to that project.
         // Programmatic batches can intentionally open a document and then signal it.
         if (source === 'user' && revision !== projectRevision.value && (name === 'send_signal' || name === 'play')) {
@@ -464,7 +466,7 @@ export function createStudio(inFrame = false) {
     })
     queue = task.catch(() => {})
     return task.then(result => {
-      if (source === 'user') error.value = ''
+      if (source === 'user' && result !== skipped) error.value = ''
       return result
     }, failure => {
       entry.error = failure instanceof Error ? failure.message : String(failure)
@@ -473,7 +475,9 @@ export function createStudio(inFrame = false) {
     }).finally(() => { entry.done = true })
   }
 
-  const run = (name: string, args: Args = {}) => execute(name, args, 'user').then(() => true, () => false)
+  /** Optionally bind work prepared by the interface to its originating project. */
+  const run = (name: string, args: Args = {}, expectedProjectRevision?: number) =>
+    execute(name, args, 'user', expectedProjectRevision).then(result => result !== skipped, () => false)
   return {
     audioEnabled, volume,
     prepareCompiler(id: string, source: string) {
