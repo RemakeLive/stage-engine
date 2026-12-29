@@ -140,3 +140,67 @@ test('undoing a gallery visit restores projects containing only unused component
   await ready(page)
   expect(await stored(page)).toEqual(project)
 })
+
+test('renaming Frecuencia keeps the inspector, preview and playhead together through undo and redo', async ({ page }) => {
+  await page.goto('/#animation')
+  await ready(page)
+  await page.locator('.outline .scene .pick[aria-label=tuner]').click()
+  const { state } = await command(page, 'get_state')
+  expect(state).toMatchObject({ scene: 'tuner', playing: false })
+  expect(state.time).toBeGreaterThan(0)
+  const field = page.getByRole('textbox', { name: 'Id', exact: true })
+  async function check(scene: string, time: number) {
+    expect(await command(page, 'get_state')).toMatchObject({
+      selection: { scene }, state: { scene, time, step: state.step, playing: false },
+    })
+    await expect(field).toHaveValue(scene)
+    await expect(page.frameLocator('.stage iframe').locator(`[data-scene="${scene}"]`)).toHaveCount(1)
+  }
+  await field.fill('prueba')
+  await field.blur()
+  await check('prueba', state.time)
+  await command(page, 'undo')
+  await check('tuner', state.time)
+  await command(page, 'seek', { time: state.time - 200 })
+  await command(page, 'redo')
+  await check('prueba', state.time - 200)
+  await command(page, 'update_scene', { scene: 'program', changes: { id: 'inactive' } })
+  await check('prueba', state.time - 200)
+})
+
+test('a single-scene sequence stays paused at the same frame after an ID change', async ({ page }) => {
+  await page.goto('/#animation')
+  await ready(page)
+  const document = await command(page, 'get_document', { sources: true })
+  document.scenes = document.scenes.slice(-1)
+  document.sequence.scenes = ['tuner']
+  await command(page, 'set_document', { document })
+  await command(page, 'pause')
+  await command(page, 'seek', { time: 2700 })
+  await command(page, 'update_scene', { scene: 'tuner', changes: { id: 'solo' } })
+  expect((await command(page, 'get_state')).state).toMatchObject({ scene: 'solo', time: 2700, playing: false })
+  await command(page, 'undo')
+  expect((await command(page, 'get_state')).state).toMatchObject({ scene: 'tuner', time: 2700, playing: false })
+})
+
+test('renaming a slide preserves its step and local time', async ({ page }) => {
+  await page.goto('/#presentation')
+  await ready(page)
+  await command(page, 'go_to', { scene: 'route', step: 2 })
+  await command(page, 'seek', { time: 1700 })
+  await command(page, 'update_scene', { scene: 'route', changes: { id: 'map' } })
+  expect((await command(page, 'get_state')).state).toMatchObject({ scene: 'map', step: 2, time: 1700, playing: false })
+})
+
+test('a renamed signal scene retains its open data through later edits', async ({ page }) => {
+  await page.goto('/#overlay')
+  await ready(page)
+  await command(page, 'send_signal', { name: 'follow', data: { name: 'Marker' } })
+  await command(page, 'seek', { scene: 'alert', time: 800 })
+  await command(page, 'update_scene', { scene: 'alert', changes: { id: 'notice' } })
+  const heading = page.frameLocator('.stage iframe').locator('[data-scene="notice"] h2')
+  await expect(heading).toHaveText('Marker')
+  await command(page, 'update_document', { changes: { name: 'Edited' } })
+  await expect(heading).toHaveText('Marker')
+  expect((await command(page, 'get_state')).state.active).toContainEqual(expect.objectContaining({ scene: 'notice', time: 800 }))
+})

@@ -23,7 +23,13 @@ type Args = Record<string, any>
 type Edit = { name: string; args: Args }
 type Sample = { signal: string; data: Json; button?: string }
 // Only a change of project swaps signal samples. Ordinary edits keep the live session.
-type HistoryEntry = { document: StageDocument; samples?: Sample[]; example?: string }
+type HistoryEntry = { document: StageDocument; samples?: Sample[]; example?: string; rename?: Edit }
+
+function sceneRename(edit?: Edit): { from: string; to: string } | undefined {
+  if (edit?.name !== 'update_scene') return
+  const { scene, changes } = edit.args
+  if (changes.id && changes.id !== scene) return { from: scene, to: changes.id }
+}
 
 // These are the inputs that determine component code, scoped styles and linked modules.
 const sourceKey = (doc: StageDocument) => JSON.stringify([doc.components, doc.theme])
@@ -179,6 +185,11 @@ export function createStudio(inFrame = false) {
     const sources = sourceKey(next)
     const result = await compile(next, sources)
     const position = keepPosition && bundle.value && state.value && readPosition(bundle.value.document, state.value, opened)
+    const rename = sceneRename(edit)
+    if (position && rename) {
+      if (position.current?.scene === rename.from) position.current.scene = rename.to
+      for (const item of position.open) if (item.scene === rename.from) item.scene = rename.to
+    }
     // Retry failed previews, and restart when the user explicitly opens a document.
     const unchanged = keepPosition && !!player && !loadFailed && !failures.value.length && sameBundle(result)
     failures.value = []
@@ -197,6 +208,11 @@ export function createStudio(inFrame = false) {
     if (restart) {
       opened.clear()
       player.play()
+    } else if (rename) {
+      const data = opened.get(rename.from)
+      opened.delete(rename.from)
+      if (data !== undefined) opened.set(rename.to, data)
+      else opened.delete(rename.to)
     }
     document.value = next
     bundle.value = result
@@ -244,12 +260,16 @@ export function createStudio(inFrame = false) {
     }
   }
 
-  async function transition(next: HistoryEntry, edit?: Edit): Promise<HistoryEntry> {
+  async function transition(next: HistoryEntry, edit = next.rename): Promise<HistoryEntry> {
     const replacing = next.samples !== undefined
-    const previous = {
+    const previous: HistoryEntry = {
       document: document.value,
       ...(replacing && { samples: samples.value, example: currentExample.value }),
     }
+    // Record the inverse for both directions of travel. Restore the live playhead,
+    // not the time at which the original rename was committed.
+    const rename = sceneRename(edit)
+    if (rename) previous.rename = { name: 'update_scene', args: { scene: rename.to, changes: { id: rename.from } } }
     await show(next.document, !replacing, edit)
     if (next.samples) samples.value = next.samples
     currentExample.value = next.example ?? ''
