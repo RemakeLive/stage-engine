@@ -15,20 +15,36 @@ export function previewEdit(original: string, source: string, artifact: Artifact
   const before = original.slice(start, end)
   const after = source.slice(start, endNext)
   if (before !== after) {
-    // Only standalone text nodes with an unambiguous generated string literal.
-    const labels = (text: string) => [...text.matchAll(/>(\s*)([^<>{}\s][^<>{}\n]*?)(\s*)</g)]
-    const [old, extra] = labels(before)
-    const [next, added] = labels(after)
-    if (!old || !next || extra || added) return
-    const from = old[2]!
-    const to = next[2]!
-    const position = old.index + 1 + old[1]!.length
-    if (before.slice(0, position) + to + before.slice(position + from.length) !== after) return
-    if (/\s{2}|[\r\t]|&[#a-z]/i.test(to)) return
-    const literal = code.match(/"[^"\\\n]*"/g)?.filter(value => value.slice(1, -1).trim() === from)
-    if (literal?.length !== 1) return
-    const value = literal[0]!.slice(1, -1).replace(from, () => to)
-    code = code.replace(literal[0]!, () => JSON.stringify(value))
+    // Patch simple text nodes, suffixes after interpolation and static
+    // accessible name. The entire surrounding template must still match.
+    const labels = (text: string) => [
+      ...[...text.matchAll(/(>|}})(\s*)([^<>{}\s][^<>{}\n]*?)(\s*)</g)].map(match => ({
+        start: match.index + match[1]!.length + match[2]!.length, text: match[3]!, attribute: false,
+      })),
+      ...[...text.matchAll(/\saria-label="([^"<>&{}]+)"/g)].map(match => ({
+        start: match.index + match[0].length - match[1]!.length - 1, text: match[1]!, attribute: true,
+      })),
+    ]
+    const from = labels(before)
+    const to = labels(after)
+    if (from.length !== to.length) return
+    const changed = from.flatMap((item, i) => item.text === to[i]!.text ? [] : [{ ...item, value: to[i]!.text }])
+    const strings = [...code.matchAll(/"[^"\\\n]*"/g)]
+    const patches = new Map<number, string>()
+    let checked = before
+    for (const { text: old, start, attribute, value } of changed.sort((a, b) => b.start - a.start)) {
+      if (/\s{2}|[\r\t]|&[#a-z]/i.test(value)) return
+      checked = checked.slice(0, start) + value + checked.slice(start + old.length)
+      const parts = strings.filter(match => match[0].slice(1, -1).trim() === old)
+      if (parts.length !== 1) return
+      const part = parts[0]!
+      if (attribute && !code.slice(0, part.index).endsWith('"aria-label": ')) return
+      const replaced = part[0].slice(1, -1).replace(old, () => value)
+      patches.set(part.index, JSON.stringify(replaced))
+    }
+    if (checked !== after) return
+    // Use original offsets: a new label can have the same text as another old label.
+    code = code.replace(/"[^"\\\n]*"/g, (literal, index: number) => patches.get(index) ?? literal)
   }
 
   const tail = original.slice(end)

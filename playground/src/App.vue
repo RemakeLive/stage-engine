@@ -2,13 +2,14 @@
 import { t, locale, setLocale, type Locale, type Message } from './i18n.ts'
 import { ChevronDown, Clock3, Download, FilePlus2, FolderOpen, Keyboard, Layers, LibraryBig, Moon, AudioLines, Volume2, VolumeX, Redo2, Save, SlidersHorizontal, Sun, Undo2, X, Zap, Eye } from '@lucide/vue'
 import { ChevronUp, Check, Pencil } from '@lucide/vue'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
 import type { StageDocument } from '../../src/index.ts'
 import { bindKeyboard, type StagePlayer } from '../../src/player/index.ts'
 import Control from './Control.vue'
 import { connectControl } from './control.ts'
 import Canvas from './Canvas.vue'
 import Code from './Code.vue'
+import { recoverDrafts, saveDrafts, type Draft } from './drafts.ts'
 import { examples } from './examples.ts'
 import Inspector from './Inspector.vue'
 import Library from './Library.vue'
@@ -33,7 +34,9 @@ const collapsed = ref(false)
 const wide = ref(false)
 const mobile = ref<'left' | 'main' | 'side'>('main')
 const file = ref('')
-const hasDrafts = ref(false)
+const drafts = shallowReactive(new Map<string, Draft>())
+const hasDrafts = computed(() => drafts.size > 0)
+watch(studio.projectRevision, () => drafts.clear(), { flush: 'sync' })
 const connected = ref(false)
 const menu = ref(false)
 const help = ref<HTMLDialogElement>()
@@ -130,6 +133,7 @@ async function save() {
   const url = URL.createObjectURL(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' }))
   Object.assign(globalThis.document.createElement('a'), { href: url, download: 'stage.json' }).click()
   URL.revokeObjectURL(url)
+  if (hasDrafts.value) say('El JSON solo incluye los cambios aplicados.')
 }
 async function openFile(event: Event) {
   const input = event.target as HTMLInputElement
@@ -154,9 +158,13 @@ async function exportHtml() {
     error.value = studio.validationError.value
     return
   }
-  if (await run('export_html')) say('Se solicitó la descarga del HTML.')
+  if (await run('export_html')) say(hasDrafts.value ? 'El HTML solo incluye los cambios aplicados.' : 'Se solicitó la descarga del HTML.')
 }
 function flushSave() { if (pendingSave) store(pendingSave.file, pendingSave.source) }
+function onPageHide() {
+  flushSave()
+  if (!embedded) saveDrafts(studio.projectFile(), file.value, drafts)
+}
 function store(project: StageDocument, source: StageDocument) {
   clearTimeout(timer)
   pendingSave = undefined
@@ -288,7 +296,7 @@ const closeMenu = (event: Event) => { if (!(event.target as Element).closest('.p
 
 onMounted(async () => {
   const name = location.hash.slice(1)
-  addEventListener('pagehide', flushSave)
+  addEventListener('pagehide', onPageHide)
   addEventListener('keydown', shortcut)
   addEventListener('pointerdown', closeMenu)
   unbind = bindKeyboard({ next: () => run('next'), previous: () => run('previous'), goTo: () => run('go_to', { scene: document.value.sequence?.scenes[0] }) } as unknown as StagePlayer)
@@ -306,6 +314,12 @@ onMounted(async () => {
   if (Object.hasOwn(examples, name)) await example(name)
   else if (stored && await run('set_document', { document: stored })) saved.value = !tabSnapshot && storedValue(storage) === savedSnapshot
   else await example('animation')
+  const recovered = recoverDrafts(studio.projectFile(), drafts)
+  if (recovered) {
+    file.value = recovered
+    tab.value = 'code'
+    mobile.value = 'side'
+  }
   // Opening a gallery preview must not replace the user's last autosave, even
   // when the previous edit is still waiting for the debounce timer.
   watch([past, studio.samples], () => {
@@ -320,7 +334,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   flushSave()
   clearTimeout(noticeTimer)
-  removeEventListener('pagehide', flushSave)
+  removeEventListener('pagehide', onPageHide)
   removeEventListener('storage', onStorage)
   removeEventListener('keydown', shortcut)
   removeEventListener('pointerdown', closeMenu)
@@ -412,7 +426,7 @@ onBeforeUnmount(() => {
       <Inspector :inert="loadingProject" v-if="tab === 'design' || tab === 'motion'" :studio="studio" :view="tab" />
       <Control :inert="loadingProject" v-else-if="tab === 'control'" :studio="studio" :connected="connected" />
       <KeepAlive>
-        <Code :inert="loadingProject" v-if="tab === 'code'" v-model="file" :studio="studio" @pick="pickFile" @drafts="hasDrafts = $event" />
+        <Code :inert="loadingProject" v-if="tab === 'code'" v-model="file" :studio="studio" :drafts="drafts" @pick="pickFile" />
       </KeepAlive>
     </aside>
 
