@@ -89,19 +89,19 @@ export function mergeComponentDraft({ base, text }: Draft, current: string) {
 const storage = 'stage-engine:pending-drafts'
 
 /** Reload recovery is tab-local. Never add unapplied code to project files or exports. */
-export function saveDrafts(project: StageDocument, file: string, drafts: Map<string, Draft>) {
+export function saveDrafts(project: StageDocument, file: string, drafts: Map<string, Draft>, key = storage) {
   try {
     // Exact identity prevents attaching a stale draft to an unrelated project with the same IDs.
-    sessionStorage.removeItem(storage)
-    if (drafts.size) sessionStorage.setItem(storage, JSON.stringify({ project, file, drafts: [...drafts] }))
+    sessionStorage.removeItem(key)
+    if (drafts.size) sessionStorage.setItem(key, JSON.stringify({ project, file, drafts: [...drafts] }))
   } catch { /* Storage can be disabled or full. The applied project has its own autosave. */ }
 }
 
-export function recoverDrafts(project: StageDocument, drafts: Map<string, Draft>) {
+export function recoverDrafts(project: StageDocument, drafts: Map<string, Draft>, key = storage) {
   try {
-    const saved = sessionStorage.getItem(storage)
+    const saved = sessionStorage.getItem(key)
     if (!saved) return
-    sessionStorage.removeItem(storage)
+    sessionStorage.removeItem(key)
     const snapshot = JSON.parse(saved)
     if (JSON.stringify(snapshot.project) !== JSON.stringify(project) || !Array.isArray(snapshot.drafts)) return
     const files = [...Object.keys(project.components), 'document.json']

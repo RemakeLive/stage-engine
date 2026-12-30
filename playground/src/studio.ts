@@ -93,7 +93,7 @@ function createFrameCompiler(): WorkerCompiler {
   return { async compile(document, options) { return (await compiler).compile(document, options) }, dispose() {} }
 }
 
-export function createStudio(inFrame = false) {
+export function createStudio(inFrame = false, externalModules?: () => Promise<Record<string, string>>) {
   let compiler: WorkerCompiler | undefined
   function getCompiler(): WorkerCompiler {
     if (compiler) return compiler
@@ -232,7 +232,7 @@ export function createStudio(inFrame = false) {
     if (warming) await warming
     const active = getCompiler()
     const { default: anime } = await import('../../node_modules/animejs/dist/bundles/anime.esm.min.js?raw')
-    return active.compile(next, { modules: { animejs: anime } })
+    return active.compile(next, { modules: { animejs: anime, ...await externalModules?.() } })
   }
 
   async function show(next: StageDocument, keepPosition: boolean, edit?: Edit) {

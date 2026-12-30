@@ -25,8 +25,10 @@ import Timeline from './Timeline.vue'
 
 import { bindProject, embedded, showExamples } from './embed.ts'
 
-const storage = 'stage-engine:document'
-const studio = createStudio(embedded)
+const props = defineProps<{ externalModules?: () => Promise<Record<string, string>>; documentStorage?: string }>()
+const storage = props.documentStorage ?? 'stage-engine:document'
+const draftStorage = props.documentStorage ? props.documentStorage + ':pending-drafts' : undefined
+const studio = createStudio(embedded, props.externalModules)
 const { document, bundle, state, past, future, busy, failures, error, selection, run } = studio
 const tab = ref<'design' | 'motion' | 'code' | 'control'>('design')
 const left = ref<'layers' | 'library'>('layers')
@@ -183,7 +185,7 @@ function onPageHide() {
   if (hasDrafts.value && !currentExample.value && !saveConflict.value && storedValue(storage) !== savedSnapshot) {
     store(project, document.value)
   }
-  saveDrafts(project, file.value, drafts)
+  saveDrafts(project, file.value, drafts, draftStorage)
 }
 function store(project: StageDocument, source: StageDocument) {
   clearTimeout(timer)
@@ -342,7 +344,7 @@ onMounted(async () => {
   if (Object.hasOwn(examples, name)) await example(name)
   else if (stored && await run('set_document', { document: stored })) saved.value = !tabSnapshot && storedValue(storage) === savedSnapshot
   else await example('animation')
-  const recovered = recoverDrafts(studio.projectFile(), drafts)
+  const recovered = recoverDrafts(studio.projectFile(), drafts, draftStorage)
   if (recovered) {
     file.value = recovered
     tab.value = 'code'
