@@ -12,3 +12,4 @@ export * from './cinematic-environment.ts'
 export * from './compositor.ts'
 
 export * from './atmosphere.ts'
+export * from './voxel-shader.ts'

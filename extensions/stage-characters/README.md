@@ -72,3 +72,13 @@ The stage-characters extension remains the optional implementation; the public c
 The generic compositor supports up to 2,048 editable objects, a 64 MiB exported JSON budget and 8 MiB per embedded GLB. The editor and optional Studio exchange documents through IndexedDB, with only a small tab-local handoff token in session storage. Export JSON for portable backups.
 
 Select World to add a gradient sky, fog range/color, sunlight and floor visibility. Changes at nonzero timeline positions create atmosphere keys. Select Add object → Particles to create an absolute-time GPU emitter, with count, speed, spread and size controls. Its position and scale use the same transform tracks as other objects. Legacy cinematic presets retain their original lighting.
+
+Select World → Render style → Voxel cinema for original procedural pixel variation on untextured surfaces and filmic tone mapping. Existing textured rigs and GLBs keep their texture maps. No Minecraft texture files or third-party shader packs are bundled.
+
+To reproduce the voxel-town vertical demo, clone [stage-assets](https://github.com/RemakeLive/stage-assets) separately, build Stage and this extension, then run from this extension directory:
+
+```sh
+node scripts/voxel-town.mjs /path/to/stage-assets/public/assets dist/voxel-town
+```
+
+This creates an editable Stage JSON and a self-contained HTML, using only the catalog's GLBs plus the standard authoring primitives, rigs, camera tracks and atmosphere.

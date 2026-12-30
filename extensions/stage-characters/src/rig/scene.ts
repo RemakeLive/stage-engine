@@ -1,3 +1,4 @@
+import { applyVoxelStyle, type RenderStyle } from './voxel-shader.ts'
 import { createAtmosphere, sampleAtmosphere, type Atmosphere, type AtmosphereKey } from './atmosphere.ts'
 import * as THREE from 'three'
 import { createCompositor, type SceneObject } from './compositor.ts'
@@ -23,7 +24,7 @@ export interface Lighting { exposure?: number; fill?: number; fog?: number }
 export interface SceneOptions {
   actors: Actor[]; shots: Shot[]; background?: string; skeleton?: boolean
   environment?: 'village' | 'cinematic'; lighting?: Lighting; objects?: SceneObject[]
-  atmosphere?: Atmosphere; atmosphereKeys?: AtmosphereKey[]
+  renderStyle?: RenderStyle; atmosphere?: Atmosphere; atmosphereKeys?: AtmosphereKey[]
   captions?: Array<{ at: number; text: string }>
   vfx?: { weather?: number; portalStrength?: number }
 }
@@ -122,7 +123,7 @@ export function createWorld(canvas: HTMLCanvasElement, background = '#cfe0ea') {
 }
 
 /** Every actor, path and camera at an absolute time. */
-export async function createShow(canvas: HTMLCanvasElement, { actors, shots, background, skeleton = false, environment, lighting, objects = [], vfx, atmosphere, atmosphereKeys }: SceneOptions) {
+export async function createShow(canvas: HTMLCanvasElement, { actors, shots, background, skeleton = false, environment, lighting, objects = [], vfx, atmosphere, atmosphereKeys, renderStyle }: SceneOptions) {
   const cast: Array<{ actor: Actor; character: Character }> = []
   // A failed asset must release any previously loaded actor.
   try { for (const actor of actors) cast.push({ actor, character: await Character.load(actor.look) }) }
@@ -203,7 +204,8 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
           if(fog){fog.color.set(look.fogColor);fog.near=look.fogNear;fog.far=Math.max(look.fogNear+.1,look.fogFar)}
         }
         primitives.sync(objects,time)
-        if (!cinematic) world.renderer.toneMapping = lighting?.exposure === undefined || lighting.exposure === 1 ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping
+        if(renderStyle==='voxel'){applyVoxelStyle(world.scene);world.renderer.shadowMap.type=THREE.PCFShadowMap;world.renderer.toneMapping=THREE.ACESFilmicToneMapping}
+        if (!cinematic && renderStyle!=='voxel') world.renderer.toneMapping = lighting?.exposure === undefined || lighting.exposure === 1 ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping
         world.renderer.toneMappingExposure = lighting?.exposure ?? 1
         hemi.intensity *= lighting?.fill ?? 1
         if (fog) { const factor=lighting?.fog ?? 1; fog.near *= factor; fog.far *= factor }

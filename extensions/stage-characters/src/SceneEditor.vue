@@ -184,7 +184,7 @@ onBeforeUnmount(() => {
 // Track structural changes only. Position/camera/lighting edits feed the live
 // renderer's same arrays and objects, without rebuilding the WebGL context.
 watch(project, () => { void rebuild() })
-watch(() => snapshot([props.value.environment, props.value.background, props.value.skeleton, !!props.value.atmosphere, !!props.value.atmosphereKeys,
+watch(() => snapshot([props.value.environment, props.value.background, props.value.skeleton, props.value.renderStyle, !!props.value.atmosphere, !!props.value.atmosphereKeys,
   props.value.actors.map(a => [a.id, a.look]),props.value.objects?.filter(o=>o.kind==='model').map(o=>[o.id,o.glb])]), () => { void rebuild() })
 watch(() => project.value.document, () => {
   scheduleDraw()
@@ -638,6 +638,7 @@ function pointerUp(event: PointerEvent) {
             <input type="number" min="0" max="2" step=".05" :value="vfx[key] ?? 1"
               @change="updateNumeric($event, n => { vfx[key] = n }, vfx[key] ?? 1, 0, 2)"></label>
         </template>
+        <label class="field">{{l('Estilo de render','Render style')}}<select :value="props.renderStyle??'natural'" @change="remember();props.renderStyle=($event.target as HTMLSelectElement).value as 'natural'|'voxel'"><option value="natural">{{l('Natural','Natural')}}</option><option value="voxel">Voxel cinema</option></select></label>
         <template v-if="props.environment !== 'cinematic'">
           <p class="tree-label">{{ l('Atmósfera · animable','Atmosphere · keyframed') }}</p>
           <label v-for="field in (['sky','horizon','fogColor','sunColor'] as const)" :key="field" class="field">{{ {sky:l('Cielo','Sky'),horizon:l('Horizonte','Horizon'),fogColor:l('Color niebla','Fog color'),sunColor:l('Color sol','Sun color')}[field] }}<input type="color" :value="atmosphere[field]" @change="remember();setAtmosphere({[field]:($event.target as HTMLInputElement).value})"></label>
