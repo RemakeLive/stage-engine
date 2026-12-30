@@ -1,10 +1,11 @@
 import type { Layer, Scene, StageDocument } from '@remakelive/stage-engine'
 import type { Actor, SceneObject, SceneOptions, Shot } from './rig/scene.ts'
 import type { Vec3 } from './rig/pose.ts'
+import { objectKinds, validateHierarchy, decodeGLB } from './rig/compositor.ts'
 import { presets } from './rig/presets.ts'
 
 export type Room = '' | 'village' | 'cinematic'
-export type ProjectKind = 'cinematic' | 'village' | 'empty'
+export type ProjectKind = 'compositor' | 'cinematic' | 'village' | 'empty'
 export interface AuthoringProps {
   actors: Actor[]
   shots: Shot[]
@@ -56,10 +57,16 @@ export function authoringProject(value: unknown): AuthoringProject {
         && (cue.fade === undefined || finite(cue.fade) && cue.fade >= 0) && (cue.speed === undefined || finite(cue.speed) && cue.speed > 0)))
     || (p.objects !== undefined && (!Array.isArray(p.objects) || p.objects.length > 128 || !p.objects.every(item =>
       object(item) && typeof item.id === 'string' && item.id.length > 0 && item.id.length <= 100
-      && ['box', 'sphere', 'cylinder', 'light'].includes(String(item.kind)) && vector(item.position)
+      && objectKinds.includes(item.kind as SceneObject['kind']) && vector(item.position)
       && (item.rotation === undefined || vector(item.rotation)) && (item.scale === undefined || vector(item.scale) && item.scale.every(n => n > 0))
       && (item.color === undefined || typeof item.color === 'string' && /^#[\da-f]{6}$/i.test(item.color))
-      && (item.intensity === undefined || inRange(item.intensity, 0, 100)))))
+      && (item.intensity === undefined || inRange(item.intensity, 0, 100))
+      && (item.name === undefined || typeof item.name === 'string' && item.name.length <= 100)
+      && (item.parent === undefined || typeof item.parent === 'string')
+      && (item.visible === undefined || typeof item.visible === 'boolean')
+      && (item.kind !== 'model' || typeof item.glb === 'string' && item.glb.length <= 12*1024*1024)
+      && (item.material === undefined || object(item.material) && Object.entries(item.material).every(([k,v]) => k === 'emissive' ? typeof v === 'string' && /^#[\da-f]{6}$/i.test(v) : k === 'emissiveIntensity' ? inRange(v,0,10) : ['roughness','metalness','opacity'].includes(k) && inRange(v,0,1)))
+      && (item.keys === undefined || Array.isArray(item.keys) && item.keys.length <= 1024 && item.keys.every(key => object(key) && inRange(key.at,0,scene.duration!) && vector(key.position) && vector(key.rotation) && vector(key.scale) && key.scale.every(n=>n>0) && (key.interpolation===undefined || ['linear','smooth','hold'].includes(String(key.interpolation))))))))
     || ![undefined, '', 'village', 'cinematic'].includes(p.environment as Room | undefined)
     || (p.skeleton !== undefined && typeof p.skeleton !== 'boolean')
     || (p.background !== undefined && (typeof p.background !== 'string' || !/^#[\da-f]{6}$/i.test(p.background)))
@@ -75,6 +82,8 @@ export function authoringProject(value: unknown): AuthoringProject {
     if (new Set(keys.map(key => key.at)).size !== keys.length) throw new Error('scene')
     return keys.sort((a, b) => a.at - b.at)
   }
+  validateHierarchy(props.objects ?? [])
+  for(const item of props.objects ?? []) { if(item.keys)bounded(item.keys); if(item.kind==='model')decodeGLB(item.glb!) }
   bounded(props.shots)
   if (props.captions) bounded(props.captions)
   for (const actor of props.actors) {

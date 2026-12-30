@@ -51,6 +51,16 @@ const menu = ref(false)
 const help = ref<HTMLDialogElement>()
 const projectButton = ref<HTMLButtonElement>()
 const { currentExample } = studio
+const stage3d = !!props.externalModules
+const canEdit3d = computed(()=>stage3d && document.value.scenes.some(s=>s.layers.some(l=>l.component==='Characters')))
+async function openStage3d(){
+  if(!canEdit3d.value || hasDrafts.value)return
+  try {
+    const project=await studio.currentProject()
+    sessionStorage.setItem('stage-3d:handoff',JSON.stringify(project))
+    location.href=new URL('../?view=scene&handoff=1',location.href).href
+  } catch { say('No se pudo guardar. Usa Proyecto → Guardar como JSON.') }
+}
 function closeProject() {
   if (!menu.value) return
   menu.value = false
@@ -341,7 +351,16 @@ onMounted(async () => {
   try { tabSnapshot = sessionStorage.getItem(storage) } catch { /* The shared autosave is still available. */ }
   if (tabSnapshot) saveConflict.value = 'saved'
   try { stored = JSON.parse(tabSnapshot ?? savedSnapshot ?? 'null') } catch { say('No se pudo leer el proyecto guardado.') }
-  if (Object.hasOwn(examples, name)) await example(name)
+  let incoming: StageDocument | undefined
+  if (stage3d && new URLSearchParams(location.search).has('stage3d')) {
+    try { const handoff=sessionStorage.getItem('stage-3d:handoff'); if(handoff)incoming=JSON.parse(handoff) } catch { /* Keep local saved copy. */ }
+  }
+  if (incoming && await run('set_document',{document:incoming})) {
+    sessionStorage.removeItem('stage-3d:handoff')
+    history.replaceState(null,'',location.pathname)
+    store(studio.projectFile(),document.value)
+  }
+  else if (Object.hasOwn(examples, name)) await example(name)
   else if (stored && await run('set_document', { document: stored })) saved.value = !tabSnapshot && storedValue(storage) === savedSnapshot
   else await example('animation')
   const recovered = recoverDrafts(studio.projectFile(), drafts, draftStorage)
@@ -402,6 +421,7 @@ onBeforeUnmount(() => {
         <input ref="upload" type="file" accept=".json,application/json" :aria-label="t('Abrir un documento')" hidden @change="openFile">
       </div>
       <i class="gap" />
+      <button v-if="canEdit3d" :disabled="hasDrafts || loadingProject" @click="openStage3d">Stage 3D ↗</button>
       <button class="icon" :aria-label="t('Deshacer')" :title="t('Deshacer (Ctrl Z)')" :disabled="loadingProject || !past.length" @click="run('undo')"><Undo2 /></button>
       <button class="icon" :aria-label="t('Rehacer')" :title="t('Rehacer (Ctrl Mayús Z)')" :disabled="loadingProject || !future.length" @click="run('redo')"><Redo2 /></button>
       <button class="icon panel-toggle" aria-controls="content-panel" :aria-expanded="!hideLeft" :aria-label="leftAction" :title="leftAction" @click="hideLeft = !hideLeft"><PanelLeftOpen v-if="hideLeft" /><PanelLeftClose v-else /></button>

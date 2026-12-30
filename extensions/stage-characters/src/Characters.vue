@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // The rig library arrives as the `stage-characters` module. This component only gives it the time of the layer.
-import { onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { onFrame, useLayer } from '@remakelive/stage-engine/component'
 import { createShow, villageCaption, sampleCaption, type Actor, type Shot, type SceneObject, type Lighting } from 'stage-characters'
 
 const props = withDefaults(defineProps<{ actors: Actor[]; shots: Shot[]; background?: string; skeleton?: boolean; environment?: 'village' | 'cinematic'; lighting?: Lighting; objects?: SceneObject[]; captions?: Array<{at:number;text:string}>; vfx?: {weather?:number;portalStrength?:number} }>(), { background: '#cfe0ea', skeleton: false })
 const layer = useLayer()
+const canvasRevision=ref(0)
 const surface = useTemplateRef<HTMLCanvasElement>('surface')
 const show = shallowRef<Awaited<ReturnType<typeof createShow>>>()
 const busy = ref(true)
@@ -23,6 +24,9 @@ async function rebuild() {
     while (!gone && seen !== revision) {
       seen = revision
       show.value?.dispose(); show.value = undefined
+      canvasRevision.value++
+      await nextTick()
+      if(gone||seen!==revision)continue
       problem.value = ''
       try {
         const next = await createShow(surface.value!, props)
@@ -49,7 +53,7 @@ onBeforeUnmount(() => { gone = true; show.value?.dispose() })
 
 <template>
   <div class="characters" :aria-busy="busy">
-    <canvas ref="surface" />
+    <canvas :key="canvasRevision" ref="surface" />
     <p v-if="problem" role="alert">{{ problem }}</p>
     <div v-if="caption" class="caption">{{ caption }}</div>
   </div>

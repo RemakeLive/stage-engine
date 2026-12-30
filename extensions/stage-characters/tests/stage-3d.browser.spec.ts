@@ -1,0 +1,92 @@
+import { expect, test } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+
+test('Stage 3D composes a group, animates a material object and roundtrips into Stage Studio', async ({page}, info) => {
+  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message))
+  await page.goto('/stage-3d/')
+  const view=page.getByRole('main')
+  await expect(view).toHaveAttribute('aria-busy','false')
+  await page.getByRole('button',{name:'Ejemplos'}).click()
+  await page.getByRole('button',{name:'Escena vacía'}).click()
+  await expect(view).toHaveAttribute('aria-busy','false')
+  const add=async(name:string)=>{await page.getByRole('button',{name:'Añadir objeto'}).click();await page.getByRole('button',{name,exact:true}).click()}
+  await add('Grupo'); await add('Caja')
+  await page.getByLabel('Grupo padre').selectOption('group-1')
+  await page.getByLabel('Metal').fill('.8');await page.getByLabel('Metal').press('Tab')
+  await page.getByRole('spinbutton',{name:'Tiempo (s)'}).fill('2');await page.getByRole('spinbutton',{name:'Tiempo (s)'}).press('Tab')
+  await page.getByRole('spinbutton',{name:'Posición X'}).fill('4');await page.getByRole('spinbutton',{name:'Posición X'}).press('Tab')
+  await expect(page.getByRole('button',{name:/Clave en 2.00/})).toBeVisible()
+  await page.getByRole('button',{name:'Duplicar'}).click()
+  await expect(page.getByRole('button',{name:'box-2'})).toBeVisible()
+  const d=page.waitForEvent('download');await page.getByRole('button',{name:'Exportar Stage'}).click()
+  const file=info.outputPath('stage3d.stage.json');await (await d).saveAs(file)
+  const json=JSON.parse(await readFile(file,'utf8')),objects=json.scenes[0].layers[0].props.objects
+  expect(objects.find((x:any)=>x.id==='box-1')).toMatchObject({parent:'group-1',material:{metalness:.8},keys:[{at:0},{at:2000,position:[4,.5,4]}]})
+  expect(objects.find((x:any)=>x.id==='box-2').parent).toBe('group-1')
+  await page.route('**/control/events',r=>r.fulfill({status:204,body:''}))
+  await page.getByRole('button',{name:'Stage Studio'}).click()
+  await expect(page.frameLocator('iframe').first().locator('.characters')).toHaveAttribute('aria-busy','false',{timeout:30000})
+  await page.getByRole('button',{name:'Stage 3D'}).click()
+  await expect(page.getByRole('main')).toHaveAttribute('aria-busy','false')
+  await expect(page.getByRole('button',{name:'box-2'})).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('GLB primitive asset imports, retains geometry and exports offline', async ({page}, info) => {
+  // A real triangle with embedded vertices in the BIN chunk, not a placeholder scene.
+  const positions=new Float32Array([-1,0,0,1,0,0,0,2,0])
+  const uv=new Float32Array([0,0,1,0,.5,1])
+  const texture=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=2;const ctx=c.getContext('2d')!;ctx.fillStyle='#ff1505';ctx.fillRect(0,0,2,2);return c.toDataURL().split(',')[1]!})
+  const png=Buffer.from(texture,'base64')
+  const binary=Buffer.concat([Buffer.from(positions.buffer),Buffer.from(uv.buffer),png])
+  const binLength=Math.ceil(binary.length/4)*4
+  const json=Buffer.from(JSON.stringify({asset:{version:'2.0'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0}],extensionsUsed:['KHR_materials_unlit'],materials:[{doubleSided:true,pbrMetallicRoughness:{baseColorTexture:{index:0}},extensions:{KHR_materials_unlit:{}}}],textures:[{source:0}],images:[{bufferView:2,mimeType:'image/png'}],meshes:[{primitives:[{attributes:{POSITION:0,TEXCOORD_0:1},material:0}]}],buffers:[{byteLength:binary.length}],bufferViews:[{buffer:0,byteOffset:0,byteLength:positions.byteLength,target:34962},{buffer:0,byteOffset:positions.byteLength,byteLength:uv.byteLength,target:34962},{buffer:0,byteOffset:positions.byteLength+uv.byteLength,byteLength:png.length}],accessors:[{bufferView:0,componentType:5126,count:3,type:'VEC3',min:[-1,0,0],max:[1,2,0]},{bufferView:1,componentType:5126,count:3,type:'VEC2'}]}))
+  const padded=Math.ceil(json.length/4)*4,b=Buffer.alloc(12+8+padded+8+binLength)
+  b.writeUInt32LE(0x46546c67,0);b.writeUInt32LE(2,4);b.writeUInt32LE(b.length,8);b.writeUInt32LE(padded,12);b.writeUInt32LE(0x4e4f534a,16);b.fill(32,20,20+padded);json.copy(b,20)
+  b.writeUInt32LE(binLength,20+padded);b.writeUInt32LE(0x004e4942,24+padded);binary.copy(b,28+padded)
+  await page.goto('/stage-3d/')
+  await expect(page.getByRole('main')).toHaveAttribute('aria-busy','false')
+  await page.getByRole('button',{name:'Ejemplos'}).click();await page.getByRole('button',{name:'Escena vacía'}).click()
+  await expect(page.getByRole('main')).toHaveAttribute('aria-busy','false')
+
+  await page.getByRole('button',{name:'Añadir objeto'}).click()
+  await page.getByLabel('Importar GLB').setInputFiles({name:'triangle.glb',mimeType:'model/gltf-binary',buffer:b})
+  await expect(page.getByRole('button',{name:'triangle.glb'})).toBeVisible()
+  await expect(page.getByRole('main')).toHaveAttribute('aria-busy','false')
+  await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0)
+  await page.getByRole('spinbutton',{name:'Posición Y'}).fill('3');await page.getByRole('spinbutton',{name:'Posición Y'}).press('Tab');
+
+  await page.route('**/control/events',r=>r.fulfill({status:204,body:''}))
+  await page.getByRole('button',{name:'Stage Studio'}).click()
+  const frame=page.frameLocator('iframe').first()
+  await expect(frame.locator('.characters')).toHaveAttribute('aria-busy','false',{timeout:30000})
+  await expect(frame.getByRole('alert')).toHaveCount(0)
+  const download=page.waitForEvent('download');await page.getByLabel('Exportar HTML').click()
+  const file=info.outputPath('asset.html');await (await download).saveAs(file)
+  const portable=await page.context().newPage()
+  const external:string[]=[]
+  await portable.route('**/*',r=>{if(/^(file:|blob:|data:)/.test(r.request().url()))return r.continue();external.push(r.request().url());return r.abort()})
+  await portable.goto(new URL('file://'+file).href)
+  await expect(portable.frameLocator('iframe').first().locator('.characters')).toHaveAttribute('aria-busy','false',{timeout:30000})
+  await expect(portable.frameLocator('iframe').first().getByRole('alert')).toHaveCount(0)
+  const redPixels=await portable.frameLocator('iframe').first().locator('canvas').evaluate((c:HTMLCanvasElement)=>{const out=document.createElement('canvas');out.width=c.width;out.height=c.height;const ctx=out.getContext('2d')!;ctx.drawImage(c,0,0);const pixels=ctx.getImageData(0,0,out.width,out.height).data;let red=0;for(let i=0;i<pixels.length;i+=4)if(pixels[i]!>180&&pixels[i+1]!<150&&pixels[i+2]!<90)red++;return red});expect(redPixels).toBeGreaterThan(100)
+  expect(external).toEqual([])
+  await portable.close()
+})
+
+test('orbital study is built only from reusable scene nodes and free view preserves camera keys',async({page},info)=>{
+  await page.goto('/stage-3d/')
+  await expect(page.getByRole('main')).toHaveAttribute('aria-busy','false')
+  await page.getByRole('button',{name:'Ejemplos'}).click()
+  await page.getByRole('button',{name:'Estudio orbital'}).click()
+  await expect(page.getByRole('main')).toHaveAttribute('aria-busy','false')
+  const capture=async(name:string)=>{const d=page.waitForEvent('download');await page.getByRole('button',{name:'Exportar Stage'}).click();const path=info.outputPath(name);await(await d).saveAs(path);return JSON.parse(await readFile(path,'utf8'))}
+  const before=await capture('before.json')
+  await page.getByRole('button',{name:'Cámara activa'}).click()
+  const canvas=page.getByRole('main').locator('canvas'),rect=await canvas.boundingBox()
+  await page.mouse.move(rect!.x+rect!.width/2,rect!.y+rect!.height/2);await page.mouse.down();await page.mouse.move(rect!.x+rect!.width/2+100,rect!.y+rect!.height/2+40,{steps:5});await page.mouse.up()
+  const after=await capture('after.json')
+  expect(after.scenes[0].layers[0].props.shots).toEqual(before.scenes[0].layers[0].props.shots)
+  expect(after.scenes[0].layers[0].props.environment).toBeUndefined()
+  await page.screenshot({path:info.outputPath('orbital.png')})
+})

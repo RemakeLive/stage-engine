@@ -54,3 +54,15 @@ node scripts/preview-cinematic.mjs
 ```
 
 No external textures, remote model assets or audio are required for this sample.
+
+### Stage 3D compositor
+
+Open `/stage-3d/` in the optional assembled site, or choose **Stage 3D** from an extension-enabled Stage Studio project. **Stage Studio** returns the current project directly, preserving other layers. No new dependency enters the normal Stage installation.
+
+- Compose hierarchy with groups, primitives, point lights, visibility, names, duplication and local transforms.
+- Set color, roughness, metalness, opacity and emission for primitives, and keyframe transforms with linear, eased or held interpolation.
+- Use camera view or independent free perspective, with axis-constrained editing.
+- Import self-contained GLB 2.0 models (8 MiB per asset; no network references or compressed extensions). Embedded vertices and materials survive standalone HTML export. Imported models preserve their source materials; skeletal GLB animation and compressed texture codec coverage are not yet part of this baseline.
+- SDK: `createCompositor(scene)`, `SceneObject`, `sampleObject`, `encodeGLB` and `validateHierarchy`. The future asset catalog can emit these records without a runtime dependency on its website.
+
+The stage-characters extension remains the optional implementation; the public compositor name is Stage 3D. The asset catalog is deliberately not bundled. This is an experimental branch, not a production deployment.
