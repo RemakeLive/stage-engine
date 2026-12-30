@@ -598,6 +598,7 @@ function pointerUp(event: PointerEvent) {
             </label>
           </div>
         </fieldset>
+        <label class="field">{{l('Altura (unidades)','Height (units)')}}<input type="number" min=".1" max="100" step=".1" :value="actor.height??5" @change="updateNumeric($event,n=>{if(actor)actor.height=n},actor.height??5,.1,100)"></label>
         <label class="field">{{ l('Giro Y (°)', 'Yaw (°)') }}<input type="number" min="-720" max="720" step="5" :value="pretty(path.yaw)"
           @change="updateNumeric($event, n => keyActor({ yaw: n }), path!.yaw, -720, 720)"></label>
         <label class="field">{{ l('Movimiento', 'Motion') }}

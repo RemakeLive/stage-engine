@@ -8,7 +8,7 @@ import { createCinematicEffects } from './cinematic-effects.ts'
 import { createVillage } from './village.ts'
 import { sampleCues, type Clip, type Cue } from './clip.ts'
 import { Character, type Look } from './character.ts'
-import { limbs, parents, type Joint, type Vec3 } from './pose.ts'
+import { limbs, parents, toFrame, type Joint, type Vec3 } from './pose.ts'
 import { presets, type PresetName } from './presets.ts'
 
 export interface Actor {
@@ -16,6 +16,8 @@ export interface Actor {
   look: Look
   cues: Cue[]
   clips?: Record<string, Clip>
+  /** Optional standing body height in world units; absent preserves the legacy rig scale. */
+  height?: number
   /** Places over time, in ms; y is elevation above the floor. The actor turns to `yaw` degrees; 0 faces the camera. */
   path?: Array<{ at: number; x: number; z?: number; y?: number; yaw?: number }>
 }
@@ -124,9 +126,17 @@ export function createWorld(canvas: HTMLCanvasElement, background = '#cfe0ea') {
 
 /** Every actor, path and camera at an absolute time. */
 export async function createShow(canvas: HTMLCanvasElement, { actors, shots, background, skeleton = false, environment, lighting, objects = [], vfx, atmosphere, atmosphereKeys, renderStyle }: SceneOptions) {
-  const cast: Array<{ actor: Actor; character: Character }> = []
+  const cast: Array<{ actor: Actor; character: Character; nativeHeight: number }> = []
   // A failed asset must release any previously loaded actor.
-  try { for (const actor of actors) cast.push({ actor, character: await Character.load(actor.look) }) }
+  try { for (const actor of actors) {
+    const character=await Character.load(actor.look)
+    // Measure the neutral, unscaled body, not accessories or posed arms.
+    character.pose(toFrame({}))
+    const bounds=new THREE.Box3()
+    for(const mesh of character.meshes)bounds.union(new THREE.Box3().setFromObject(mesh,true))
+    const nativeHeight=actor.look.kind==='minecraft'?5:bounds.max.y-bounds.min.y
+    cast.push({actor,character,nativeHeight:Number.isFinite(nativeHeight)&&nativeHeight>0?nativeHeight:5})
+  } }
   catch (error) { for (const { character } of cast) character.dispose(); throw error }
   let world: ReturnType<typeof createWorld>
   try { world = createWorld(canvas, background) }
@@ -183,7 +193,8 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
         return undefined
       },
       draw(time: number, editorView?: ReturnType<typeof sampleShot>) {
-        for (const { actor, character } of cast) {
+        for (const { actor, character, nativeHeight } of cast) {
+          character.object.scale.setScalar((actor.height??nativeHeight)/nativeHeight)
           const { frame, active } = sampleCues(actor.cues, time, actor.clips, character.reach)
           const { x,y,z,yaw } = sampleActorPath(actor,time)
           character.object.position.set(x,y,z)

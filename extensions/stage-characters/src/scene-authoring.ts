@@ -53,6 +53,7 @@ export function authoringProject(value: unknown): AuthoringProject {
       && vector(shot.from) && vector(shot.to) && shot.from.some((coord, i) => Math.abs(coord - (shot.to as Vec3)[i]!) > 1e-6)
       && (shot.fov === undefined || inRange(shot.fov, 10, 100)) && (shot.cut === undefined || typeof shot.cut === 'boolean'))
     || !p.actors.every(actor => object(actor) && typeof actor.id === 'string' && actor.id.length > 0 && actor.id.length <= 100
+      && (actor.height === undefined || inRange(actor.height,.1,100))
       && object(actor.look) && ['minecraft', 'roblox'].includes(String(actor.look.kind))
       && (actor.look.kind !== 'roblox' || actor.look.rig === undefined || ['R6', 'R15'].includes(String(actor.look.rig)))
       && (actor.path === undefined || Array.isArray(actor.path) && actor.path.length <= 1024 && actor.path.every(key =>

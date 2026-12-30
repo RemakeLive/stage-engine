@@ -86,3 +86,7 @@ This creates an editable Stage JSON and a self-contained HTML, using only the ca
 ### Editable structures
 
 Download a `.stage-prefab.json` from Stage Assets and use Add object → Import structure. A structure is inserted as a movable group of individually editable GLB parts with their original positions, rotations and scales. The file contains all required GLBs for offline use; a conventional combined GLB is also available from the catalog.
+
+### World scale
+
+Actors can have an explicit standing height in scene units. The default remains the original rig scale (five units for the Minecraft-style body), so existing projects are unchanged. For the one-unit voxel architecture, use a height of 1.85 units and place feet on the actual terrain surface. The voxel town example uses that scale consistently.
