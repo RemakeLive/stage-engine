@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { createCinematicEnvironment } from './cinematic-environment.ts'
+import { createCinematicEffects } from './cinematic-effects.ts'
 import { createVillage } from './village.ts'
 import { sampleCues, type Clip, type Cue } from './clip.ts'
 import { Character, type Look } from './character.ts'
@@ -13,15 +15,38 @@ export interface Actor {
   /** Places over time, in ms; y is elevation above the floor. The actor turns to `yaw` degrees; 0 faces the camera. */
   path?: Array<{ at: number; x: number; z?: number; y?: number; yaw?: number }>
 }
-export interface Shot { at: number; from: Vec3; to: Vec3 }
+export interface Shot { at: number; from: Vec3; to: Vec3; fov?: number; /** Hard cut into this key. */ cut?: boolean }
+export interface Lighting { exposure?: number; fill?: number; fog?: number }
+export interface SceneObject {
+  id: string; kind: 'box' | 'sphere' | 'cylinder' | 'light'; position: Vec3
+  scale?: Vec3; rotation?: Vec3; color?: string; intensity?: number
+}
+export interface SceneOptions {
+  actors: Actor[]; shots: Shot[]; background?: string; skeleton?: boolean
+  environment?: 'village' | 'cinematic'; lighting?: Lighting; objects?: SceneObject[]
+  captions?: Array<{ at: number; text: string }>
+  vfx?: { weather?: number; portalStrength?: number }
+}
+const defaultShot: Shot = { at: 0, from: [0, 4.8, 25], to: [0, 3, 0], fov: 32 }
+export function sampleActorPath(actor: Actor, time: number) {
+  const [x,y,z,yaw] = between(actor.path?.length ? actor.path : [{ at: 0, x: 0 }], time, row => [row.x, row.y ?? 0, row.z ?? 0, row.yaw ?? 0])
+  return { x:x!, y:y!, z:z!, yaw:yaw! }
+}
+export function sampleShot(shots: Shot[], time: number) {
+  const [x,y,z,a,b,c,fov] = between(shots.length ? shots : [defaultShot], time, row => [...row.from, ...row.to, row.fov ?? 32], ease, row => row.cut === true)
+  return { from: [x!,y!,z!] as Vec3, to: [a!,b!,c!] as Vec3, fov: Math.max(10, Math.min(100, fov!)) }
+}
+export function sampleCaption(captions: SceneOptions['captions'], time: number) {
+  return captions?.findLast(caption => caption.at <= time)?.text ?? ''
+}
 
 const ease = (value: number) => value * value * (3 - 2 * value)
-function between<T extends { at: number }>(rows: T[], time: number, read: (row: T) => number[], curve = (value: number) => value) {
+function between<T extends { at: number }>(rows: T[], time: number, read: (row: T) => number[], curve = (value: number) => value, cut: (row: T) => boolean = () => false) {
   let i = 0
   while (i < rows.length - 1 && rows[i + 1]!.at <= time) i++
   const a = rows[i]!, b = rows[i + 1]
   const from = read(a)
-  if (!b || time <= a.at) return from
+  if (!b || time <= a.at || cut(b)) return from
   const amount = curve((time - a.at) / (b.at - a.at)), to = read(b)
   return from.map((value, n) => value + (to[n]! - value) * amount)
 }
@@ -96,30 +121,125 @@ export function createWorld(canvas: HTMLCanvasElement, background = '#cfe0ea') {
   }
 }
 
-/** Every actor, path and camera at an absolute time. */
-export async function createShow(canvas: HTMLCanvasElement, { actors, shots, background, skeleton = false, environment }: { actors: Actor[]; shots: Shot[]; background?: string; skeleton?: boolean; environment?: 'village' }) {
-  const cast = await Promise.all(actors.map(async actor => ({ actor, character: await Character.load(actor.look) })))
-  const world = createWorld(canvas, background)
-  const village = environment === 'village' ? createVillage(world.scene) : undefined
-  const views = skeleton ? cast.map(({ character }) => new SkeletonView(character)) : []
-  world.scene.add(...cast.map(({ character }) => character.object), ...views.map(view => view.object))
-  return {
-    resize: world.resize,
-    draw(time: number) {
-      for (const { actor, character } of cast) {
-        const { frame, active } = sampleCues(actor.cues, time, actor.clips, character.reach)
-        const [x, z, yaw, y] = between(actor.path?.length ? actor.path : [{ at: 0, x: 0 }], time, row => [row.x, row.z ?? 0, row.yaw ?? 0, row.y ?? 0])
-        character.object.position.set(x!, y!, z!)
-        character.object.rotation.y = yaw! * Math.PI / 180
-        character.pose(frame, { prop: active && (actor.clips?.[active.play] ?? presets[active.play as PresetName]).prop })
-      }
-      for (const view of views) view.update()
-      const [x, y, z, a, b, c] = between(shots, time, shot => [...shot.from, ...shot.to], ease)
-      world.camera.position.set(x!, y!, z!)
-      world.camera.lookAt(a!, b!, c!)
-      village?.draw(time)
-      world.render()
-    },
-    dispose() { village?.dispose(); for (const view of views) view.dispose(); for (const { character } of cast) character.dispose(); world.dispose() },
+/** User-authored 3D primitives and point lights, independent of environment. */
+function createObjects(scene: THREE.Scene) {
+  const group = new THREE.Group()
+  scene.add(group)
+  const byId = new Map<string, { kind: SceneObject['kind']; object: THREE.Mesh | THREE.PointLight }>()
+  function release(object: THREE.Mesh | THREE.PointLight) {
+    object.removeFromParent()
+    if (object instanceof THREE.Mesh) { object.geometry.dispose(); (object.material as THREE.Material).dispose() }
+    else object.dispose()
   }
+  return {
+    group,
+    sync(items: SceneObject[]) {
+      const ids = new Set(items.map(item => item.id))
+      for (const [id, entry] of byId) if (!ids.has(id)) { release(entry.object); byId.delete(id) }
+      for (const item of items) {
+        let entry = byId.get(item.id)
+        if (!entry || entry.kind !== item.kind) {
+          if (entry) release(entry.object)
+          const object = item.kind === 'light' ? new THREE.PointLight('#ffffff', 15, 40, 2)
+            : new THREE.Mesh(item.kind === 'sphere' ? new THREE.SphereGeometry(.5,24,16)
+              : item.kind === 'cylinder' ? new THREE.CylinderGeometry(.5,.5,1,24) : new THREE.BoxGeometry(),
+              new THREE.MeshStandardMaterial({ roughness: .6 }))
+          if (object instanceof THREE.Mesh) { object.castShadow = true; object.receiveShadow = true }
+          object.userData.id = item.id; group.add(object)
+          entry = { kind: item.kind, object }; byId.set(item.id,entry)
+        }
+        const { object }=entry
+        object.position.set(...item.position)
+        object.rotation.set(...(item.rotation ?? [0,0,0]).map(value => value*Math.PI/180) as Vec3)
+        if (object instanceof THREE.Mesh) { object.scale.set(...(item.scale ?? [1,1,1])); (object.material as THREE.MeshStandardMaterial).color.set(item.color ?? '#d6c7ad') }
+        else { object.color.set(item.color ?? '#ffffff'); object.intensity = item.intensity ?? 15 }
+      }
+    },
+    dispose() { for (const entry of byId.values()) release(entry.object); byId.clear(); group.removeFromParent() },
+  }
+}
+
+/** Every actor, path and camera at an absolute time. */
+export async function createShow(canvas: HTMLCanvasElement, { actors, shots, background, skeleton = false, environment, lighting, objects = [], vfx }: SceneOptions) {
+  const cast: Array<{ actor: Actor; character: Character }> = []
+  // A failed asset must release any previously loaded actor.
+  try { for (const actor of actors) cast.push({ actor, character: await Character.load(actor.look) }) }
+  catch (error) { for (const { character } of cast) character.dispose(); throw error }
+  let world: ReturnType<typeof createWorld>
+  try { world = createWorld(canvas, background) }
+  catch (error) { for (const { character } of cast) character.dispose(); throw error }
+  const owned: Array<() => void> = []
+  let disposed = false
+  const dispose = () => {
+    if (disposed) return
+    disposed = true
+    try { for (const release of owned.reverse()) release() }
+    finally { for (const { character } of cast) character.dispose(); world.dispose() }
+  }
+  try {
+    const village = environment === 'village' ? createVillage(world.scene) : undefined
+    if (village) owned.push(village.dispose)
+    const cinematic = environment === 'cinematic' ? createCinematicEnvironment(world.scene) : undefined
+    if (cinematic) owned.push(cinematic.dispose)
+    const effects = environment === 'cinematic' ? createCinematicEffects(world.scene) : undefined
+    if (effects) owned.push(effects.dispose)
+    if (cinematic) {
+      world.floor.visible = false
+      world.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    }
+    const primitives = createObjects(world.scene)
+    owned.push(primitives.dispose)
+    for (const { actor, character } of cast) character.object.userData.id = actor.id
+    const raycaster = new THREE.Raycaster()
+    const views: SkeletonView[] = []
+    if (skeleton) for (const { character } of cast) { const view = new SkeletonView(character); views.push(view); owned.push(() => view.dispose()) }
+    for (const { character } of cast) world.scene.add(character.object)
+    for (const view of views) world.scene.add(view.object)
+    const hemi = world.scene.children.find(item => item instanceof THREE.HemisphereLight) as THREE.HemisphereLight
+    const baseFill = hemi.intensity
+    const fog = world.scene.fog instanceof THREE.Fog ? world.scene.fog : undefined
+    const fogNear = fog?.near ?? 32, fogFar = fog?.far ?? 70
+    return {
+      resize: world.resize,
+      pick(x: number, y: number) {
+        raycaster.setFromCamera(new THREE.Vector2(x * 2 - 1, 1 - y * 2), world.camera)
+        // Skinned bounds are cached by Three; refresh for the current pose before raycasting.
+        for (const { character } of cast) for (const mesh of character.meshes) if (mesh instanceof THREE.SkinnedMesh) mesh.computeBoundingSphere()
+        for (const hit of raycaster.intersectObjects([...cast.map(({character})=>character.object), primitives.group], true)) {
+          let parent: THREE.Object3D | null = hit.object, id: string | undefined, hidden = false
+          while (parent) {
+            if (!parent.visible) { hidden = true; break }
+            if (typeof parent.userData.id === 'string') id = parent.userData.id
+            parent=parent.parent
+          }
+          if (!hidden && id) return id
+        }
+        return undefined
+      },
+      draw(time: number) {
+        for (const { actor, character } of cast) {
+          const { frame, active } = sampleCues(actor.cues, time, actor.clips, character.reach)
+          const { x,y,z,yaw } = sampleActorPath(actor,time)
+          character.object.position.set(x,y,z)
+          character.object.rotation.y = yaw * Math.PI / 180
+          character.pose(frame, { prop: active && (actor.clips?.[active.play] ?? presets[active.play as PresetName]).prop })
+        }
+        for (const view of views) view.update()
+        const shot = sampleShot(shots,time)
+        world.camera.position.set(...shot.from)
+        world.camera.lookAt(...shot.to)
+        if (world.camera.fov !== shot.fov) { world.camera.fov = shot.fov; world.camera.updateProjectionMatrix() }
+        hemi.intensity = baseFill
+        if (fog) { fog.near=fogNear; fog.far=fogFar }
+        village?.draw(time); cinematic?.draw(time); effects?.draw(time, vfx)
+        primitives.sync(objects)
+        if (!cinematic) world.renderer.toneMapping = lighting?.exposure === undefined || lighting.exposure === 1 ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping
+        world.renderer.toneMappingExposure = lighting?.exposure ?? 1
+        hemi.intensity *= lighting?.fill ?? 1
+        if (fog) { const factor=lighting?.fog ?? 1; fog.near *= factor; fog.far *= factor }
+        world.render()
+      },
+      dispose,
+    }
+  } catch (error) { dispose(); throw error }
 }

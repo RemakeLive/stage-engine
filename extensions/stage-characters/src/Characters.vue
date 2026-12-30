@@ -2,32 +2,47 @@
 // The rig library arrives as the `stage-characters` module. This component only gives it the time of the layer.
 import { onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { onFrame, useLayer } from '@remakelive/stage-engine/component'
-import { createShow, villageCaption, type Actor, type Shot } from 'stage-characters'
+import { createShow, villageCaption, sampleCaption, type Actor, type Shot, type SceneObject, type Lighting } from 'stage-characters'
 
-const props = withDefaults(defineProps<{ actors: Actor[]; shots: Shot[]; background?: string; skeleton?: boolean; environment?: 'village' }>(), { background: '#cfe0ea', skeleton: false })
+const props = withDefaults(defineProps<{ actors: Actor[]; shots: Shot[]; background?: string; skeleton?: boolean; environment?: 'village' | 'cinematic'; lighting?: Lighting; objects?: SceneObject[]; captions?: Array<{at:number;text:string}>; vfx?: {weather?:number;portalStrength?:number} }>(), { background: '#cfe0ea', skeleton: false })
 const layer = useLayer()
 const surface = useTemplateRef<HTMLCanvasElement>('surface')
 const show = shallowRef<Awaited<ReturnType<typeof createShow>>>()
 const busy = ref(true)
-const caption = ref(villageCaption(0))
+const caption = ref('')
+function draw(time: number) { show.value?.draw(time); caption.value = props.captions ? sampleCaption(props.captions,time) : props.environment === 'village' ? villageCaption(time) : '' }
 const problem = ref('')
-let gone = false
-
-onMounted(async () => {
+let gone = false, running = false, revision = 0
+async function rebuild() {
+  revision++
+  if (running || gone || !surface.value) return
+  running = true
+  busy.value = true
   try {
-    const next = await createShow(surface.value!, props)
-    if (gone) return next.dispose()
-    next.resize(surface.value!.clientWidth, surface.value!.clientHeight)
-    show.value = next
-    next.draw(layer.time)
-  } catch (error) {
-    problem.value = error instanceof Error ? error.message : String(error)
-  } finally { busy.value = false }
-})
-onFrame(time => { show.value?.draw(time); if (props.environment === 'village') caption.value = villageCaption(time) })
+    let seen = -1
+    while (!gone && seen !== revision) {
+      seen = revision
+      show.value?.dispose(); show.value = undefined
+      problem.value = ''
+      try {
+        const next = await createShow(surface.value!, props)
+        if (gone || seen !== revision) { next.dispose(); continue }
+        next.resize(surface.value!.clientWidth, surface.value!.clientHeight)
+        show.value = next
+        draw(layer.time)
+      } catch (error) {
+        if (!gone && seen === revision) problem.value = error instanceof Error ? error.message : String(error)
+      }
+    }
+  } finally { running = false; busy.value = false }
+}
+onMounted(rebuild)
+// Stage's inspector may replace resolved props without remounting this layer.
+watch(() => [props.actors, props.shots, props.objects, props.background, props.skeleton, props.environment, props.lighting, props.vfx], rebuild, { deep: true, flush: 'post' })
+onFrame(draw)
 watch(() => [layer.width, layer.height], () => {
   show.value?.resize(surface.value!.clientWidth, surface.value!.clientHeight)
-  show.value?.draw(layer.time)
+  draw(layer.time)
 }, { flush: 'post' })
 onBeforeUnmount(() => { gone = true; show.value?.dispose() })
 </script>
@@ -36,7 +51,7 @@ onBeforeUnmount(() => { gone = true; show.value?.dispose() })
   <div class="characters" :aria-busy="busy">
     <canvas ref="surface" />
     <p v-if="problem" role="alert">{{ problem }}</p>
-    <div v-if="environment === 'village'" class="caption">{{ caption }}</div>
+    <div v-if="caption" class="caption">{{ caption }}</div>
   </div>
 </template>
 

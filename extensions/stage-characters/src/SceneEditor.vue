@@ -1,0 +1,668 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { Box, Circle, Cylinder, Download, Film, FolderOpen, Lightbulb, Pause, Play, Plus, Redo2, Rotate3d, Trash2, Undo2, User, Video, Waypoints } from '@lucide/vue'
+import type { StageDocument } from '@remakelive/stage-engine'
+import charactersSample from './document.ts'
+import { cinematicDocument } from './cinematic-document.ts'
+import { villageDocument } from './village-document.ts'
+import { createShow, sampleActorPath, sampleShot, type Actor, type SceneObject, type Shot } from './rig/scene.ts'
+import { presets } from './rig/presets.ts'
+import type { Vec3 } from './rig/pose.ts'
+import { locale, t, type Message } from './i18n.ts'
+import { authoringProject, removeKey, seconds, setKey, type ProjectKind, type Room } from './scene-authoring.ts'
+
+type Selection = { kind: 'camera' | 'world' } | { kind: 'actor' | 'object'; id: string }
+type Track = 'position' | 'motion'
+type Axis = 0 | 1 | 2
+type Transform = 'position' | 'rotation' | 'scale'
+const l = (es: string, en: string) => locale.value === 'es' ? es : en
+const persisted = 'stage-characters:scene-author:v1'
+const stored = () => { try { return JSON.parse(localStorage.getItem(persisted) ?? 'null') as unknown } catch { return null } }
+const snapshot = (value: unknown) => JSON.stringify(value)
+const sampleProject = (kind: ProjectKind) => {
+  if (kind === 'cinematic') return cinematicDocument()
+  if (kind === 'village') return villageDocument()
+  const doc: StageDocument = JSON.parse(snapshot(charactersSample))
+  doc.name = l('Escena sin título', 'Untitled scene')
+  doc.scenes[0]!.duration = 10000
+  doc.scenes[0]!.layers[0]!.props = { actors: [], shots: [{ at: 0, from: [0, 7, 17], to: [0, 2, 0], fov: 42 }] }
+  return doc
+}
+const start = () => { try { return authoringProject(stored()).document } catch { return sampleProject('cinematic') } }
+const project = shallowRef(prepare(start()))
+function prepare(input: unknown) {
+  const next = reactive(authoringProject(input))
+  next.props.actors.forEach(actor => actor.path ??= [])
+  next.props.objects ??= []
+  next.props.lighting ??= {}
+  next.props.vfx ??= {}
+  return next
+}
+const selection = ref<Selection>({ kind: 'camera' })
+const track = ref<Track>('position')
+const time = ref(0), playing = ref(false), status = ref(''), problem = ref(''), busy = ref(true)
+const canvas = ref<HTMLCanvasElement>(), viewport = ref<HTMLDivElement>()
+const past = shallowRef<string[]>([]), future = shallowRef<string[]>([])
+const menu = ref('')
+const axes: readonly Axis[] = [0, 1, 2]
+const names = ['X', 'Y', 'Z'] as const
+const worldFields = ['x', 'y', 'z', 'yaw'] as const
+const kinds = ['box', 'sphere', 'cylinder', 'light'] as const
+const lightingFields = [
+  { key: 'exposure', es: 'Exposición', en: 'Exposure', min: .3 },
+  { key: 'fill', es: 'Luz de relleno', en: 'Fill light', min: 0 },
+  { key: 'fog', es: 'Densidad de niebla', en: 'Fog density', min: .25 },
+] as const
+const vfxFields = [{ key: 'weather', es: 'Clima', en: 'Weather' }, { key: 'portalStrength', es: 'Energía del portal', en: 'Portal energy' }] as const
+const icons = { box: Box, sphere: Circle, cylinder: Cylinder, light: Lightbulb }
+const duration = computed(() => project.value.scene.duration!)
+const props = computed(() => project.value.props)
+const lighting = computed(() => props.value.lighting!)
+const vfx = computed(() => props.value.vfx!)
+const objects = computed(() => props.value.objects!)
+const currentId = computed(() => 'id' in selection.value ? selection.value.id : undefined)
+const actor = computed(() => selection.value.kind === 'actor' ? props.value.actors.find(item => item.id === currentId.value) : undefined)
+const selectedObject = computed(() => selection.value.kind === 'object' ? objects.value.find(item => item.id === currentId.value) : undefined)
+const path = computed(() => actor.value ? sampleActorPath(actor.value, time.value) : undefined)
+const shot = computed(() => sampleShot(props.value.shots, time.value))
+const cameraKey = computed(() => props.value.shots.find(row => row.at === time.value))
+const motionKey = computed(() => actor.value?.cues.find(row => row.at === time.value))
+const actorKey = computed(() => actor.value?.path?.find(row => row.at === time.value))
+const motion = computed(() => actor.value?.cues.findLast(row => row.at <= time.value)?.play ?? actor.value?.cues[0]?.play ?? 'idle')
+const marks = computed(() => selection.value.kind === 'camera' ? props.value.shots
+  : actor.value ? (track.value === 'motion' ? actor.value.cues : actor.value.path ?? []) : [])
+const defaultSource = charactersSample.components.Characters!.source
+const legacy = computed(() => project.value.document.components.Characters!.source !== defaultSource)
+const canKey = computed(() => selection.value.kind === 'camera' || !!actor.value)
+const canDeleteKey = computed(() => selection.value.kind === 'camera'
+  ? !!cameraKey.value && props.value.shots.length > 1
+  : track.value === 'motion' ? !!motionKey.value : !!actorKey.value)
+const worldName = (kind: Room) => kind === 'cinematic' ? l('Observatorio', 'Observatory') : kind === 'village' ? l('Pueblo', 'Village') : l('Estudio neutro', 'Neutral studio')
+const objectName = (kind: SceneObject['kind']) => ({ box: l('Caja', 'Box'), sphere: l('Esfera', 'Sphere'), cylinder: l('Cilindro', 'Cylinder'), light: l('Luz puntual', 'Point light') }[kind])
+const rigName = (item: Actor) => item.look.kind === 'minecraft' ? 'Minecraft' : `Roblox ${item.look.rig ?? 'R15'}`
+const transforms = computed<Transform[]>(() => selectedObject.value?.kind === 'light' ? ['position'] : ['position', 'rotation', 'scale'])
+const transformLabel = (field: Transform) => ({ position: l('Posición', 'Position'), rotation: l('Rotación (°)', 'Rotation (°)'), scale: l('Escala', 'Scale') }[field])
+const pretty = (value: number) => Number(value.toFixed(2))
+const limit = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
+
+let show: Awaited<ReturnType<typeof createShow>> | undefined
+let rebuilding = false, pending = false, alive = false, frame = 0
+let generation = 0, observer: ResizeObserver | undefined
+let autoSave: ReturnType<typeof setTimeout> | undefined
+function resize() {
+  const element = canvas.value
+  if (!show || !element) return
+  const bounds = element.getBoundingClientRect()
+  if (bounds.width <= 0 || bounds.height <= 0) return
+  show.resize(Math.round(bounds.width), Math.round(bounds.height), Math.min(devicePixelRatio, 1.5))
+  draw()
+}
+function draw() {
+  if (!show) return
+  try { show.draw(time.value) }
+  catch { problem.value = l('No se pudo representar esta escena.', 'This scene could not be rendered.') }
+}
+function cancelFrame() { cancelAnimationFrame(frame); frame = 0 }
+function scheduleDraw() {
+  if (frame || !alive) return
+  frame = requestAnimationFrame(() => { frame = 0; draw() })
+}
+async function rebuild() {
+  pending = true; generation++
+  if (!alive || rebuilding) return
+  rebuilding = true
+  try {
+    while (pending && alive) {
+      pending = false
+      const revision = generation, element = canvas.value
+      if (!element) return
+      busy.value = true; problem.value = ''
+      show?.dispose(); show = undefined
+      const options = props.value
+      try {
+        const renderer = await createShow(element, { ...options, environment: options.environment || undefined })
+        if (!alive || revision !== generation) renderer.dispose()
+        else { show = renderer; resize() }
+      } catch { if (alive && revision === generation) problem.value = l('WebGL 2 no está disponible o no se pudo cargar un rig.', 'WebGL 2 is unavailable or a rig failed to load.') }
+      finally { if (revision === generation) busy.value = false }
+    }
+  } finally { rebuilding = false }
+}
+onMounted(() => {
+  alive = true; observer = new ResizeObserver(resize)
+  if (viewport.value) observer.observe(viewport.value)
+  void rebuild()
+})
+onBeforeUnmount(() => {
+  alive = false; generation++; playing.value = false
+  stopPlayback(); cancelFrame(); observer?.disconnect(); show?.dispose(); show = undefined
+  if (autoSave) clearTimeout(autoSave)
+})
+// Track structural changes only. Position/camera/lighting edits feed the live
+// renderer's same arrays and objects, without rebuilding the WebGL context.
+watch(project, () => { void rebuild() })
+watch(() => [props.value.environment, props.value.background, props.value.skeleton,
+  props.value.actors.map(a => [a.id, a.look])], () => { void rebuild() }, { deep: true })
+watch(() => project.value.document, () => {
+  scheduleDraw()
+  if (autoSave) clearTimeout(autoSave)
+  autoSave = setTimeout(() => { try { localStorage.setItem(persisted, snapshot(project.value.document)) } catch { /* Session only. */ } }, 200)
+}, { deep: true })
+watch(time, scheduleDraw)
+
+function refreshComponent() {
+  remember()
+  project.value.document.components.Characters = { ...project.value.document.components.Characters!, source: defaultSource }
+  status.value = l('Componente de render actualizado; puedes deshacer el cambio.', 'Render component updated; you can undo this change.')
+}
+function remember() { past.value = [...past.value.slice(-29), snapshot(project.value.document)]; future.value = [] }
+function select(item: Selection) { selection.value = item; track.value = 'position' }
+function load(input: unknown, keepHistory = false) {
+  const next = prepare(input)
+  playing.value = false
+  if (keepHistory) remember()
+  else { past.value = []; future.value = [] }
+  project.value = next; time.value = 0; select({ kind: 'camera' }); status.value = ''; menu.value = ''
+}
+function history(from: typeof past, to: typeof past) {
+  const data = from.value.at(-1)
+  if (!data) return
+  playing.value = false
+  const next = prepare(JSON.parse(data))
+  to.value = [...to.value, snapshot(project.value.document)]
+  from.value = from.value.slice(0, -1); project.value = next
+  time.value = Math.min(time.value, next.scene.duration!)
+  if (currentId.value && ![...next.props.actors, ...next.props.objects!].some(item => item.id === currentId.value)) select({ kind: 'camera' })
+}
+const undo = () => history(past, future)
+const redo = () => history(future, past)
+function seek(value: number) {
+  if (!Number.isFinite(value)) return
+  playing.value = false
+  time.value = limit(Math.round(value), 0, duration.value)
+}
+let playback = 0
+function stopPlayback() { cancelAnimationFrame(playback); playback = 0 }
+watch(playing, on => {
+  stopPlayback()
+  if (!on) return
+  if (time.value >= duration.value) time.value = 0
+  const startTime = performance.now() - time.value
+  const tick = (now: number) => {
+    if (!playing.value || !alive) return
+    const elapsed = Math.min(Math.round(now - startTime), duration.value)
+    time.value = elapsed
+    if (elapsed >= duration.value) { playing.value = false; return }
+    playback = requestAnimationFrame(tick)
+  }
+  playback = requestAnimationFrame(tick)
+})
+function rename(event: Event) {
+  const value = (event.target as HTMLInputElement).value.trim().slice(0, 100)
+  if (value === project.value.document.name) return
+  remember(); project.value.document.name = value
+}
+function addId(base: string) {
+  const ids = new Set([...props.value.actors, ...objects.value].map(x => x.id))
+  let i = 1
+  while (ids.has(`${base}-${i}`)) i++
+  return `${base}-${i}`
+}
+function addActor(kind: 'minecraft' | 'R15' | 'R6') {
+  if (props.value.actors.length >= 32) return
+  remember()
+  const id = addId(kind === 'minecraft' ? 'block' : 'avatar')
+  props.value.actors.push({
+    id, look: kind === 'minecraft' ? { kind } : { kind: 'roblox', rig: kind },
+    cues: [{ at: 0, play: 'idle' }], path: [{ at: 0, x: 0, y: 0, z: 3, yaw: 0 }],
+  })
+  select({ kind: 'actor', id }); menu.value = ''
+}
+function addObject(kind: SceneObject['kind']) {
+  if (objects.value.length >= 128) return
+  remember()
+  const id = addId(kind)
+  objects.value.push({ id, kind, position: [0, kind === 'light' ? 5 : .5, 4], color: kind === 'light' ? '#ffd9a2' : '#c18154', ...(kind === 'light' && { intensity: 12 }) })
+  select({ kind: 'object', id }); menu.value = ''
+}
+function changeRig(event: Event) {
+  if (!actor.value) return
+  const kind = (event.target as HTMLSelectElement).value
+  if (kind !== 'minecraft' && kind !== 'R15' && kind !== 'R6') return
+  remember()
+  const prior = actor.value.look
+  actor.value.look = kind === 'minecraft'
+    ? prior.kind === 'minecraft' ? prior : { kind }
+    : prior.kind === 'roblox' ? { ...prior, rig: kind } : { kind: 'roblox', rig: kind }
+}
+function deleteItem() {
+  const item = actor.value ?? selectedObject.value
+  if (!item) return
+  remember()
+  if (actor.value) props.value.actors.splice(props.value.actors.indexOf(actor.value), 1)
+  else if (selectedObject.value) objects.value.splice(objects.value.indexOf(selectedObject.value), 1)
+  select({ kind: 'camera' })
+}
+function keyShot(change: Partial<Shot> = {}) {
+  const current = shot.value
+  const key: Shot = { at: time.value, from: [...current.from], to: [...current.to], fov: current.fov, ...cameraKey.value, ...change }
+  if (key.from.every((x, i) => Math.abs(x - key.to[i]!) < 1e-6)) return
+  setKey(props.value.shots, key)
+}
+function keyActor(change: Partial<NonNullable<Actor['path']>[number]> = {}) {
+  const target = actor.value
+  if (!target) return
+  target.path ??= []
+  setKey(target.path, { at: time.value, ...path.value!, ...actorKey.value, ...change })
+}
+function keyMotion(value = motion.value) {
+  if (!actor.value) return
+  setKey(actor.value.cues, { at: time.value, ...motionKey.value, play: value })
+}
+function addMark() {
+  if (!canKey.value) return
+  remember()
+  if (selection.value.kind === 'camera') keyShot()
+  else if (track.value === 'motion') keyMotion()
+  else keyActor()
+}
+function deleteMark() {
+  if (!canDeleteKey.value) return
+  remember()
+  if (selection.value.kind === 'camera') removeKey(props.value.shots, time.value)
+  else if (track.value === 'motion') removeKey(actor.value!.cues, time.value)
+  else removeKey(actor.value!.path!, time.value)
+}
+function updateNumeric(event: Event, apply: (value: number) => void, old: number, min = -500, max = 500) {
+  const input = event.target as HTMLInputElement
+  playing.value = false
+  if (!Number.isFinite(input.valueAsNumber)) { input.value = String(pretty(old)); return }
+  const value = limit(input.valueAsNumber, min, max)
+  input.value = String(pretty(value))
+  if (value !== old) { remember(); apply(value) }
+}
+function updateShotVector(side: 'from' | 'to', axis: Axis, value: number) {
+  const copy: Vec3 = [...shot.value[side]]
+  copy[axis] = value
+  keyShot({ [side]: copy })
+}
+function objectTransform(field: Transform) {
+  return selectedObject.value?.[field] ?? (field === 'scale' ? [1, 1, 1] : [0, 0, 0]) as Vec3
+}
+function objectAxis(field: Transform, axis: Axis, value: number) {
+  if (!selectedObject.value) return
+  const copy: Vec3 = [...objectTransform(field)]
+  copy[axis] = value; selectedObject.value[field] = copy
+}
+function roomChanged(event: Event) {
+  const value = (event.target as HTMLSelectElement).value as Room
+  if (value !== (props.value.environment ?? '')) {
+    remember()
+    if (value) props.value.environment = value
+    else delete props.value.environment
+  }
+}
+function colorChanged(event: Event) {
+  const value = (event.target as HTMLInputElement).value
+  if (value === (selectedObject.value ? selectedObject.value.color : props.value.background)) return
+  remember()
+  if (selectedObject.value) selectedObject.value.color = value
+  else props.value.background = value
+}
+function durationChanged(event: Event) {
+  const maxKey = [...props.value.shots, ...props.value.captions ?? []].reduce((latest, item) => Math.max(latest, item.at), 1000)
+  const minDuration = props.value.actors.reduce((latest, actor) => [...actor.cues, ...actor.path ?? []]
+    .reduce((limit, key) => Math.max(limit, key.at), latest), maxKey)
+  updateNumeric(event, value => { project.value.scene.duration = Math.round(value * 1000); time.value = Math.min(time.value, duration.value) }, duration.value / 1000, minDuration / 1000, 3600)
+}
+function save() {
+  if (legacy.value) {
+    select({ kind: 'world' })
+    status.value = l('Reemplaza el componente de render antes de exportar para conservar las ediciones 3D.', 'Replace the render component before exporting to preserve the 3D edits.')
+    return
+  }
+  const name = (project.value.document.name ?? 'scene').normalize('NFKD').replace(/[^\w -]/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'scene'
+  const download = document.createElement('a')
+  download.href = URL.createObjectURL(new Blob([JSON.stringify(project.value.document, null, 2)], { type: 'application/json' }))
+  download.download = `${name}.stage.json`
+  download.click()
+  setTimeout(() => URL.revokeObjectURL(download.href), 1000)
+  status.value = l('Documento Stage exportado', 'Stage document exported')
+}
+async function openFile(event: Event) {
+  const input = event.target as HTMLInputElement, file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  try {
+    if (file.size > 12 * 1024 * 1024) throw new Error()
+    load(JSON.parse(await file.text()), true)
+  } catch { status.value = l('El archivo no contiene una escena de Characters compatible.', 'The file does not contain a compatible Characters scene.') }
+}
+
+type Drag = { startX: number; startY: number; mode: Selection['kind']; id?: string; shot: ReturnType<typeof sampleShot>; path?: ReturnType<typeof sampleActorPath>; position?: Vec3; used: boolean }
+let drag: Drag | undefined
+function pointerDown(event: PointerEvent) {
+  if (!event.isPrimary || event.button !== 0 || !show || selection.value.kind === 'world') return
+  playing.value = false
+  drag = { startX: event.clientX, startY: event.clientY, mode: selection.value.kind, id: currentId.value,
+    shot: shot.value, path: path.value, position: selectedObject.value ? [...selectedObject.value.position] : undefined, used: false }
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+}
+function pointerMove(event: PointerEvent) {
+  if (!drag || !event.isPrimary || drag.id !== currentId.value || drag.mode !== selection.value.kind) return
+  const dx = event.clientX - drag.startX, dy = event.clientY - drag.startY
+  if (!drag.used && Math.hypot(dx, dy) < 4) return
+  if (!drag.used) { remember(); drag.used = true }
+  const { from, to } = drag.shot
+  const offset = from.map((at, i) => at - to[i]!) as Vec3
+  const radius = Math.max(1, Math.hypot(...offset))
+  if (drag.mode === 'camera') {
+    const azimuth = Math.atan2(offset[0], offset[2]) - dx * .009
+    const elevation = limit(Math.asin(limit(offset[1] / radius, -1, 1)) + dy * .009, -.85, 1.46)
+    const pitch = Math.cos(elevation) * radius
+    keyShot({ from: [to[0] + Math.sin(azimuth) * pitch, to[1] + Math.sin(elevation) * radius, to[2] + Math.cos(azimuth) * pitch] })
+    return
+  }
+  const yaw = Math.atan2(offset[0], offset[2])
+  const unit = (2 * radius * Math.tan(drag.shot.fov * Math.PI / 360)) / Math.max(1, canvas.value?.clientHeight ?? 400)
+  const x = (dx * Math.cos(yaw) + dy * Math.sin(yaw)) * unit, z = (-dx * Math.sin(yaw) + dy * Math.cos(yaw)) * unit
+  if (drag.mode === 'actor' && drag.path) keyActor({ x: limit(drag.path.x + x, -500, 500), z: limit(drag.path.z + z, -500, 500) })
+  if (drag.mode === 'object' && drag.position && selectedObject.value) {
+    const [x0, y, z0] = drag.position
+    selectedObject.value.position = [limit(x0 + x, -500, 500), y, limit(z0 + z, -500, 500)]
+  }
+}
+function pointerUp(event: PointerEvent) {
+  if (drag && !drag.used && event.type === 'pointerup') {
+    const rect = canvas.value!.getBoundingClientRect()
+    const id = show?.pick?.((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height)
+    if (id && props.value.actors.some(item => item.id === id)) select({ kind: 'actor', id })
+    else if (id && objects.value.some(item => item.id === id)) select({ kind: 'object', id })
+  }
+  drag = undefined
+}
+</script>
+
+<template>
+  <div class="scene-author">
+    <header class="scene-header">
+      <nav :aria-label="l('Herramientas de Characters', 'Characters tools')">
+        <a href="./">{{ l('Rig', 'Rig') }}</a>
+        <a href="?view=scene" aria-current="page">{{ l('Escena 3D', '3D Scene') }}</a>
+      </nav>
+      <span class="header-divider" />
+      <input class="title" :aria-label="l('Nombre de la escena', 'Scene name')" :value="project.document.name"
+        :placeholder="l('Sin título', 'Untitled')" maxlength="100" @change="rename">
+      <div class="header-actions">
+        <button class="icon" :aria-label="l('Deshacer', 'Undo')" :disabled="!past.length" @click="undo"><Undo2 /></button>
+        <button class="icon" :aria-label="l('Rehacer', 'Redo')" :disabled="!future.length" @click="redo"><Redo2 /></button>
+        <label class="file icon" :title="l('Abrir documento', 'Open document')"><FolderOpen /><input type="file" :aria-label="l('Abrir documento', 'Open document')" accept=".json,application/json" @change="openFile"></label>
+        <div class="menu">
+          <button :aria-expanded="menu === 'project'" @click="menu = menu === 'project' ? '' : 'project'"><Film />{{ l('Ejemplos', 'Examples') }}</button>
+          <div v-if="menu === 'project'" class="options">
+            <button @click="load(sampleProject('cinematic'), true)">{{ l('El observatorio', 'The observatory') }}</button>
+            <button @click="load(sampleProject('village'), true)">{{ l('El pueblo', 'The village') }}</button>
+            <button @click="load(sampleProject('empty'), true)">{{ l('Escena vacía', 'Empty scene') }}</button>
+          </div>
+        </div>
+        <a class="studio" href="./studio/">Stage Studio</a>
+        <button class="primary" @click="save"><Download />{{ l('Exportar Stage', 'Export Stage') }}</button>
+      </div>
+    </header>
+
+    <aside class="scene-tree" :aria-label="l('Objetos de la escena', 'Scene objects')">
+      <div class="panel-heading"><h2>{{ l('Escena', 'Scene') }}</h2>
+        <div class="menu">
+          <button class="icon" :aria-label="l('Añadir objeto', 'Add object')" :aria-expanded="menu === 'add'" @click="menu = menu === 'add' ? '' : 'add'"><Plus /></button>
+          <div v-if="menu === 'add'" class="options">
+            <button @click="addActor('minecraft')"><User />Minecraft</button>
+            <button @click="addActor('R15')"><User />Roblox R15</button>
+            <button @click="addActor('R6')"><User />Roblox R6</button>
+            <button v-for="kind in kinds" :key="kind" @click="addObject(kind)"><component :is="icons[kind]" />{{ objectName(kind) }}</button>
+          </div>
+        </div>
+      </div>
+      <div class="tree-content">
+        <button class="tree-row" :aria-pressed="selection.kind === 'camera'" @click="select({ kind: 'camera' })"><Video />{{ l('Cámara', 'Camera') }}</button>
+        <button class="tree-row" :aria-pressed="selection.kind === 'world'" @click="select({ kind: 'world' })"><Lightbulb />{{ l('Mundo', 'World') }}</button>
+        <p class="tree-label">{{ l('Actores', 'Actors') }} <small>{{ props.actors.length }}</small></p>
+        <button v-for="item in props.actors" :key="item.id" class="tree-row" :aria-pressed="item.id === currentId" @click="select({ kind: 'actor', id: item.id })">
+          <User /><span>{{ item.id }}</span><small>{{ rigName(item) }}</small>
+        </button>
+        <p class="tree-label">{{ l('Objetos', 'Objects') }} <small>{{ objects.length }}</small></p>
+        <button v-for="item in objects" :key="item.id" class="tree-row" :aria-pressed="item.id === currentId" @click="select({ kind: 'object', id: item.id })">
+          <component :is="icons[item.kind]" /><span>{{ item.id }}</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="scene-stage" :aria-busy="busy">
+      <div class="view-label"><span class="camera-label"><Video />{{ l('Cámara activa', 'Active camera') }}</span><span>3D · {{ project.document.width }} × {{ project.document.height }}</span></div>
+      <div ref="viewport" class="viewport" :style="{ '--frame-ratio': project.document.width / project.document.height }">
+        <canvas ref="canvas" :aria-label="l('Vista previa 3D', '3D preview')"
+          @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @lostpointercapture="pointerUp" />
+      </div>
+      <div class="view-help">
+        <span v-if="problem" role="alert">{{ problem }}</span>
+        <span v-else-if="busy">{{ l('Preparando la escena…', 'Preparing the scene…') }}</span>
+        <span v-else-if="selection.kind === 'camera'"><Rotate3d />{{ l('Arrastra para orbitar. Los cambios crean una clave.', 'Drag to orbit. Edits create a keyframe.') }}</span>
+        <span v-else-if="actor || selectedObject"><Waypoints />{{ l('Arrastra para mover la selección en X/Z.', 'Drag to move the selection in X/Z.') }}</span>
+      </div>
+    </main>
+
+    <aside class="scene-inspector" :aria-label="l('Inspector de escena', 'Scene inspector')">
+      <div class="panel-heading"><h2>{{ l('Inspector', 'Inspector') }}</h2><button v-if="actor || selectedObject" class="icon danger"
+        :aria-label="l('Quitar selección', 'Remove selected item')" @click="deleteItem"><Trash2 /></button></div>
+      <div v-if="selection.kind === 'camera'" class="inspector-content">
+        <p class="inspector-name"><Video />{{ l('Cámara', 'Camera') }}</p>
+        <fieldset v-for="side in (['from', 'to'] as const)" :key="side">
+          <legend>{{ side === 'from' ? l('Posición', 'Position') : l('Objetivo', 'Target') }}</legend>
+          <div class="coordinates">
+            <label v-for="axis in axes" :key="axis"><span>{{ names[axis] }}</span>
+              <input type="number" min="-500" max="500" step=".25" :aria-label="(side === 'from' ? l('Cámara', 'Camera') : l('Objetivo', 'Target')) + ' ' + names[axis]"
+                :value="pretty(shot[side][axis])" @change="updateNumeric($event, n => updateShotVector(side, axis, n), shot[side][axis])">
+            </label>
+          </div>
+        </fieldset>
+        <label class="field">{{ l('Campo de visión', 'Field of view') }}<input type="number" min="10" max="100" step="1" :value="pretty(shot.fov)"
+          @change="updateNumeric($event, n => keyShot({ fov: n }), shot.fov, 10, 100)"></label>
+        <label class="check-field"><input type="checkbox" :checked="!!cameraKey?.cut"
+          @change="remember(); keyShot({ cut: ($event.target as HTMLInputElement).checked })">{{ l('Corte a este plano', 'Cut to this shot') }}</label>
+      </div>
+      <div v-else-if="actor && path" class="inspector-content">
+        <p class="inspector-name"><User />{{ actor.id }} <small>{{ rigName(actor) }}</small></p>
+        <label class="field">{{ l('Rig', 'Rig') }}
+          <select :value="actor.look.kind === 'minecraft' ? 'minecraft' : actor.look.rig ?? 'R15'" @change="changeRig">
+            <option value="minecraft">Minecraft</option><option value="R15">Roblox R15</option><option value="R6">Roblox R6</option>
+          </select>
+        </label>
+        <fieldset>
+          <legend>{{ l('Transformación', 'Transform') }}</legend>
+          <div class="coordinates">
+            <label v-for="axis in worldFields.slice(0, 3)" :key="axis"><span>{{ axis.toUpperCase() }}</span>
+              <input type="number" min="-500" max="500" step=".25" :aria-label="l('Actor', 'Actor') + ' ' + axis.toUpperCase()"
+                :value="pretty(path[axis])" @change="updateNumeric($event, n => keyActor({ [axis]: n }), path![axis])">
+            </label>
+          </div>
+        </fieldset>
+        <label class="field">{{ l('Giro Y (°)', 'Yaw (°)') }}<input type="number" min="-720" max="720" step="5" :value="pretty(path.yaw)"
+          @change="updateNumeric($event, n => keyActor({ yaw: n }), path!.yaw, -720, 720)"></label>
+        <label class="field">{{ l('Movimiento', 'Motion') }}
+          <select :value="motion" @change="remember(); keyMotion(($event.target as HTMLSelectElement).value); track = 'motion'">
+            <option v-for="(preset, name) in presets" :key="name" :value="name">{{ t(preset.label as Message) }}</option>
+            <option v-for="name in Object.keys(actor.clips ?? {}).filter(name => !Object.hasOwn(presets, name))" :key="name" :value="name">{{ name }}</option>
+          </select>
+        </label>
+      </div>
+      <div v-else-if="selectedObject" class="inspector-content">
+        <p class="inspector-name"><component :is="icons[selectedObject.kind]" />{{ selectedObject.id }} <small>{{ objectName(selectedObject.kind) }}</small></p>
+        <fieldset v-for="field in transforms" :key="field">
+          <legend>{{ transformLabel(field) }}</legend>
+          <div class="coordinates">
+            <label v-for="axis in axes" :key="axis"><span>{{ names[axis] }}</span>
+              <input type="number" step=".25" :min="field === 'scale' ? .05 : -500" max="500" :aria-label="transformLabel(field) + ' ' + names[axis]"
+                :value="pretty(objectTransform(field)[axis])" @change="updateNumeric($event, n => objectAxis(field, axis, n), objectTransform(field)[axis], field === 'scale' ? .05 : -500)">
+            </label>
+          </div>
+        </fieldset>
+        <label class="field">{{ l('Color', 'Color') }}<input type="color" :value="selectedObject.color ?? '#ffffff'" @change="colorChanged"></label>
+        <label v-if="selectedObject.kind === 'light'" class="field">{{ l('Intensidad', 'Intensity') }}
+          <input type="number" min="0" max="100" step=".5" :value="selectedObject.intensity ?? 12"
+            @change="updateNumeric($event, n => { if (selectedObject) selectedObject.intensity = n }, selectedObject.intensity ?? 12, 0, 100)">
+        </label>
+      </div>
+      <div v-else class="inspector-content">
+        <p class="inspector-name"><Lightbulb />{{ l('Mundo', 'World') }}</p>
+        <div v-if="legacy" class="source-note">
+          <p>{{ l('Este proyecto conserva otro componente de render.', 'This project uses a different render component.') }}</p>
+          <button @click="refreshComponent">{{ l('Reemplazar por Characters actual', 'Replace with current Characters') }}</button>
+        </div>
+        <label class="field">{{ l('Entorno', 'Environment') }}<select :value="props.environment ?? ''" @change="roomChanged">
+          <option v-for="room in (['cinematic','village',''] as const)" :key="room" :value="room">{{ worldName(room) }}</option>
+        </select></label>
+        <label class="field">{{ l('Fondo', 'Background') }}<input type="color" :value="props.background ?? '#cfe0ea'" @change="colorChanged"></label>
+        <label v-for="{ key, es, en, min } in lightingFields" :key="key" class="field">{{ l(es, en) }}
+          <input type="number" :min="min" max="2" step=".05" :value="lighting[key] ?? 1"
+            @change="updateNumeric($event, n => { lighting[key] = n }, lighting[key] ?? 1, min, 2)"></label>
+        <template v-if="props.environment === 'cinematic'">
+          <label v-for="{ key, es, en } in vfxFields" :key="key" class="field">{{ l(es, en) }}
+            <input type="number" min="0" max="2" step=".05" :value="vfx[key] ?? 1"
+              @change="updateNumeric($event, n => { vfx[key] = n }, vfx[key] ?? 1, 0, 2)"></label>
+        </template>
+        <label class="field">{{ l('Duración (s)', 'Duration (s)') }}<input type="number" min="1" max="3600" step=".1" :value="duration / 1000" @change="durationChanged"></label>
+        <label class="check-field"><input type="checkbox" :checked="!!props.skeleton" @change="remember(); props.skeleton = ($event.target as HTMLInputElement).checked">{{ l('Mostrar huesos', 'Show bones') }}</label>
+      </div>
+    </aside>
+
+    <section class="timeline" :aria-label="l('Línea de tiempo 3D', '3D timeline')">
+      <div class="transport">
+        <button class="icon active" :aria-label="playing ? l('Pausar', 'Pause') : l('Reproducir', 'Play')" @click="playing = !playing"><Pause v-if="playing" /><Play v-else /></button>
+        <input type="number" min="0" :max="duration / 1000" step=".01" :aria-label="l('Tiempo (s)', 'Time (s)')" :value="seconds(time)"
+          @change="seek(($event.target as HTMLInputElement).valueAsNumber * 1000)">
+        <span>/ {{ seconds(duration) }} s</span>
+        <div v-if="actor" class="track-choice">
+          <button :aria-pressed="track === 'position'" @click="track = 'position'">{{ l('Trayectoria', 'Path') }}</button>
+          <button :aria-pressed="track === 'motion'" @click="track = 'motion'">{{ l('Acción', 'Action') }}</button>
+        </div>
+        <div v-if="canKey" class="key-actions">
+          <button :disabled="!!(selection.kind === 'camera' ? cameraKey : track === 'motion' ? motionKey : actorKey)" @click="addMark"><Plus />{{ l('Clave', 'Keyframe') }}</button>
+          <button class="icon danger" :disabled="!canDeleteKey" :aria-label="l('Quitar clave', 'Remove keyframe')" @click="deleteMark"><Trash2 /></button>
+        </div>
+        <p v-if="status" class="scene-status" role="status">{{ status }}</p>
+      </div>
+      <div class="ruler">
+        <input type="range" :aria-label="l('Buscar en la escena', 'Seek scene')" :style="{ '--filled': (time / duration * 100) + '%' }"
+          min="0" :max="duration" step="1" :value="time" @input="seek(($event.target as HTMLInputElement).valueAsNumber)">
+        <div class="ticks">
+          <button v-for="mark in marks" :key="mark.at" :style="{ left: (mark.at / duration * 100) + '%' }" class="diamond"
+            :aria-label="l('Clave en ', 'Keyframe at ') + seconds(mark.at) + ' s'" :aria-pressed="time === mark.at" @click="seek(mark.at)" />
+        </div>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.scene-author {
+  --focus: #68e0cb;
+  display: grid; height: 100dvh; min-height: 560px;
+  grid-template: auto minmax(0, 1fr) auto / minmax(180px, .75fr) minmax(320px, 4fr) minmax(235px, 1fr);
+  background: var(--ground); overflow: hidden;
+}
+.scene-header {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 8px 12px;
+  border-bottom: 1px solid var(--line); background: var(--panel);
+}
+nav { display: flex; gap: 2px; flex: none }
+nav a, .studio { color: var(--muted); padding: 6px 8px; text-decoration: none; border-radius: 4px; white-space: nowrap }
+nav a:hover, .studio:hover { background: var(--hover); color: var(--text) }
+nav [aria-current] { background: var(--raised); color: var(--focus); font-weight: 700 }
+.header-divider { width: 1px; height: 23px; background: var(--line); flex: none }
+.scene-header .title { flex: 1; min-width: 70px; background: transparent; border: 1px solid transparent; font-weight: 650 }
+.header-actions { display: flex; gap: 6px; align-items: center; flex: none }
+.primary { background: var(--focus); color: #112421 }
+.primary:hover:enabled { background: #a3efdf }
+.menu { position: relative; flex: none }
+.options {
+  position: absolute; z-index: 5; top: calc(100% + 6px); right: 0; min-width: 146px; padding: 4px; display: grid; gap: 2px;
+  border: 1px solid var(--line-strong); background: var(--panel); border-radius: 6px;
+}
+.options button { justify-content: start; background: transparent }
+.options button:hover { background: var(--hover) }
+.file { display: grid; place-items: center; width: 28px; height: 28px; position: relative; border-radius: 4px; color: var(--muted); cursor: pointer }
+.file:hover, .file:focus-within { background: var(--raised); color: var(--text) }
+.file:focus-within { outline: 2px solid var(--focus) }
+.file input { position: absolute; width: 100%; inset: 0; opacity: 0; cursor: pointer }
+.scene-tree, .scene-inspector { display: flex; flex-direction: column; min-height: 0; background: var(--panel) }
+.scene-tree { border-right: 1px solid var(--line) }
+.scene-inspector { border-left: 1px solid var(--line) }
+.panel-heading { min-height: 40px; padding: 4px 9px 4px 12px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line) }
+.tree-content { padding: 7px; overflow: auto; flex: 1 }
+.tree-row { width: 100%; justify-content: start; min-height: 30px; background: none; text-align: start; gap: 7px; padding-inline: 7px }
+.tree-row svg { color: var(--muted); width: 14px }
+.tree-row span { overflow: hidden; text-overflow: ellipsis; flex: 1 }
+.tree-row small { flex: none; font-size: 10px }
+.tree-row[aria-pressed=true] { background: var(--raised); color: var(--focus) }
+.tree-row[aria-pressed=true] svg { color: var(--focus) }
+.tree-label { display: flex; justify-content: space-between; color: var(--muted); font: 10px/1.4 'JetBrains Mono Variable', monospace; text-transform: uppercase; letter-spacing: .07em; padding: 13px 7px 5px }
+.tree-label small { font: inherit }
+.scene-stage { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; min-width: 0; margin: 0; background: #0e1114 }
+.view-label, .view-help { min-height: 36px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; color: #aeb6bd; font-size: 11px }
+.camera-label, .view-help span { display: inline-flex; align-items: center; gap: 6px }
+.camera-label svg, .view-help svg { width: 13px; height: 13px }
+.view-help { justify-content: center; text-align: center }
+.view-help [role=alert] { color: #ff9b83 }
+.viewport { display: grid; place-items: center; container-type: size; overflow: hidden; min-width: 0; min-height: 0 }
+.viewport canvas { width: min(100cqw, calc(100cqh * var(--frame-ratio))); height: min(100cqh, calc(100cqw / var(--frame-ratio))); aspect-ratio: var(--frame-ratio); display: block; touch-action: none; cursor: grab; background: #141b1c }
+.viewport canvas:active { cursor: grabbing }
+.inspector-content { overflow: auto; flex: 1; min-height: 0; padding: 10px 12px; display: flex; flex-direction: column; align-items: stretch; gap: 10px }
+.inspector-name { display: flex; align-items: center; gap: 6px; font-weight: 660; padding-bottom: 4px }
+.source-note { color: var(--muted); display: grid; gap: 6px; font-size: 12px }
+.source-note button { white-space: normal; padding-block: 4px }
+.inspector-name small { margin-left: auto; text-align: end }
+.field { display: grid; align-items: center; grid-template-columns: minmax(66px, auto) minmax(0, 1fr); gap: 6px; color: var(--muted) }
+.field input[type=number], .field select { width: 100%; min-width: 0; color: var(--text) }
+.field input[type=color] { justify-self: end }
+.check-field { display: flex; align-items: center; gap: 8px; color: var(--muted) }
+fieldset { border: 0; margin: 0; min-width: 0; padding: 0 }
+legend { display: block; color: var(--muted); margin-bottom: 4px; padding: 0 }
+.coordinates { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px }
+.coordinates label { position: relative; min-width: 0 }
+.coordinates span { position: absolute; pointer-events: none; z-index: 1; left: 5px; top: 8px; color: var(--muted); font-size: 10px }
+.coordinates input[type=number] { width: 100%; text-align: right; padding-left: 15px; padding-right: 5px }
+.timeline { grid-column: 1 / -1; border-top: 1px solid var(--line); background: var(--panel); min-height: 78px; display: grid; gap: 5px; padding: 6px 14px 10px }
+.transport { display: flex; align-items: center; gap: 6px; color: var(--muted); min-width: 0 }
+.transport .active { color: var(--focus) }
+.transport input[type=number] { width: 66px; color: var(--text) }
+.track-choice { display: flex; gap: 2px; margin-left: 5px }
+.track-choice button { min-height: 26px; padding: 0 6px; background: transparent }
+.track-choice button[aria-pressed=true] { background: var(--raised); color: var(--focus) }
+.key-actions { display: flex; align-items: center; gap: 3px; margin-left: 4px }
+.scene-status { font-size: 11px; margin-inline-start: auto; text-align: end }
+.ruler { display: grid; gap: 1px; margin-inline: 6px }
+.ruler > input[type=range] { width: 100%; height: 16px; --accent: var(--focus) }
+.ticks { position: relative; height: 13px; margin-inline: 6px }
+button.diamond { position: absolute; transform: translateX(-50%); width: 18px; height: 14px; padding: 0; min-height: 0; background: transparent }
+.diamond::before { content: ''; transform: rotate(45deg); width: 7px; height: 7px; border: 1px solid var(--muted); background: var(--panel) }
+.diamond[aria-pressed=true]::before, .diamond:hover::before { background: var(--focus); border-color: var(--focus) }
+.danger:hover:enabled { color: #ff9b83 }
+@media(max-width: 900px) {
+  .scene-author { grid-template-columns: minmax(132px, .75fr) minmax(260px, 3fr) minmax(188px, 1fr) }
+  .scene-header { gap: 6px }
+  .studio, .header-divider { display: none }
+}
+@media(max-width: 690px) {
+  .scene-author { height: auto; min-height: 100dvh; overflow: visible;
+    grid-template: auto minmax(230px, 42dvh) auto minmax(210px, auto) / minmax(100px, .7fr) minmax(0, 1fr) }
+  .scene-header { flex-wrap: wrap }
+  .scene-header .title { text-align: right }
+  .header-actions { justify-content: flex-end; width: 100% }
+  .scene-stage { grid-area: 2 / 1 / 3 / 3 }
+  .timeline { grid-row: 3; padding-inline: 7px }
+  .timeline .transport { flex-wrap: wrap }
+  .scene-tree { grid-area: 4 / 1 / 5 / 2 }
+  .scene-inspector { grid-area: 4 / 2 / 5 / 3 }
+  .tree-row small { display: none }
+  .scene-status { width: 100%; text-align: start }
+}
+</style>

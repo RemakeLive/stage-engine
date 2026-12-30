@@ -4,7 +4,7 @@ import { Bone, Download, FlipHorizontal2, FolderOpen, Move3d, Pause, Play, Plus,
 import { bake, chains, clampJoint, joints, limbs, limits, mirror, presets, sampleClip, samplePreset, toAngles, type Clip, type Frame, type Joint, type Limb, type Look, type Pose, type PresetName, type Vec3 } from './rig/index.ts'
 import { villageDocument } from './village-document.ts'
 import { charactersDocument } from './document.ts'
-import { t, type Message } from './i18n.ts'
+import { locale, t, type Message } from './i18n.ts'
 import { createViewport, handleOf, type Tool } from './viewport.ts'
 
 const labels: Record<Joint, Message> = {
@@ -205,7 +205,7 @@ onBeforeUnmount(() => { cancelAnimationFrame(request); removeEventListener('keyd
 <template>
   <div class="rig">
     <header>
-      <a href="../">Stage Engine</a><a href="./studio/">Stage Studio</a><h1>{{ t('Editor de rig') }}</h1>
+      <a href="../">Stage Engine</a><a href="./studio/">Stage Studio</a><a href="?view=scene">{{ locale === 'es' ? 'Escena 3D' : '3D Scene' }}</a><h1>{{ t('Editor de rig') }}</h1>
       <span class="spacer" />
       <button class="icon" :aria-label="t('Deshacer')" :title="t('Deshacer (Ctrl Z)')" :disabled="!past.length" @click="undo"><Undo2 /></button>
       <button class="icon" :aria-label="t('Rehacer')" :title="t('Rehacer (Ctrl Mayús Z)')" :disabled="!future.length" @click="redo"><Redo2 /></button>

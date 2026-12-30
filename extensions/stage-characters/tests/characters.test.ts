@@ -148,3 +148,24 @@ test('village story light, blocks and chapters are sampled at absolute times', a
   villageState(31000)
   expect(villageState(22000)).toEqual(middle)
 })
+
+test('3D scene sampling supports elevation, lens animation and hard cuts', async () => {
+  const { sampleActorPath, sampleShot, sampleCaption } = await import('../src/rig/scene.ts')
+  const actor: import('../src/rig/scene.ts').Actor = { id:'a', look:{kind:'minecraft'}, cues:[], path:[{at:0,x:0},{at:1000,x:4,z:2,y:6,yaw:90}] }
+  expect(sampleActorPath(actor,500)).toEqual({x:2,y:3,z:1,yaw:45})
+  const shots: import('../src/rig/scene.ts').Shot[] = [{at:0,from:[0,4,20],to:[0,3,0],fov:32},{at:1000,from:[4,4,20],to:[0,3,0],fov:40},{at:2000,from:[0,8,30],to:[0,3,0],fov:50,cut:true}]
+  expect(sampleShot(shots,500).fov).toBe(36)
+  expect(sampleShot(shots,1999).from).toEqual([4,4,20])
+  expect(sampleShot(shots,2000).from).toEqual([0,8,30])
+  expect(sampleShot([],0).from.every(Number.isFinite)).toBe(true)
+  expect(sampleCaption([{at:0,text:'First'},{at:1000,text:''}],1500)).toBe('')
+})
+
+test('reactive poses can be sampled without cloning Vue proxies', async () => {
+  const { reactive } = await import('vue')
+  const pinned = reactive({ pins: { armR: [1,2,3] as [number,number,number] } })
+  const frame = toFrame(pinned)
+  expect(frame.pins.armR).toEqual([1,2,3])
+  frame.pins.armR![0] = 9
+  expect(pinned.pins.armR[0]).toBe(1)
+})

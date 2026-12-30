@@ -32,3 +32,25 @@ document, then open it in the optional Characters Studio. The sample uses the
 existing Minecraft and Roblox rigs, joint clips, paths (including elevation),
 camera shots and an opt-in procedural 3D village. The story has Spanish captions
 and no audio. It does not alter the standard Stage editor or require game assets.
+
+### Scene authoring and cinematic sample
+
+Open the optional **3D Scene** workspace from the Characters rig editor. Author the
+scene independently of the 2D layer composition: select an actor or primitive,
+edit position/rotation/scale, add or remove objects and point lights, set camera
+position/target/FOV and cuts, select rig motion cues, and scrub the timeline.
+Lighting and effect controls preview using the same absolute-time renderer as export.
+
+**The Last Signal** is an original 40-second showcase with Minecraft/Roblox rigs,
+authored joint clips, moving cameras, an instanced observatory environment, animated
+sky, weather and portal effects. The stage-characters module exposes the world,
+scenery batch, effects and sampling APIs; the ordinary Stage editor remains independent.
+
+To compile a reproducible editable JSON and self-contained HTML sample after
+the core and extension builds, run this from the extension directory:
+
+```sh
+node scripts/preview-cinematic.mjs
+```
+
+No external textures, remote model assets or audio are required for this sample.

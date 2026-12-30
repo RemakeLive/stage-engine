@@ -1,5 +1,5 @@
 import { createApp } from 'vue'
 import './style.css'
-import RigEditor from './RigEditor.vue'
-
-createApp(RigEditor).mount('#app')
+const scene = new URLSearchParams(location.search).get('view') === 'scene'
+const editor = scene ? await import('./SceneEditor.vue') : await import('./RigEditor.vue')
+createApp(editor.default).mount('#app')

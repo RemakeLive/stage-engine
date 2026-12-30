@@ -57,7 +57,7 @@ export interface Frame { rotations: Record<Joint, THREE.Quaternion>; move: Vec3;
 
 export const toFrame = (pose: Pose): Frame => ({
   rotations: Object.fromEntries(joints.map(joint => [joint, toQuaternion(pose.joints?.[joint])])) as Frame['rotations'],
-  move: [...(pose.move ?? [0, 0, 0])], pins: structuredClone(pose.pins ?? {}),
+  move: [...(pose.move ?? [0, 0, 0])], pins: Object.fromEntries(Object.entries(pose.pins ?? {}).map(([limb, point]) => [limb, [...point]])),
 })
 
 const lerp = (a: Vec3, b: Vec3, amount: number) => a.map((value, i) => value + (b[i]! - value) * amount) as Vec3
