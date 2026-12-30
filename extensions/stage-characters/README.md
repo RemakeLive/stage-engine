@@ -82,3 +82,7 @@ node scripts/voxel-town.mjs /path/to/stage-assets/public/assets dist/voxel-town
 ```
 
 This creates an editable Stage JSON and a self-contained HTML, using only the catalog's GLBs plus the standard authoring primitives, rigs, camera tracks and atmosphere.
+
+### Editable structures
+
+Download a `.stage-prefab.json` from Stage Assets and use Add object → Import structure. A structure is inserted as a movable group of individually editable GLB parts with their original positions, rotations and scales. The file contains all required GLBs for offline use; a conventional combined GLB is also available from the catalog.

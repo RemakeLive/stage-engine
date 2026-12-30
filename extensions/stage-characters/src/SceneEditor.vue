@@ -8,6 +8,7 @@ import { compositorDocument } from './compositor-document.ts'
 import { cinematicDocument } from './cinematic-document.ts'
 import { villageDocument } from './village-document.ts'
 import { createShow, sampleActorPath, sampleShot, type Actor, type SceneObject, type Shot } from './rig/scene.ts'
+import { parsePrefab, instantiatePrefab } from './prefab.ts'
 import { sampleAtmosphere, type Atmosphere } from './rig/atmosphere.ts'
 import { sampleObject, descendants, encodeGLB, type TransformKey } from './rig/compositor.ts'
 import { presets } from './rig/presets.ts'
@@ -287,6 +288,21 @@ async function importModel(event:Event){
     select({kind:'object',id});menu.value=''
   } catch(error){status.value=error instanceof Error?error.message:String(error)}
 }
+async function importPrefab(event:Event){
+  const input=event.target as HTMLInputElement,file=input.files?.[0];input.value=''
+  if(!file)return
+  try{
+    if(file.size>MAX_PROJECT_BYTES)throw Error('Stage prefab exceeds 64 MiB')
+    const prefab=parsePrefab(JSON.parse(await file.text()))
+    const occupied=new Set([...props.value.actors,...objects.value].map(x=>x.id))
+    let index=1,root='structure-1',rows=instantiatePrefab(prefab,root,[0,0,4])
+    while(rows.some(row=>occupied.has(row.id))){root='structure-'+(++index);rows=instantiatePrefab(prefab,root,[0,0,4])}
+    if(objects.value.length+rows.length>MAX_SCENE_OBJECTS)throw Error('Maximum 2,048 objects')
+    if(new Blob([JSON.stringify(project.value.document,null,2),JSON.stringify(rows,null,2)]).size>MAX_PROJECT_BYTES-4096)throw Error('Stage project exceeds 64 MiB')
+    remember();objects.value.push(...rows);select({kind:'object',id:root});menu.value=''
+    status.value=l('Estructura importada y editable.','Editable structure imported.')
+  }catch(error){status.value=error instanceof Error?error.message:String(error)}
+}
 function duplicateObject(){
   if(!selectedObject.value||objects.value.length>=MAX_SCENE_OBJECTS)return
   const selected=selectedObject.value, ids=descendants(objects.value,selected.id)
@@ -515,7 +531,7 @@ function pointerUp(event: PointerEvent) {
             <button @click="addActor('minecraft')"><User />Minecraft</button>
             <button @click="addActor('R15')"><User />Roblox R15</button>
             <button @click="addActor('R6')"><User />Roblox R6</button>
-            <button v-for="kind in kinds" :key="kind" @click="addObject(kind)"><component :is="icons[kind]" />{{ objectName(kind) }}</button><label class="model-import">{{ l('Importar GLB','Import GLB') }}<input type="file" accept=".glb,model/gltf-binary" :aria-label="l('Importar GLB','Import GLB')" @change="importModel"></label>
+            <button v-for="kind in kinds" :key="kind" @click="addObject(kind)"><component :is="icons[kind]" />{{ objectName(kind) }}</button><label class="model-import">{{ l('Importar GLB','Import GLB') }}<input type="file" accept=".glb,model/gltf-binary" :aria-label="l('Importar GLB','Import GLB')" @change="importModel"></label><label class="model-import">{{l('Importar estructura','Import structure')}}<input type="file" accept=".json" :aria-label="l('Importar estructura','Import structure')" @change="importPrefab"></label>
           </div>
         </div>
       </div>
