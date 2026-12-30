@@ -40,3 +40,9 @@ test('GLB is portable; external resource references rejected',async()=>{
   const scene=new THREE.Scene(),compositor=createCompositor(scene),model:SceneObject={id:'m',kind:'model',position:[0,0,0],glb:encodeGLB(file)}
   await compositor.loadModels([model]);compositor.sync([model],0);expect(compositor.group.children).toHaveLength(1);compositor.dispose()
 })
+test('validates a 1,723-object independent hierarchy and rejects cycles',()=>{
+ const items:SceneObject[]=Array.from({length:1723},(_,i)=>({id:'o'+i,kind:'group',position:[0,0,0],...(i>0?{parent:'o'+(i-1)}:{})}))
+ expect(()=>validateHierarchy(items)).not.toThrow()
+ expect(descendants(items,'o0').size).toBe(1723)
+ items[0]!.parent='o1722';expect(()=>validateHierarchy(items)).toThrow()
+})

@@ -10,3 +10,5 @@ export * from './village.ts'
 export * from './cinematic-effects.ts'
 export * from './cinematic-environment.ts'
 export * from './compositor.ts'
+
+export * from './atmosphere.ts'

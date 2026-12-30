@@ -1,3 +1,4 @@
+import { MAX_SCENE_OBJECTS, MAX_PROJECT_BYTES } from '../../../playground/src/stage3d-storage.ts'
 import type { Layer, Scene, StageDocument } from '@remakelive/stage-engine'
 import type { Actor, SceneObject, SceneOptions, Shot } from './rig/scene.ts'
 import type { Vec3 } from './rig/pose.ts'
@@ -13,6 +14,8 @@ export interface AuthoringProps {
   background?: string
   environment?: Room
   skeleton?: boolean
+  atmosphere?: SceneOptions['atmosphere']
+  atmosphereKeys?: SceneOptions['atmosphereKeys']
   lighting?: SceneOptions['lighting']
   vfx?: SceneOptions['vfx']
   captions?: SceneOptions['captions']
@@ -24,6 +27,13 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 const vector = (value: unknown): value is Vec3 => Array.isArray(value) && value.length === 3 && value.every(finite)
 const inRange = (value: unknown, lo: number, hi: number) => finite(value) && value >= lo && value <= hi
 
+const atmosphereValue = (value: Record<string, unknown>, keyframe=false) => Object.entries(value).every(([key,v]) => {
+  if (key === 'at') return keyframe && finite(v)
+  if (key==='floor') return typeof v==='boolean'
+  if (['sky','horizon','fogColor','sunColor'].includes(key)) return typeof v==='string' && /^#[\da-f]{6}$/i.test(v)
+  return key==='sunPower' ? inRange(v,0,20) : ['fogNear','fogFar'].includes(key) && inRange(v,0,200)
+})
+
 /**
  * Only consume the typed scene data. Import never compiles or runs the document's
  * component source; other scene and layer data round-trips unchanged.
@@ -31,6 +41,7 @@ const inRange = (value: unknown, lo: number, hi: number) => finite(value) && val
 export function authoringProject(value: unknown): AuthoringProject {
   if (!object(value) || value.version !== 1 || (value.name !== undefined && typeof value.name !== 'string') || !inRange(value.width, 1, 16384) || !inRange(value.height, 1, 16384)
     || !object(value.components) || !Array.isArray(value.scenes)) throw new Error('project')
+  if (new Blob([JSON.stringify(value, null, 2)]).size > MAX_PROJECT_BYTES) throw new Error('Stage project exceeds 64 MiB')
   const document = value as unknown as StageDocument
   const scene = document.scenes.find(item => Array.isArray(item?.layers) && item.layers.some(layer => layer?.component === 'Characters'))
   const layer = scene?.layers.find(item => item?.component === 'Characters')
@@ -55,7 +66,7 @@ export function authoringProject(value: unknown): AuthoringProject {
         && inRange(cue.at, 0, scene.duration!) && typeof cue.play === 'string'
         && (Object.hasOwn(presets, cue.play) || object(actor.clips) && Object.hasOwn(actor.clips, cue.play))
         && (cue.fade === undefined || finite(cue.fade) && cue.fade >= 0) && (cue.speed === undefined || finite(cue.speed) && cue.speed > 0)))
-    || (p.objects !== undefined && (!Array.isArray(p.objects) || p.objects.length > 128 || !p.objects.every(item =>
+    || (p.objects !== undefined && (!Array.isArray(p.objects) || p.objects.length > MAX_SCENE_OBJECTS || !p.objects.every(item =>
       object(item) && typeof item.id === 'string' && item.id.length > 0 && item.id.length <= 100
       && objectKinds.includes(item.kind as SceneObject['kind']) && vector(item.position)
       && (item.rotation === undefined || vector(item.rotation)) && (item.scale === undefined || vector(item.scale) && item.scale.every(n => n > 0))
@@ -65,6 +76,7 @@ export function authoringProject(value: unknown): AuthoringProject {
       && (item.parent === undefined || typeof item.parent === 'string')
       && (item.visible === undefined || typeof item.visible === 'boolean')
       && (item.kind !== 'model' || typeof item.glb === 'string' && item.glb.length <= 12*1024*1024)
+      && (item.particle === undefined || object(item.particle) && inRange(item.particle.count,0,4096) && Number.isInteger(item.particle.count) && inRange(item.particle.speed,-10,10) && inRange(item.particle.spread,.1,100) && inRange(item.particle.size,.1,32))
       && (item.material === undefined || object(item.material) && Object.entries(item.material).every(([k,v]) => k === 'emissive' ? typeof v === 'string' && /^#[\da-f]{6}$/i.test(v) : k === 'emissiveIntensity' ? inRange(v,0,10) : ['roughness','metalness','opacity'].includes(k) && inRange(v,0,1)))
       && (item.keys === undefined || Array.isArray(item.keys) && item.keys.length <= 1024 && item.keys.every(key => object(key) && inRange(key.at,0,scene.duration!) && vector(key.position) && vector(key.rotation) && vector(key.scale) && key.scale.every(n=>n>0) && (key.interpolation===undefined || ['linear','smooth','hold'].includes(String(key.interpolation))))))))
     || ![undefined, '', 'village', 'cinematic'].includes(p.environment as Room | undefined)
@@ -73,6 +85,8 @@ export function authoringProject(value: unknown): AuthoringProject {
     || (p.captions !== undefined && (!Array.isArray(p.captions) || p.captions.length > 1024 || !p.captions.every(caption =>
       object(caption) && inRange(caption.at, 0, scene.duration!) && typeof caption.text === 'string')))
     || (p.vfx !== undefined && (!object(p.vfx) || Object.entries(p.vfx).some(([key, n]) => !['weather','portalStrength'].includes(key) || !inRange(n, 0, 2))))
+    || (p.atmosphere !== undefined && (!object(p.atmosphere) || !atmosphereValue(p.atmosphere)))
+    || (p.atmosphereKeys !== undefined && (!Array.isArray(p.atmosphereKeys) || p.atmosphereKeys.length > 1024 || !p.atmosphereKeys.every(key=>object(key)&&inRange(key.at,0,scene.duration!)&&atmosphereValue(key,true))))
     || (p.lighting !== undefined && (!object(p.lighting) || Object.entries(p.lighting).some(([key, n]) =>
       key === 'exposure' ? !inRange(n, .3, 2) : key === 'fill' ? !inRange(n, 0, 2) : key === 'fog' ? !inRange(n, .25, 2) : true)))) throw new Error('scene')
   const props = p as unknown as AuthoringProps
@@ -85,6 +99,7 @@ export function authoringProject(value: unknown): AuthoringProject {
   validateHierarchy(props.objects ?? [])
   for(const item of props.objects ?? []) { if(item.keys)bounded(item.keys); if(item.kind==='model')decodeGLB(item.glb!) }
   bounded(props.shots)
+  if(props.atmosphereKeys)bounded(props.atmosphereKeys)
   if (props.captions) bounded(props.captions)
   for (const actor of props.actors) {
     if (actor.path) bounded(actor.path)

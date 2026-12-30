@@ -2,9 +2,9 @@
 // The rig library arrives as the `stage-characters` module. This component only gives it the time of the layer.
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { onFrame, useLayer } from '@remakelive/stage-engine/component'
-import { createShow, villageCaption, sampleCaption, type Actor, type Shot, type SceneObject, type Lighting } from 'stage-characters'
+import { createShow, villageCaption, sampleCaption, type Actor, type Shot, type SceneObject, type Lighting, type Atmosphere, type AtmosphereKey } from 'stage-characters'
 
-const props = withDefaults(defineProps<{ actors: Actor[]; shots: Shot[]; background?: string; skeleton?: boolean; environment?: 'village' | 'cinematic'; lighting?: Lighting; objects?: SceneObject[]; captions?: Array<{at:number;text:string}>; vfx?: {weather?:number;portalStrength?:number} }>(), { background: '#cfe0ea', skeleton: false })
+const props = withDefaults(defineProps<{ actors: Actor[]; shots: Shot[]; background?: string; skeleton?: boolean; environment?: 'village' | 'cinematic'; lighting?: Lighting; atmosphere?: Atmosphere; atmosphereKeys?: AtmosphereKey[]; objects?: SceneObject[]; captions?: Array<{at:number;text:string}>; vfx?: {weather?:number;portalStrength?:number} }>(), { background: '#cfe0ea', skeleton: false })
 const layer = useLayer()
 const canvasRevision=ref(0)
 const surface = useTemplateRef<HTMLCanvasElement>('surface')
@@ -42,7 +42,7 @@ async function rebuild() {
 }
 onMounted(rebuild)
 // Stage's inspector may replace resolved props without remounting this layer.
-watch(() => [props.actors, props.shots, props.objects, props.background, props.skeleton, props.environment, props.lighting, props.vfx], rebuild, { deep: true, flush: 'post' })
+watch(() => [props.actors, props.shots, props.objects, props.background, props.skeleton, props.environment, props.lighting, props.vfx, props.atmosphere, props.atmosphereKeys], rebuild, { deep: true, flush: 'post' })
 onFrame(draw)
 watch(() => [layer.width, layer.height], () => {
   show.value?.resize(surface.value!.clientWidth, surface.value!.clientHeight)

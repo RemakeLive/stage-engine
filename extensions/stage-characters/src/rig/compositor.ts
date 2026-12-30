@@ -2,16 +2,16 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { Vec3 } from './pose.ts'
 
-export type ObjectKind = 'group' | 'box' | 'sphere' | 'cylinder' | 'cone' | 'plane' | 'torus' | 'light' | 'model'
+export type ObjectKind = 'group' | 'box' | 'sphere' | 'cylinder' | 'cone' | 'plane' | 'torus' | 'light' | 'model' | 'particles'
 export interface ObjectTransform { position: Vec3; rotation: Vec3; scale: Vec3 }
 export interface TransformKey extends ObjectTransform { at: number; interpolation?: 'linear' | 'smooth' | 'hold' }
 export interface SurfaceMaterial { roughness?: number; metalness?: number; emissive?: string; emissiveIntensity?: number; opacity?: number }
 export interface SceneObject {
   id: string; name?: string; kind: ObjectKind; parent?: string
   position: Vec3; scale?: Vec3; rotation?: Vec3; color?: string; intensity?: number; visible?: boolean
-  keys?: TransformKey[]; material?: SurfaceMaterial; glb?: string
+  keys?: TransformKey[]; material?: SurfaceMaterial; glb?: string; particle?: {count:number; speed:number; spread:number; size:number}
 }
-export const objectKinds: ObjectKind[] = ['group','box','sphere','cylinder','cone','plane','torus','light','model']
+export const objectKinds: ObjectKind[] = ['group','box','sphere','cylinder','cone','plane','torus','light','model','particles']
 export function sampleObject(item: SceneObject,time:number): ObjectTransform {
   const fallback = {position:item.position,rotation:item.rotation ?? [0,0,0] as Vec3,scale:item.scale ?? [1,1,1] as Vec3}
   const keys=item.keys??[]
@@ -30,19 +30,26 @@ export function sampleObject(item: SceneObject,time:number): ObjectTransform {
 export function validateHierarchy(objects: SceneObject[]) {
   const ids=new Map(objects.map(item=>[item.id,item]))
   if(ids.size!==objects.length)throw Error('Duplicate object ID')
+  const checked=new Set<string>()
   for(const item of objects){
     let cursor=item
-    const visited=new Set([item.id])
-    while(cursor.parent){
+    const visited=new Set<string>()
+    while(!checked.has(cursor.id)){
+      if(visited.has(cursor.id))throw Error('Invalid object hierarchy')
+      visited.add(cursor.id)
+      if(!cursor.parent)break
       const parent=ids.get(cursor.parent)
-      if(!parent || parent.kind!=='group' || visited.has(parent.id))throw Error('Invalid object hierarchy')
-      visited.add(parent.id);cursor=parent
+      if(!parent||parent.kind!=='group')throw Error('Invalid object hierarchy')
+      cursor=parent
     }
+    for(const id of visited)checked.add(id)
   }
 }
 export function descendants(objects: SceneObject[],id:string):Set<string>{
-  const result=new Set([id]);let changed=true
-  while(changed){changed=false;for(const obj of objects)if(obj.parent&&result.has(obj.parent)&&!result.has(obj.id)){result.add(obj.id);changed=true}}
+  const children=new Map<string,string[]>()
+  for(const item of objects)if(item.parent){const list=children.get(item.parent)??[];list.push(item.id);children.set(item.parent,list)}
+  const result=new Set<string>(),stack=[id]
+  while(stack.length){const key=stack.pop()!;if(result.has(key))continue;result.add(key);for(const child of children.get(key)??[])stack.push(child)}
   return result
 }
 
@@ -74,7 +81,7 @@ export function encodeGLB(bytes:ArrayBuffer) {
 function disposeMeshTree(root:THREE.Object3D) {
   const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>(),textures=new Set<THREE.Texture>()
   root.traverse(child=>{
-    if(child instanceof THREE.Mesh){geometries.add(child.geometry);for(const mat of Array.isArray(child.material)?child.material:[child.material])materials.add(mat)}
+    if(child instanceof THREE.Mesh || child instanceof THREE.Points){geometries.add(child.geometry);for(const mat of Array.isArray(child.material)?child.material:[child.material])materials.add(mat)}
     if(child instanceof THREE.Light)child.dispose()
   })
   for(const material of materials){for(const value of Object.values(material))if(value instanceof THREE.Texture)textures.add(value);material.dispose()}
@@ -89,6 +96,18 @@ function geometry(kind:ObjectKind):THREE.BufferGeometry{
     case 'torus':return new THREE.TorusGeometry(.35,.15,12,32)
     default:return new THREE.BoxGeometry()
   }
+}
+// A deterministic emitter, one draw call, no frame-dependent simulation.
+function particleNode(){
+  const count=4096, data=new Float32Array(count*3)
+  for(let i=0;i<count;i++){const rand=(k:number)=>{const n=Math.sin((i+1)*127.1+k*311.7)*43758.5453;return n-Math.floor(n)};data.set([rand(1),rand(2),rand(3)],i*3)}
+  const g=new THREE.BufferGeometry().setAttribute('position',new THREE.BufferAttribute(data,3))
+  const m=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+    uniforms:{t:{value:0},speed:{value:1},spread:{value:2},size:{value:4},tint:{value:new THREE.Color('#ffd77e')}},
+    vertexShader:'uniform float t,speed,spread,size; void main(){vec3 p=position; float phase=fract(p.y+t*speed); p=vec3((p.x-.5)*spread,phase*spread,(p.z-.5)*spread); vec4 mv=modelViewMatrix*vec4(p,1.); gl_Position=projectionMatrix*mv; gl_PointSize=clamp(size*16./max(1.,-mv.z),1.,32.);}',
+    fragmentShader:'uniform vec3 tint; void main(){float a=1.-smoothstep(.1,.5,length(gl_PointCoord-.5)); gl_FragColor=vec4(tint,a*.8);}'
+  })
+  const points=new THREE.Points(g,m);points.frustumCulled=false;return points
 }
 interface Entry {kind:ObjectKind; node:THREE.Object3D; glb?:string}
 export function createCompositor(scene:THREE.Scene){
@@ -120,7 +139,7 @@ export function createCompositor(scene:THREE.Scene){
       if(!entry||entry.kind!==item.kind){
         if(entry){for(const child of entry.node.children.slice())if(child.userData.stageObjectId)group.add(child);release(entry)}
         if(item.kind==='model')throw Error('Reload model assets before drawing')
-        const node=item.kind==='group'?new THREE.Group():item.kind==='light'?new THREE.PointLight('#fff',15,40,2):new THREE.Mesh(geometry(item.kind),new THREE.MeshStandardMaterial({roughness:.6,side:item.kind==='plane'?THREE.DoubleSide:THREE.FrontSide}))
+        const node=item.kind==='particles'?particleNode():item.kind==='group'?new THREE.Group():item.kind==='light'?new THREE.PointLight('#fff',15,40,2):new THREE.Mesh(geometry(item.kind),new THREE.MeshStandardMaterial({roughness:.6,side:item.kind==='plane'?THREE.DoubleSide:THREE.FrontSide}))
         if(node instanceof THREE.Mesh){node.castShadow=true;node.receiveShadow=true}
         node.userData.stageObjectId=item.id;entry={kind:item.kind,node};entries.set(item.id,entry)
       }
@@ -128,7 +147,11 @@ export function createCompositor(scene:THREE.Scene){
       const {node}=entry,transform=sampleObject(item,time)
       node.position.set(...transform.position);node.rotation.set(...transform.rotation.map(n=>n*Math.PI/180) as Vec3);node.scale.set(...transform.scale)
       node.visible=item.visible!==false
-      if(node instanceof THREE.Mesh){
+      if(node instanceof THREE.Points) {
+        const m=node.material as THREE.ShaderMaterial,p=item.particle
+        node.geometry.setDrawRange(0,Math.min(4096,Math.max(0,p?.count??256)))
+        m.uniforms.t!.value=time/1000;m.uniforms.speed!.value=p?.speed??.5;m.uniforms.spread!.value=p?.spread??3;m.uniforms.size!.value=p?.size??4;m.uniforms.tint!.value.set(item.color??'#ffd77e')
+      } else if(node instanceof THREE.Mesh){
         const m=node.material as THREE.MeshStandardMaterial, data=item.material
         m.color.set(item.color??'#d6c7ad');m.roughness=data?.roughness??.6;m.metalness=data?.metalness??0
         m.emissive.set(data?.emissive??'#000000');m.emissiveIntensity=data?.emissiveIntensity??0

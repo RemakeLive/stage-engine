@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { MAX_PROJECT_BYTES, MAX_SCENE_OBJECTS, readProject, writeProject, readHandoff, writeHandoff } from '../../../playground/src/stage3d-storage.ts'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { Box, Circle, Cylinder, Download, Copy, Layers, Eye, EyeOff, Shapes, Film, FolderOpen, Lightbulb, Pause, Play, Plus, Redo2, Rotate3d, Trash2, Undo2, User, Video, Waypoints } from '@lucide/vue'
 import type { StageDocument } from '@remakelive/stage-engine'
@@ -7,6 +8,7 @@ import { compositorDocument } from './compositor-document.ts'
 import { cinematicDocument } from './cinematic-document.ts'
 import { villageDocument } from './village-document.ts'
 import { createShow, sampleActorPath, sampleShot, type Actor, type SceneObject, type Shot } from './rig/scene.ts'
+import { sampleAtmosphere, type Atmosphere } from './rig/atmosphere.ts'
 import { sampleObject, descendants, encodeGLB, type TransformKey } from './rig/compositor.ts'
 import { presets } from './rig/presets.ts'
 import type { Vec3 } from './rig/pose.ts'
@@ -31,14 +33,26 @@ const sampleProject = (kind: ProjectKind) => {
   doc.scenes[0]!.layers[0]!.props = { actors: [], shots: [{ at: 0, from: [0, 7, 17], to: [0, 2, 0], fov: 42 }] }
   return doc
 }
-const bridgeKey='stage-3d:handoff'
-const start = () => {
-  if (new URLSearchParams(location.search).has('handoff')) {
-    try { const handoff=sessionStorage.getItem(bridgeKey); if(handoff){const doc=authoringProject(JSON.parse(handoff)).document;sessionStorage.removeItem(bridgeKey);return doc} } catch { /* Leave the saved scene untouched. */ }
-  }
-  try { return authoringProject(stored()).document } catch { return sampleProject('cinematic') }
+const project = shallowRef(prepare(sampleProject('cinematic')))
+const restoring = ref(true)
+async function restore() {
+  try {
+    if (new URLSearchParams(location.search).has('handoff')) {
+      const handoff = await readHandoff()
+      if (handoff) {
+        project.value = prepare(JSON.parse(handoff.snapshot))
+        await writeProject(persisted, snapshot(project.value.document))
+        await handoff.consume()
+        window.history.replaceState(null, '', '?view=scene')
+        return
+      }
+    }
+    const saved = await readProject(persisted)
+    const input = saved ? JSON.parse(saved) : stored()
+    if (input) project.value = prepare(input)
+  } catch { status.value = l('No se pudo recuperar el proyecto. Importa el JSON guardado.', 'Project recovery failed. Import your saved JSON.') }
+  finally { restoring.value = false }
 }
-const project = shallowRef(prepare(start()))
 const viewMode=ref<'camera'|'perspective'>('camera')
 const editorView=shallowRef<ReturnType<typeof sampleShot>>()
 const moveAxis=ref<'xz'|'x'|'y'|'z'>('xz')
@@ -60,16 +74,23 @@ const menu = ref('')
 const axes: readonly Axis[] = [0, 1, 2]
 const names = ['X', 'Y', 'Z'] as const
 const worldFields = ['x', 'y', 'z', 'yaw'] as const
-const kinds = ['group','box', 'sphere', 'cylinder','cone','plane','torus', 'light'] as const
+const kinds = ['group','box', 'sphere', 'cylinder','cone','plane','torus', 'light', 'particles'] as const
 const lightingFields = [
   { key: 'exposure', es: 'Exposición', en: 'Exposure', min: .3 },
   { key: 'fill', es: 'Luz de relleno', en: 'Fill light', min: 0 },
   { key: 'fog', es: 'Densidad de niebla', en: 'Fog density', min: .25 },
 ] as const
 const vfxFields = [{ key: 'weather', es: 'Clima', en: 'Weather' }, { key: 'portalStrength', es: 'Energía del portal', en: 'Portal energy' }] as const
-const icons = { group:Layers,box:Box,sphere:Circle,cylinder:Cylinder,cone:Shapes,plane:Shapes,torus:Circle,light:Lightbulb,model:Box }
+const icons = { group:Layers,box:Box,sphere:Circle,cylinder:Cylinder,cone:Shapes,plane:Shapes,torus:Circle,light:Lightbulb,model:Box,particles:Shapes }
 const duration = computed(() => project.value.scene.duration!)
 const props = computed(() => project.value.props)
+const atmosphere = computed(()=>sampleAtmosphere({...(props.value.background?{sky:props.value.background,horizon:props.value.background,fogColor:props.value.background}:{}),...props.value.atmosphere},props.value.atmosphereKeys??[],time.value))
+function setAtmosphere(update:Atmosphere) {
+  props.value.atmosphere??={}
+  props.value.atmosphereKeys??=[]
+  if(time.value===0 && props.value.atmosphereKeys.length===0)Object.assign(props.value.atmosphere,update)
+  else { if(!props.value.atmosphereKeys.length)props.value.atmosphereKeys.push({at:0,...sampleAtmosphere(props.value.atmosphere,[],0)});setKey(props.value.atmosphereKeys,{...atmosphere.value,...update,at:time.value}) }
+}
 const lighting = computed(() => props.value.lighting!)
 const vfx = computed(() => props.value.vfx!)
 const objects = computed(() => props.value.objects!)
@@ -83,19 +104,19 @@ const motionKey = computed(() => actor.value?.cues.find(row => row.at === time.v
 const actorKey = computed(() => actor.value?.path?.find(row => row.at === time.value))
 const motion = computed(() => actor.value?.cues.findLast(row => row.at <= time.value)?.play ?? actor.value?.cues[0]?.play ?? 'idle')
 const marks = computed(() => selection.value.kind === 'camera' ? props.value.shots
-  : actor.value ? (track.value === 'motion' ? actor.value.cues : actor.value.path ?? []) : selectedObject.value?.keys ?? [])
+  : selection.value.kind==='world' ? props.value.atmosphereKeys??[] : actor.value ? (track.value === 'motion' ? actor.value.cues : actor.value.path ?? []) : selectedObject.value?.keys ?? [])
 const objectKey = computed(() => selectedObject.value?.keys?.find(k=>k.at===time.value))
 const objectSample = computed(()=>selectedObject.value?sampleObject(selectedObject.value,time.value):undefined)
-const objectTree = computed(()=>{const out:Array<{item:SceneObject;depth:number}>=[];const visit=(parent:string|undefined,depth:number)=>{for(const item of objects.value.filter(x=>x.parent===parent)){out.push({item,depth});visit(item.id,depth+1)}};visit(undefined,0);return out})
+const objectTree = computed(()=>{const out:Array<{item:SceneObject;depth:number}>=[];const children=new Map<string|undefined,SceneObject[]>();for(const item of objects.value){const list=children.get(item.parent)??[];list.push(item);children.set(item.parent,list)}const visit=(parent:string|undefined,depth:number)=>{for(const item of children.get(parent)??[]){out.push({item,depth});visit(item.id,depth+1)}};visit(undefined,0);return out})
 const parentChoices = computed(()=>selectedObject.value?objects.value.filter(x=>x.kind==='group'&&!descendants(objects.value,selectedObject.value!.id).has(x.id)):[])
 const defaultSource = charactersSample.components.Characters!.source
 const legacy = computed(() => project.value.document.components.Characters!.source !== defaultSource)
-const canKey = computed(() => selection.value.kind === 'camera' || !!actor.value || !!selectedObject.value)
+const canKey = computed(() => selection.value.kind === 'camera' || selection.value.kind==='world' && props.value.environment!=='cinematic' || !!actor.value || !!selectedObject.value)
 const canDeleteKey = computed(() => selection.value.kind === 'camera'
   ? !!cameraKey.value && props.value.shots.length > 1
-  : selectedObject.value ? !!objectKey.value : track.value === 'motion' ? !!motionKey.value : !!actorKey.value)
+  : selection.value.kind==='world' ? !!props.value.atmosphereKeys?.some(k=>k.at===time.value) : selectedObject.value ? !!objectKey.value : track.value === 'motion' ? !!motionKey.value : !!actorKey.value)
 const worldName = (kind: Room) => kind === 'cinematic' ? l('Observatorio', 'Observatory') : kind === 'village' ? l('Pueblo', 'Village') : l('Estudio neutro', 'Neutral studio')
-const objectName = (kind: SceneObject['kind']) => ({ group:l('Grupo','Group'), model:l('Modelo','Model'), cone:l('Cono','Cone'), plane:l('Plano','Plane'), torus:l('Toro','Torus'), box: l('Caja', 'Box'), sphere: l('Esfera', 'Sphere'), cylinder: l('Cilindro', 'Cylinder'), light: l('Luz puntual', 'Point light') }[kind])
+const objectName = (kind: SceneObject['kind']) => ({ group:l('Grupo','Group'), model:l('Modelo','Model'), cone:l('Cono','Cone'), plane:l('Plano','Plane'), torus:l('Toro','Torus'), box: l('Caja', 'Box'), sphere: l('Esfera', 'Sphere'), cylinder: l('Cilindro', 'Cylinder'), light: l('Luz puntual', 'Point light'),particles:l('Partículas','Particles') }[kind])
 const rigName = (item: Actor) => item.look.kind === 'minecraft' ? 'Minecraft' : `Roblox ${item.look.rig ?? 'R15'}`
 const transforms = computed<Transform[]>(() => selectedObject.value?.kind === 'light' ? ['position'] : ['position', 'rotation', 'scale'])
 const transformLabel = (field: Transform) => ({ position: l('Posición', 'Position'), rotation: l('Rotación (°)', 'Rotation (°)'), scale: l('Escala', 'Scale') }[field])
@@ -149,7 +170,8 @@ async function rebuild() {
     }
   } finally { rebuilding = false }
 }
-onMounted(() => {
+onMounted(async () => {
+  await restore()
   alive = true; observer = new ResizeObserver(resize)
   if (viewport.value) observer.observe(viewport.value)
   void rebuild()
@@ -157,18 +179,23 @@ onMounted(() => {
 onBeforeUnmount(() => {
   alive = false; generation++; playing.value = false
   stopPlayback(); cancelFrame(); observer?.disconnect(); show?.dispose(); show = undefined
-  if (autoSave) clearTimeout(autoSave)
+  if (autoSave) { clearTimeout(autoSave); void persist() }
 })
 // Track structural changes only. Position/camera/lighting edits feed the live
 // renderer's same arrays and objects, without rebuilding the WebGL context.
 watch(project, () => { void rebuild() })
-watch(() => snapshot([props.value.environment, props.value.background, props.value.skeleton,
+watch(() => snapshot([props.value.environment, props.value.background, props.value.skeleton, !!props.value.atmosphere, !!props.value.atmosphereKeys,
   props.value.actors.map(a => [a.id, a.look]),props.value.objects?.filter(o=>o.kind==='model').map(o=>[o.id,o.glb])]), () => { void rebuild() })
 watch(() => project.value.document, () => {
   scheduleDraw()
+  if (restoring.value) return
   if (autoSave) clearTimeout(autoSave)
-  autoSave = setTimeout(() => { try { localStorage.setItem(persisted, snapshot(project.value.document)) } catch { /* Session only. */ } }, 200)
+  autoSave = setTimeout(() => { autoSave = undefined; void persist() }, 200)
 }, { deep: true })
+async function persist() {
+  try { await writeProject(persisted, snapshot(project.value.document)) }
+  catch { status.value = l('No se pudo autoguardar. Exporta JSON.', 'Autosave failed. Export JSON.') }
+}
 watch(time, scheduleDraw)
 watch([viewMode,editorView],scheduleDraw)
 function toggleView(){if(viewMode.value==='camera'){editorView.value={...shot.value,from:[...shot.value.from],to:[...shot.value.to]};viewMode.value='perspective'}else viewMode.value='camera'}
@@ -242,7 +269,7 @@ function addActor(kind: 'minecraft' | 'R15' | 'R6') {
   select({ kind: 'actor', id }); menu.value = ''
 }
 function addObject(kind: SceneObject['kind']) {
-  if (objects.value.length >= 128) return
+  if (objects.value.length >= MAX_SCENE_OBJECTS) { status.value='Maximum 2,048 objects'; return }
   remember()
   const id = addId(kind)
   objects.value.push({ id, kind, position: [0, kind === 'light' ? 5 : kind === 'group' ? 0 : .5, kind==='group'?0:4], color: kind === 'light' ? '#ffd9a2' : '#c18154', ...(kind === 'light' && { intensity: 12 }) })
@@ -250,19 +277,22 @@ function addObject(kind: SceneObject['kind']) {
 }
 async function importModel(event:Event){
   const input=event.target as HTMLInputElement,file=input.files?.[0];input.value=''
-  if(!file||objects.value.length>=128)return
+  if(!file||objects.value.length>=MAX_SCENE_OBJECTS)return
   try {
     if(file.size>8*1024*1024)throw Error('GLB > 8 MiB')
     const glb=encodeGLB(await file.arrayBuffer()),id=addId('model')
-    remember();objects.value.push({id,name:file.name.slice(0,100),kind:'model',position:[0,0,4],glb})
+    const candidate={id,name:file.name.slice(0,100),kind:'model' as const,position:[0,0,4] as Vec3,glb}
+    if(new Blob([JSON.stringify(project.value.document,null,2),JSON.stringify(candidate,null,2)]).size>MAX_PROJECT_BYTES-4096)throw Error('Stage project exceeds 64 MiB')
+    remember();objects.value.push(candidate)
     select({kind:'object',id});menu.value=''
   } catch(error){status.value=error instanceof Error?error.message:String(error)}
 }
 function duplicateObject(){
-  if(!selectedObject.value||objects.value.length>=128)return
+  if(!selectedObject.value||objects.value.length>=MAX_SCENE_OBJECTS)return
   const selected=selectedObject.value, ids=descendants(objects.value,selected.id)
   const children=objects.value.filter(x=>ids.has(x.id))
-  if(objects.value.length+children.length>128)return
+  if(objects.value.length+children.length>MAX_SCENE_OBJECTS)return
+  if(new Blob([JSON.stringify(project.value.document,null,2),JSON.stringify(children,null,2)]).size>MAX_PROJECT_BYTES-4096){status.value='Stage project exceeds 64 MiB';return}
   remember()
   const idMap=new Map<string,string>()
   for(const x of children){const id=addId(x.kind);idMap.set(x.id,id);objects.value.push({...JSON.parse(JSON.stringify(x)),id})}
@@ -276,9 +306,9 @@ function keyObject(change: Partial<TransformKey> = {}){
   if(!item.keys.length&&time.value>0)item.keys.push({at:0,position:[...item.position],rotation:[...(item.rotation??[0,0,0])],scale:[...(item.scale??[1,1,1])]})
   setKey(item.keys,{at:time.value,position:[...objectSample.value.position], rotation:[...objectSample.value.rotation],scale:[...objectSample.value.scale],...objectKey.value,...change})
 }
-function openStudio(){
+async function openStudio(){
   if(legacy.value){select({kind:'world'});status.value=l('Actualiza el componente antes de continuar.','Update the component before continuing.');return}
-  try{sessionStorage.setItem(bridgeKey,snapshot(project.value.document));location.href='./studio/?stage3d=1'}catch{status.value=l('No se pudo transferir el proyecto. Exporta JSON.','Project transfer failed. Export JSON.')}
+  try{await writeHandoff(snapshot(project.value.document));location.href='./studio/?stage3d=1'}catch{status.value=l('No se pudo transferir el proyecto. Exporta JSON.','Project transfer failed. Export JSON.')}
 }
 
 function changeRig(event: Event) {
@@ -319,6 +349,7 @@ function addMark() {
   if (!canKey.value) return
   remember()
   if (selection.value.kind === 'camera') keyShot()
+  else if(selection.value.kind==='world'){props.value.atmosphereKeys??=[];setKey(props.value.atmosphereKeys,{...atmosphere.value,at:time.value})}
   else if (selectedObject.value) keyObject()
   else if (track.value === 'motion') keyMotion()
   else keyActor()
@@ -327,6 +358,7 @@ function deleteMark() {
   if (!canDeleteKey.value) return
   remember()
   if (selection.value.kind === 'camera') removeKey(props.value.shots, time.value)
+  else if(selection.value.kind==='world')removeKey(props.value.atmosphereKeys!,time.value)
   else if(selectedObject.value)removeKey(selectedObject.value.keys!,time.value)
   else if (track.value === 'motion') removeKey(actor.value!.cues, time.value)
   else removeKey(actor.value!.path!, time.value)
@@ -343,6 +375,11 @@ function updateShotVector(side: 'from' | 'to', axis: Axis, value: number) {
   const copy: Vec3 = [...shot.value[side]]
   copy[axis] = value
   keyShot({ [side]: copy })
+}
+function updateParticle(field:'count'|'speed'|'spread'|'size',event:Event) {
+  if(!selectedObject.value)return
+  const item=selectedObject.value,defaults={count:256,speed:.5,spread:3,size:4},min={count:0,speed:-10,spread:.1,size:.1},max={count:4096,speed:10,spread:100,size:32}
+  updateNumeric(event,n=>{item.particle??={...defaults};item.particle[field]=field==='count'?Math.round(n):n},item.particle?.[field]??defaults[field],min[field],max[field])
 }
 function objectTransform(field: Transform) {
   return objectSample.value?.[field] ?? (field === 'scale' ? [1, 1, 1] : [0, 0, 0]) as Vec3
@@ -368,7 +405,7 @@ function colorChanged(event: Event) {
   else props.value.background = value
 }
 function durationChanged(event: Event) {
-  const maxKey = [...props.value.shots, ...props.value.captions ?? [], ...objects.value.flatMap(x=>x.keys??[])].reduce((latest, item) => Math.max(latest, item.at), 1000)
+  const maxKey = [...props.value.shots, ...props.value.captions ?? [], ...props.value.atmosphereKeys ?? [], ...objects.value.flatMap(x=>x.keys??[])].reduce((latest, item) => Math.max(latest, item.at), 1000)
   const minDuration = props.value.actors.reduce((latest, actor) => [...actor.cues, ...actor.path ?? []]
     .reduce((limit, key) => Math.max(limit, key.at), latest), maxKey)
   updateNumeric(event, value => { project.value.scene.duration = Math.round(value * 1000); time.value = Math.min(time.value, duration.value) }, duration.value / 1000, minDuration / 1000, 3600)
@@ -379,6 +416,7 @@ function save() {
     status.value = l('Reemplaza el componente de render antes de exportar para conservar las ediciones 3D.', 'Replace the render component before exporting to preserve the 3D edits.')
     return
   }
+  if(new Blob([JSON.stringify(project.value.document,null,2)]).size>MAX_PROJECT_BYTES){status.value='Stage project exceeds 64 MiB';return}
   const name = (project.value.document.name ?? 'scene').normalize('NFKD').replace(/[^\w -]/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'scene'
   const download = document.createElement('a')
   download.href = URL.createObjectURL(new Blob([JSON.stringify(project.value.document, null, 2)], { type: 'application/json' }))
@@ -392,7 +430,7 @@ async function openFile(event: Event) {
   input.value = ''
   if (!file) return
   try {
-    if (file.size > 12 * 1024 * 1024) throw new Error()
+    if (file.size > MAX_PROJECT_BYTES) throw new Error()
     load(JSON.parse(await file.text()), true)
   } catch { status.value = l('El archivo no contiene una escena de Characters compatible.', 'The file does not contain a compatible Characters scene.') }
 }
@@ -464,7 +502,7 @@ function pointerUp(event: PointerEvent) {
             <button @click="load(sampleProject('empty'), true)">{{ l('Escena vacía', 'Empty scene') }}</button>
           </div>
         </div>
-        <button class="studio" @click="openStudio">Stage Studio ↗</button>
+        <button class="studio" :disabled="restoring" @click="openStudio">Stage Studio ↗</button>
         <button class="primary" @click="save"><Download />{{ l('Exportar Stage', 'Export Stage') }}</button>
       </div>
     </header>
@@ -569,10 +607,13 @@ function pointerUp(event: PointerEvent) {
         </fieldset>
         <template v-if="selectedObject.kind !== 'group' && selectedObject.kind !== 'model'">
         <label class="field">{{ l('Color', 'Color') }}<input type="color" :value="selectedObject.color ?? '#ffffff'" @change="colorChanged"></label>
-        <template v-if="selectedObject.kind !== 'light'">
+        <template v-if="selectedObject.kind !== 'light' && selectedObject.kind !== 'particles'">
           <label v-for="field in (['roughness','metalness','opacity','emissiveIntensity'] as const)" :key="field" class="field">{{ {roughness:l('Rugosidad','Roughness'),metalness:l('Metal','Metalness'),opacity:l('Opacidad','Opacity'),emissiveIntensity:l('Emisión','Emission')}[field] }}<input type="number" min="0" :max="field==='emissiveIntensity'?10:1" step=".05" :value="selectedObject.material?.[field] ?? (field==='roughness'?.6:field==='opacity'?1:0)" @change="updateNumeric($event,n=>{if(selectedObject){selectedObject.material??={};selectedObject.material[field]=n}},selectedObject.material?.[field]??(field==='roughness'?.6:field==='opacity'?1:0),0,field==='emissiveIntensity'?10:1)"></label>
           <label class="field">{{ l('Color emisión','Emission color') }}<input type="color" :value="selectedObject.material?.emissive??'#000000'" @change="remember();selectedObject.material??={};selectedObject.material.emissive=($event.target as HTMLInputElement).value"></label>
         </template></template>
+        <template v-if="selectedObject.kind==='particles'">
+          <label v-for="field in (['count','speed','spread','size'] as const)" :key="field" class="field">{{ {count:l('Cantidad','Count'),speed:l('Velocidad','Speed'),spread:l('Dispersión','Spread'),size:l('Tamaño','Size')}[field] }}<input type="number" :step="field==='count'?1:.1" :value="selectedObject.particle?.[field]??{count:256,speed:.5,spread:3,size:4}[field]" @change="updateParticle(field,$event)"></label>
+        </template>
         <label v-if="objectKey" class="field">{{ l('Interpolación','Interpolation') }}<select :value="objectKey.interpolation??'linear'" @change="remember();keyObject({interpolation:($event.target as HTMLSelectElement).value as TransformKey['interpolation']})"><option value="linear">Linear</option><option value="smooth">Smooth</option><option value="hold">Hold</option></select></label>
         <label v-if="selectedObject.kind === 'light'" class="field">{{ l('Intensidad', 'Intensity') }}
           <input type="number" min="0" max="100" step=".5" :value="selectedObject.intensity ?? 12"
@@ -596,6 +637,12 @@ function pointerUp(event: PointerEvent) {
           <label v-for="{ key, es, en } in vfxFields" :key="key" class="field">{{ l(es, en) }}
             <input type="number" min="0" max="2" step=".05" :value="vfx[key] ?? 1"
               @change="updateNumeric($event, n => { vfx[key] = n }, vfx[key] ?? 1, 0, 2)"></label>
+        </template>
+        <template v-if="props.environment !== 'cinematic'">
+          <p class="tree-label">{{ l('Atmósfera · animable','Atmosphere · keyframed') }}</p>
+          <label v-for="field in (['sky','horizon','fogColor','sunColor'] as const)" :key="field" class="field">{{ {sky:l('Cielo','Sky'),horizon:l('Horizonte','Horizon'),fogColor:l('Color niebla','Fog color'),sunColor:l('Color sol','Sun color')}[field] }}<input type="color" :value="atmosphere[field]" @change="remember();setAtmosphere({[field]:($event.target as HTMLInputElement).value})"></label>
+          <label v-for="field in (['fogNear','fogFar','sunPower'] as const)" :key="field" class="field">{{ {fogNear:l('Inicio niebla','Fog start'),fogFar:l('Fin niebla','Fog end'),sunPower:l('Potencia sol','Sun power')}[field] }}<input type="number" min="0" :max="field==='sunPower'?20:200" step=".1" :value="pretty(atmosphere[field])" @change="updateNumeric($event,n=>setAtmosphere({[field]:n}),atmosphere[field],0,field==='sunPower'?20:200)"></label>
+          <label class="check-field"><input type="checkbox" :checked="atmosphere.floor" @change="remember();setAtmosphere({floor:($event.target as HTMLInputElement).checked})">{{l('Suelo por defecto','Default floor')}}</label>
         </template>
         <label class="field">{{ l('Duración (s)', 'Duration (s)') }}<input type="number" min="1" max="3600" step=".1" :value="duration / 1000" @change="durationChanged"></label>
         <label class="check-field"><input type="checkbox" :checked="!!props.skeleton" @change="remember(); props.skeleton = ($event.target as HTMLInputElement).checked">{{ l('Mostrar huesos', 'Show bones') }}</label>

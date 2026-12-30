@@ -1,3 +1,4 @@
+import { createAtmosphere, sampleAtmosphere, type Atmosphere, type AtmosphereKey } from './atmosphere.ts'
 import * as THREE from 'three'
 import { createCompositor, type SceneObject } from './compositor.ts'
 export type { SceneObject } from './compositor.ts'
@@ -22,6 +23,7 @@ export interface Lighting { exposure?: number; fill?: number; fog?: number }
 export interface SceneOptions {
   actors: Actor[]; shots: Shot[]; background?: string; skeleton?: boolean
   environment?: 'village' | 'cinematic'; lighting?: Lighting; objects?: SceneObject[]
+  atmosphere?: Atmosphere; atmosphereKeys?: AtmosphereKey[]
   captions?: Array<{ at: number; text: string }>
   vfx?: { weather?: number; portalStrength?: number }
 }
@@ -112,7 +114,7 @@ export function createWorld(canvas: HTMLCanvasElement, background = '#cfe0ea') {
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true
   scene.add(new THREE.HemisphereLight('#ffffff', '#93a58f', 2.1), sun, floor)
   return {
-    renderer, scene, camera, floor,
+    renderer, scene, camera, floor, sun,
     resize(width: number, height: number, ratio = 1) { renderer.setPixelRatio(ratio); renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix() },
     render() { renderer.render(scene, camera) },
     dispose() { map.dispose(); floor.geometry.dispose(); floor.material.dispose(); sun.shadow.dispose(); renderer.dispose() },
@@ -120,7 +122,7 @@ export function createWorld(canvas: HTMLCanvasElement, background = '#cfe0ea') {
 }
 
 /** Every actor, path and camera at an absolute time. */
-export async function createShow(canvas: HTMLCanvasElement, { actors, shots, background, skeleton = false, environment, lighting, objects = [], vfx }: SceneOptions) {
+export async function createShow(canvas: HTMLCanvasElement, { actors, shots, background, skeleton = false, environment, lighting, objects = [], vfx, atmosphere, atmosphereKeys }: SceneOptions) {
   const cast: Array<{ actor: Actor; character: Character }> = []
   // A failed asset must release any previously loaded actor.
   try { for (const actor of actors) cast.push({ actor, character: await Character.load(actor.look) }) }
@@ -147,6 +149,8 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
       world.floor.visible = false
       world.renderer.toneMapping = THREE.ACESFilmicToneMapping
     }
+    const sky = !cinematic && (atmosphere || atmosphereKeys) ? createAtmosphere(world.scene) : undefined
+    if (sky) owned.push(sky.dispose)
     const primitives = createCompositor(world.scene)
     owned.push(primitives.dispose)
     await primitives.loadModels(objects)
@@ -193,6 +197,11 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
         hemi.intensity = baseFill
         if (fog) { fog.near=fogNear; fog.far=fogFar }
         village?.draw(time); cinematic?.draw(time); effects?.draw(time, vfx)
+        if (sky) {
+          const look = sampleAtmosphere({...(background?{sky:background,horizon:background,fogColor:background}:{}),...atmosphere},atmosphereKeys??[],time)
+          sky.draw(look,world.camera);world.floor.visible=look.floor;world.sun.color.set(look.sunColor);world.sun.intensity=look.sunPower
+          if(fog){fog.color.set(look.fogColor);fog.near=look.fogNear;fog.far=Math.max(look.fogNear+.1,look.fogFar)}
+        }
         primitives.sync(objects,time)
         if (!cinematic) world.renderer.toneMapping = lighting?.exposure === undefined || lighting.exposure === 1 ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping
         world.renderer.toneMappingExposure = lighting?.exposure ?? 1

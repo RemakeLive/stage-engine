@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { writeHandoff, readHandoff, writeProject, readProject } from './stage3d-storage.ts'
 import { t, locale, setLocale, type Locale, type Message } from './i18n.ts'
 import { ChevronDown, Clock3, Download, FilePlus2, FolderOpen, Keyboard, Layers, LibraryBig, Moon, AudioLines, Volume2, VolumeX, Redo2, Save, SlidersHorizontal, Sun, Undo2, X, Zap, Eye } from '@lucide/vue'
 import { ChevronUp, Check, Pencil, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from '@lucide/vue'
@@ -57,7 +58,7 @@ async function openStage3d(){
   if(!canEdit3d.value || hasDrafts.value)return
   try {
     const project=await studio.currentProject()
-    sessionStorage.setItem('stage-3d:handoff',JSON.stringify(project))
+    await writeHandoff(JSON.stringify(project))
     location.href=new URL('../?view=scene&handoff=1',location.href).href
   } catch { say('No se pudo guardar. Usa Proyecto → Guardar como JSON.') }
 }
@@ -103,6 +104,8 @@ const inSequence = computed(() => !!document.value.sequence?.scenes.includes(sel
 const playing = computed(() => !!state.value?.playing && !state.value.ended)
 let pendingSave: { source: StageDocument; file: StageDocument } | undefined
 let savedSnapshot: string | null = null
+let optionalSave = Promise.resolve()
+let optionalTabKey: string | null = null
 let timer: ReturnType<typeof setTimeout> | undefined
 let noticeTimer: ReturnType<typeof setTimeout>
 let unbind = () => {}
@@ -204,6 +207,22 @@ function store(project: StageDocument, source: StageDocument) {
   saved.value = false
   try {
     const snapshot = JSON.stringify(project)
+    if (stage3d) {
+      optionalSave = optionalSave.then(async () => {
+        const current = await readProject(storage)
+        if (optionalTabKey || ((current??null)!==savedSnapshot && current!==snapshot)) {
+          optionalTabKey ??= storage+':tab:'+crypto.randomUUID()
+          await writeProject(optionalTabKey,snapshot)
+          sessionStorage.setItem(storage+':tab-key',optionalTabKey)
+          saveConflict.value='saved'
+        } else {
+          await writeProject(storage,snapshot)
+          savedSnapshot=snapshot
+          saved.value=source===document.value
+        }
+      }).catch(()=>say('No se pudo guardar. Usa Proyecto → Guardar como JSON.'))
+      return
+    }
     const shared = localStorage.getItem(storage)
     // A stale tab can keep editing and recovering its own copy without replacing the shared one.
     if (saveConflict.value || (shared !== savedSnapshot && shared !== snapshot)) {
@@ -351,12 +370,14 @@ onMounted(async () => {
   try { tabSnapshot = sessionStorage.getItem(storage) } catch { /* The shared autosave is still available. */ }
   if (tabSnapshot) saveConflict.value = 'saved'
   try { stored = JSON.parse(tabSnapshot ?? savedSnapshot ?? 'null') } catch { say('No se pudo leer el proyecto guardado.') }
+  if (stage3d) { try { savedSnapshot=(await readProject(storage))??null; optionalTabKey=sessionStorage.getItem(storage+':tab-key'); const saved=optionalTabKey?await readProject(optionalTabKey):savedSnapshot; if (saved) stored = JSON.parse(saved); if(optionalTabKey)saveConflict.value='saved' } catch { say('No se pudo leer el proyecto guardado.') } }
   let incoming: StageDocument | undefined
+  let transfer: Awaited<ReturnType<typeof readHandoff>>
   if (stage3d && new URLSearchParams(location.search).has('stage3d')) {
-    try { const handoff=sessionStorage.getItem('stage-3d:handoff'); if(handoff)incoming=JSON.parse(handoff) } catch { /* Keep local saved copy. */ }
+    try { transfer=await readHandoff(); if(transfer)incoming=JSON.parse(transfer.snapshot) } catch { say('No se pudo leer el proyecto guardado.') }
   }
   if (incoming && await run('set_document',{document:incoming})) {
-    sessionStorage.removeItem('stage-3d:handoff')
+    try { const snapshot=JSON.stringify(studio.projectFile()); await writeProject(optionalTabKey??storage,snapshot); if(!optionalTabKey)savedSnapshot=snapshot; await transfer?.consume() } catch { say('No se pudo guardar. Usa Proyecto → Guardar como JSON.') }
     history.replaceState(null,'',location.pathname)
     store(studio.projectFile(),document.value)
   }

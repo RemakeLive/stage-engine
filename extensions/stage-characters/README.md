@@ -66,3 +66,9 @@ Open `/stage-3d/` in the optional assembled site, or choose **Stage 3D** from an
 - SDK: `createCompositor(scene)`, `SceneObject`, `sampleObject`, `encodeGLB` and `validateHierarchy`. The future asset catalog can emit these records without a runtime dependency on its website.
 
 The stage-characters extension remains the optional implementation; the public compositor name is Stage 3D. The asset catalog is deliberately not bundled. This is an experimental branch, not a production deployment.
+
+### Stage 3D scene scale and atmosphere
+
+The generic compositor supports up to 2,048 editable objects, a 64 MiB exported JSON budget and 8 MiB per embedded GLB. The editor and optional Studio exchange documents through IndexedDB, with only a small tab-local handoff token in session storage. Export JSON for portable backups.
+
+Select World to add a gradient sky, fog range/color, sunlight and floor visibility. Changes at nonzero timeline positions create atmosphere keys. Select Add object → Particles to create an absolute-time GPU emitter, with count, speed, spread and size controls. Its position and scale use the same transform tracks as other objects. Legacy cinematic presets retain their original lighting.
