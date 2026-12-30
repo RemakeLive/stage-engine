@@ -166,6 +166,7 @@ test('visual, Vue, JSON and CLI edits survive reload, component rename, save and
   await apply.click()
   await expect(left).toHaveText('Caja 18 #225588')
   await file.selectOption('document.json')
+  await call('update_layer', { ...target, changes: {}, index: 1 })
   const dialogs: string[] = []
   page.on('dialog', async dialog => { dialogs.push(dialog.message()); await dialog.accept() })
   await apply.click()
@@ -175,8 +176,8 @@ test('visual, Vue, JSON and CLI edits survive reload, component rename, save and
   const expected = await call('get_document', { sources: true })
   expect(expected.components.Tile).toEqual({ source: template, controls: updated })
   expect(expected.scenes[0].layers).toEqual([
-    { id: 'left', component: 'Tile', props: { gap: 24, ink: '#225588' } },
     { id: 'right', component: 'Tile', x: 300 },
+    { id: 'left', component: 'Tile', props: { gap: 24, ink: '#225588' } },
   ])
   await page.getByRole('button', { name: 'Proyecto', exact: true }).click()
   const [json] = await Promise.all([page.waitForEvent('download'), page.getByText('Guardar como JSON', { exact: true }).click()])
