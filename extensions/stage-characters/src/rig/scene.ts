@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { createVillage } from './village.ts'
 import { sampleCues, type Clip, type Cue } from './clip.ts'
 import { Character, type Look } from './character.ts'
 import { limbs, parents, type Joint, type Vec3 } from './pose.ts'
@@ -9,8 +10,8 @@ export interface Actor {
   look: Look
   cues: Cue[]
   clips?: Record<string, Clip>
-  /** Places on the floor over time, in ms. The actor turns to `yaw` degrees; 0 faces the camera. */
-  path?: Array<{ at: number; x: number; z?: number; yaw?: number }>
+  /** Places over time, in ms; y is elevation above the floor. The actor turns to `yaw` degrees; 0 faces the camera. */
+  path?: Array<{ at: number; x: number; z?: number; y?: number; yaw?: number }>
 }
 export interface Shot { at: number; from: Vec3; to: Vec3 }
 
@@ -96,9 +97,10 @@ export function createWorld(canvas: HTMLCanvasElement, background = '#cfe0ea') {
 }
 
 /** Every actor, path and camera at an absolute time. */
-export async function createShow(canvas: HTMLCanvasElement, { actors, shots, background, skeleton = false }: { actors: Actor[]; shots: Shot[]; background?: string; skeleton?: boolean }) {
+export async function createShow(canvas: HTMLCanvasElement, { actors, shots, background, skeleton = false, environment }: { actors: Actor[]; shots: Shot[]; background?: string; skeleton?: boolean; environment?: 'village' }) {
   const cast = await Promise.all(actors.map(async actor => ({ actor, character: await Character.load(actor.look) })))
   const world = createWorld(canvas, background)
+  const village = environment === 'village' ? createVillage(world.scene) : undefined
   const views = skeleton ? cast.map(({ character }) => new SkeletonView(character)) : []
   world.scene.add(...cast.map(({ character }) => character.object), ...views.map(view => view.object))
   return {
@@ -106,8 +108,8 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
     draw(time: number) {
       for (const { actor, character } of cast) {
         const { frame, active } = sampleCues(actor.cues, time, actor.clips, character.reach)
-        const [x, z, yaw] = between(actor.path?.length ? actor.path : [{ at: 0, x: 0 }], time, row => [row.x, row.z ?? 0, row.yaw ?? 0])
-        character.object.position.set(x!, 0, z!)
+        const [x, z, yaw, y] = between(actor.path?.length ? actor.path : [{ at: 0, x: 0 }], time, row => [row.x, row.z ?? 0, row.yaw ?? 0, row.y ?? 0])
+        character.object.position.set(x!, y!, z!)
         character.object.rotation.y = yaw! * Math.PI / 180
         character.pose(frame, { prop: active && (actor.clips?.[active.play] ?? presets[active.play as PresetName]).prop })
       }
@@ -115,8 +117,9 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
       const [x, y, z, a, b, c] = between(shots, time, shot => [...shot.from, ...shot.to], ease)
       world.camera.position.set(x!, y!, z!)
       world.camera.lookAt(a!, b!, c!)
+      village?.draw(time)
       world.render()
     },
-    dispose() { for (const view of views) view.dispose(); for (const { character } of cast) character.dispose(); world.dispose() },
+    dispose() { village?.dispose(); for (const view of views) view.dispose(); for (const { character } of cast) character.dispose(); world.dispose() },
   }
 }

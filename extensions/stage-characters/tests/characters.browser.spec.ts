@@ -109,3 +109,29 @@ test('exported HTML opens with network denied', async ({ page, browser }, info) 
     await expect(frame.getByRole('alert')).toHaveCount(0)
   } finally { await fresh.close() }
 })
+
+test('village story uses both rigs in Stage and scrubs to exact chapters', async ({ page }, info) => {
+  const problems = await open(page)
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Historia del pueblo' }).click()
+  const file = info.outputPath('village.stage.json')
+  await (await download).saveAs(file)
+  // Static preview has no local control SSE server.
+  await page.route('**/control/events', route => route.fulfill({ status: 204, body: '' }))
+  await page.goto('/characters/studio/')
+  await page.getByLabel('Abrir un documento').setInputFiles(file)
+  const frame = page.frameLocator('iframe').first()
+  await expect(frame.locator('.characters')).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 })
+  await page.evaluate(() => (window as any).stageControl.execute('pause', {}))
+  const seek = async (time: number) => {
+    await page.evaluate(at => (window as any).stageControl.execute('seek', { scene: 'main', time: at }), time)
+    return frame.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+  }
+  const opening = await seek(0)
+  await expect(frame.locator('.caption')).toContainText('menos yo')
+  expect(await seek(22000)).not.toBe(opening)
+  await expect(frame.locator('.caption')).toContainText('Un bloque')
+  expect(await seek(0)).toBe(opening)
+  await expect(frame.locator('.caption')).toContainText('menos yo')
+  expect(problems).toEqual([])
+})

@@ -1,4 +1,5 @@
 export const rig = {
+  "Historia del pueblo": "Village story",
   "Cadera": "Hips",
   "Torso": "Torso",
   "Cabeza": "Head",

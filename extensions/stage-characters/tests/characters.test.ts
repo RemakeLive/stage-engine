@@ -128,3 +128,23 @@ test('a one-piece arm waves without crossing the head', () => {
     expect(inside(body.rig.parts['Right Arm'] as THREE.Mesh, body.rig.parts.Head as THREE.Mesh), `${40 * i} ms`).toBe(false)
   }
 })
+
+test('village story light, blocks and chapters are sampled at absolute times', async () => {
+  const { villageCaption, villageState, villageDuration } = await import('../src/rig/village.ts')
+  const { villageDocument } = await import('../src/village-document.ts')
+  const doc = villageDocument()
+  expect(doc.scenes[0]!.duration).toBe(villageDuration)
+  const props = doc.scenes[0]!.layers[0]!.props as unknown as { actors: import('../src/rig/scene.ts').Actor[] }
+  expect(props.actors.map(actor => actor.look.kind)).toEqual(['minecraft', 'roblox', 'roblox', 'roblox'])
+  for (const actor of props.actors) for (const cue of actor.cues) expect(() => sample(cue.play, 0, actor.clips)).not.toThrow()
+  expect(villageState(0).crystal).toBe(1)
+  expect(villageState(12000).crystal).toBeLessThan(.05)
+  expect(villageState(21000).steps).toBe(4)
+  expect(villageState(27000).steps).toBe(6)
+  expect(villageState(31000).crystal).toBeCloseTo(1)
+  expect(villageCaption(0)).toContain('menos yo')
+  expect(villageCaption(30000)).toContain('salvar mi pueblo')
+  const middle = villageState(22000)
+  villageState(31000)
+  expect(villageState(22000)).toEqual(middle)
+})

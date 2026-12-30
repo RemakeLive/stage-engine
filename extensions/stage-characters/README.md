@@ -24,3 +24,11 @@ Open http://localhost:4186/characters/ for the rig editor. Export a Stage JSON f
 The combined directory is a static deployment artifact. Both applications build separately; the assembly step adds only a trusted host entry for the optional module. Do not deploy the experiment over the production site. The temporary nested package is not a Bun workspace and is not published.
 
 Compiler API: supply the text of `dist/stage-module.mjs` as `modules: { 'stage-characters': source }`. Pin the extension revision with your editable JSON. Existing saved JSON retains its module name. No automatic module discovery.
+
+### Village story
+
+In the rig editor, choose **Village story** to download a 32-second editable Stage
+document, then open it in the optional Characters Studio. The sample uses the
+existing Minecraft and Roblox rigs, joint clips, paths (including elevation),
+camera shots and an opt-in procedural 3D village. The story has Spanish captions
+and no audio. It does not alter the standard Stage editor or require game assets.

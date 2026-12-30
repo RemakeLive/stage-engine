@@ -27,7 +27,7 @@ const actors: Actor[] = [
 const shots: Shot[] = [{ at: 0, from: [0, 4.8, 25], to: [0, 3, 0] }, { at: 2200, from: [0, 4, 17], to: [0, 2.8, 0] }, { at: 6100, from: [0, 4, 17], to: [0, 2.8, 0] }, { at: 6900, from: [5, 3.4, 15], to: [0, 2.8, 0] }, { at: 9000, from: [5, 3.4, 15], to: [0, 2.8, 0] }, { at: 10200, from: [0, 3.8, 18], to: [0, 2.8, 0] }]
 
 /** The document that shows a cast. The rig editor exports the same shape. */
-export function charactersDocument(name: string, duration: number, props: { actors: Actor[]; shots: Shot[]; skeleton?: boolean }): StageDocument {
+export function charactersDocument(name: string, duration: number, props: { actors: Actor[]; shots: Shot[]; skeleton?: boolean; environment?: 'village' }): StageDocument {
   return {
     version: 1, name, width: 1920, height: 1080, background: '#cfe0ea',
     components: { Characters: { source: characters } },

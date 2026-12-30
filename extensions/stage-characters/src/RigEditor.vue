@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { Bone, Download, FlipHorizontal2, FolderOpen, Move3d, Pause, Play, Plus, Redo2, Rotate3d, Trash2, Undo2 } from '@lucide/vue'
 import { bake, chains, clampJoint, joints, limbs, limits, mirror, presets, sampleClip, samplePreset, toAngles, type Clip, type Frame, type Joint, type Limb, type Look, type Pose, type PresetName, type Vec3 } from './rig/index.ts'
+import { villageDocument } from './village-document.ts'
 import { charactersDocument } from './document.ts'
 import { t, type Message } from './i18n.ts'
 import { createViewport, handleOf, type Tool } from './viewport.ts'
@@ -210,6 +211,7 @@ onBeforeUnmount(() => { cancelAnimationFrame(request); removeEventListener('keyd
       <button class="icon" :aria-label="t('Rehacer')" :title="t('Rehacer (Ctrl Mayús Z)')" :disabled="!future.length" @click="redo"><Redo2 /></button>
       <label class="file"><FolderOpen />{{ t('Abrir animación') }}<input type="file" accept=".json,application/json" @change="upload($event, importClip)"></label>
       <button @click="saveClip"><Download />{{ t('Guardar animación') }}</button>
+      <button @click="download('village.stage.json', villageDocument())"><Download />{{ t('Historia del pueblo') }}</button>
       <button class="primary" @click="saveStage"><Download />{{ t('Exportar a Stage') }}</button>
     </header>
 
