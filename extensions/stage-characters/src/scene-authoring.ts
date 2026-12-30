@@ -1,3 +1,4 @@
+import {validShaderPack} from './rig/shader-pack.ts'
 import {validTerrain} from './rig/terrain.ts'
 import { MAX_SCENE_OBJECTS, MAX_PROJECT_BYTES } from '../../../playground/src/stage3d-storage.ts'
 import type { Layer, Scene, StageDocument } from '@remakelive/stage-engine'
@@ -15,6 +16,7 @@ export interface AuthoringProps {
   background?: string
   environment?: Room
   skeleton?: boolean
+  shaderPack?: SceneOptions['shaderPack']
   terrain?: SceneOptions['terrain']
   renderStyle?: SceneOptions['renderStyle']
   atmosphere?: SceneOptions['atmosphere']
@@ -89,6 +91,7 @@ export function authoringProject(value: unknown): AuthoringProject {
     || (p.captions !== undefined && (!Array.isArray(p.captions) || p.captions.length > 1024 || !p.captions.every(caption =>
       object(caption) && inRange(caption.at, 0, scene.duration!) && typeof caption.text === 'string')))
     || (p.vfx !== undefined && (!object(p.vfx) || Object.entries(p.vfx).some(([key, n]) => !['weather','portalStrength'].includes(key) || !inRange(n, 0, 2))))
+    || (p.shaderPack !== undefined && !validShaderPack(p.shaderPack))
     || (p.terrain !== undefined && !validTerrain(p.terrain))
     || (p.renderStyle !== undefined && !['natural','voxel'].includes(String(p.renderStyle)))
     || (p.atmosphere !== undefined && (!object(p.atmosphere) || !atmosphereValue(p.atmosphere)))

@@ -9,6 +9,7 @@ import { cinematicDocument } from './cinematic-document.ts'
 import { villageDocument } from './village-document.ts'
 import { createShow, sampleActorPath, sampleShot, type Actor, type SceneObject, type Shot } from './rig/scene.ts'
 import { parsePrefab, instantiatePrefab } from './prefab.ts'
+import {importShaderPack} from './rig/shader-pack.ts'
 import {defaultTerrain,type TerrainOptions} from './rig/terrain.ts'
 import { sampleAtmosphere, type Atmosphere } from './rig/atmosphere.ts'
 import { sampleObject, descendants, encodeGLB, type TransformKey } from './rig/compositor.ts'
@@ -87,6 +88,12 @@ const icons = { group:Layers,box:Box,sphere:Circle,cylinder:Cylinder,cone:Shapes
 const duration = computed(() => project.value.scene.duration!)
 const props = computed(() => project.value.props)
 const atmosphere = computed(()=>sampleAtmosphere({...(props.value.background?{sky:props.value.background,horizon:props.value.background,fogColor:props.value.background}:{}),...props.value.atmosphere},props.value.atmosphereKeys??[],time.value))
+async function loadShaderPack(event:Event){
+ const input=event.target as HTMLInputElement,file=input.files?.[0];input.value=''
+ if(!file)return
+ try{if(file.size>4*1024*1024)throw Error('Shader ZIP exceeds 4 MiB');const pack=importShaderPack(new Uint8Array(await file.arrayBuffer()),file.name);remember();props.value.shaderPack=pack;status.value=l('Shader final importado','Final shader imported')}
+ catch(error){status.value=error instanceof Error?error.message:String(error)}
+}
 function toggleTerrain(event:Event){remember();if((event.target as HTMLInputElement).checked)props.value.terrain=structuredClone(defaultTerrain);else delete props.value.terrain}
 function setAtmosphere(update:Atmosphere) {
   props.value.atmosphere??={}
@@ -187,7 +194,7 @@ onBeforeUnmount(() => {
 // Track structural changes only. Position/camera/lighting edits feed the live
 // renderer's same arrays and objects, without rebuilding the WebGL context.
 watch(project, () => { void rebuild() })
-watch(() => snapshot([props.value.environment, props.value.background, props.value.skeleton, props.value.renderStyle, props.value.terrain, !!props.value.atmosphere, !!props.value.atmosphereKeys,
+watch(() => snapshot([props.value.environment, props.value.background, props.value.skeleton, props.value.renderStyle, props.value.terrain, props.value.shaderPack, !!props.value.atmosphere, !!props.value.atmosphereKeys,
   props.value.actors.map(a => [a.id, a.look]),props.value.objects?.filter(o=>o.kind==='model').map(o=>[o.id,o.glb])]), () => { void rebuild() })
 watch(() => project.value.document, () => {
   scheduleDraw()
@@ -658,6 +665,9 @@ function pointerUp(event: PointerEvent) {
               @change="updateNumeric($event, n => { vfx[key] = n }, vfx[key] ?? 1, 0, 2)"></label>
         </template>
         <label class="field">{{l('Estilo de render','Render style')}}<select :value="props.renderStyle??'natural'" @change="remember();props.renderStyle=($event.target as HTMLSelectElement).value as 'natural'|'voxel'"><option value="natural">{{l('Natural','Natural')}}</option><option value="voxel">Voxel cinema</option></select></label>
+        <p class="tree-label">{{l('Shader packs · experimental','Shader packs · experimental')}}</p>
+        <label class="model-import">{{l('Importar shader ZIP','Import shader ZIP')}}<input type="file" accept=".zip" :aria-label="l('Importar shader ZIP','Import shader ZIP')" @change="loadShaderPack"></label>
+        <div v-if="props.shaderPack" class="row-actions"><span>{{props.shaderPack.name}}</span><button @click="remember();delete props.shaderPack">{{l('Quitar shader','Remove shader')}}</button></div>
         <template v-if="!props.environment">
           <p class="tree-label">{{l('Terreno procedural','Procedural terrain')}}</p>
           <label class="check-field"><input type="checkbox" :checked="!!props.terrain" @change="toggleTerrain">{{l('Generar terreno','Generate terrain')}}</label>

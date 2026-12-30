@@ -1,3 +1,4 @@
+import {createShaderPass,type ShaderPack} from './shader-pack.ts'
 import {createTerrain, type TerrainOptions} from './terrain.ts'
 import { applyVoxelStyle, type RenderStyle } from './voxel-shader.ts'
 import { createAtmosphere, sampleAtmosphere, type Atmosphere, type AtmosphereKey } from './atmosphere.ts'
@@ -27,7 +28,7 @@ export interface Lighting { exposure?: number; fill?: number; fog?: number }
 export interface SceneOptions {
   actors: Actor[]; shots: Shot[]; background?: string; skeleton?: boolean
   environment?: 'village' | 'cinematic'; lighting?: Lighting; objects?: SceneObject[]
-  terrain?: TerrainOptions; renderStyle?: RenderStyle; atmosphere?: Atmosphere; atmosphereKeys?: AtmosphereKey[]
+  shaderPack?: ShaderPack; terrain?: TerrainOptions; renderStyle?: RenderStyle; atmosphere?: Atmosphere; atmosphereKeys?: AtmosphereKey[]
   captions?: Array<{ at: number; text: string }>
   vfx?: { weather?: number; portalStrength?: number }
 }
@@ -126,7 +127,7 @@ export function createWorld(canvas: HTMLCanvasElement, background = '#cfe0ea') {
 }
 
 /** Every actor, path and camera at an absolute time. */
-export async function createShow(canvas: HTMLCanvasElement, { actors, shots, background, skeleton = false, environment, lighting, objects = [], vfx, atmosphere, atmosphereKeys, renderStyle, terrain }: SceneOptions) {
+export async function createShow(canvas: HTMLCanvasElement, { actors, shots, background, skeleton = false, environment, lighting, objects = [], vfx, atmosphere, atmosphereKeys, renderStyle, terrain, shaderPack }: SceneOptions) {
   const cast: Array<{ actor: Actor; character: Character; nativeHeight: number }> = []
   // A failed asset must release any previously loaded actor.
   try { for (const actor of actors) {
@@ -165,6 +166,8 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
     if (sky) owned.push(sky.dispose)
     const generated=terrain?createTerrain(world.scene,terrain):undefined
     if(generated){owned.push(generated.dispose);world.floor.visible=false;world.camera.far=Math.max(200,terrain!.size*2);world.camera.updateProjectionMatrix()}
+    const pass=shaderPack?createShaderPass(world.renderer,shaderPack):undefined
+    if(pass)owned.push(pass.dispose)
     const primitives = createCompositor(world.scene)
     owned.push(primitives.dispose)
     await primitives.loadModels(objects)
@@ -223,7 +226,7 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
         world.renderer.toneMappingExposure = lighting?.exposure ?? 1
         hemi.intensity *= lighting?.fill ?? 1
         if (fog) { const factor=lighting?.fog ?? 1; fog.near *= factor; fog.far *= factor }
-        world.render()
+        if(pass)pass.render(world.scene,world.camera,time);else world.render()
       },
       dispose,
     }
