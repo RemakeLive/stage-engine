@@ -1,3 +1,4 @@
+import {createTerrain, type TerrainOptions} from './terrain.ts'
 import { applyVoxelStyle, type RenderStyle } from './voxel-shader.ts'
 import { createAtmosphere, sampleAtmosphere, type Atmosphere, type AtmosphereKey } from './atmosphere.ts'
 import * as THREE from 'three'
@@ -26,7 +27,7 @@ export interface Lighting { exposure?: number; fill?: number; fog?: number }
 export interface SceneOptions {
   actors: Actor[]; shots: Shot[]; background?: string; skeleton?: boolean
   environment?: 'village' | 'cinematic'; lighting?: Lighting; objects?: SceneObject[]
-  renderStyle?: RenderStyle; atmosphere?: Atmosphere; atmosphereKeys?: AtmosphereKey[]
+  terrain?: TerrainOptions; renderStyle?: RenderStyle; atmosphere?: Atmosphere; atmosphereKeys?: AtmosphereKey[]
   captions?: Array<{ at: number; text: string }>
   vfx?: { weather?: number; portalStrength?: number }
 }
@@ -125,7 +126,7 @@ export function createWorld(canvas: HTMLCanvasElement, background = '#cfe0ea') {
 }
 
 /** Every actor, path and camera at an absolute time. */
-export async function createShow(canvas: HTMLCanvasElement, { actors, shots, background, skeleton = false, environment, lighting, objects = [], vfx, atmosphere, atmosphereKeys, renderStyle }: SceneOptions) {
+export async function createShow(canvas: HTMLCanvasElement, { actors, shots, background, skeleton = false, environment, lighting, objects = [], vfx, atmosphere, atmosphereKeys, renderStyle, terrain }: SceneOptions) {
   const cast: Array<{ actor: Actor; character: Character; nativeHeight: number }> = []
   // A failed asset must release any previously loaded actor.
   try { for (const actor of actors) {
@@ -162,6 +163,8 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
     }
     const sky = !cinematic && (atmosphere || atmosphereKeys) ? createAtmosphere(world.scene) : undefined
     if (sky) owned.push(sky.dispose)
+    const generated=terrain?createTerrain(world.scene,terrain):undefined
+    if(generated){owned.push(generated.dispose);world.floor.visible=false;world.camera.far=Math.max(200,terrain!.size*2);world.camera.updateProjectionMatrix()}
     const primitives = createCompositor(world.scene)
     owned.push(primitives.dispose)
     await primitives.loadModels(objects)
@@ -211,7 +214,7 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
         village?.draw(time); cinematic?.draw(time); effects?.draw(time, vfx)
         if (sky) {
           const look = sampleAtmosphere({...(background?{sky:background,horizon:background,fogColor:background}:{}),...atmosphere},atmosphereKeys??[],time)
-          sky.draw(look,world.camera);world.floor.visible=look.floor;world.sun.color.set(look.sunColor);world.sun.intensity=look.sunPower
+          sky.draw(look,world.camera);world.floor.visible=!generated&&look.floor;world.sun.color.set(look.sunColor);world.sun.intensity=look.sunPower
           if(fog){fog.color.set(look.fogColor);fog.near=look.fogNear;fog.far=Math.max(look.fogNear+.1,look.fogFar)}
         }
         primitives.sync(objects,time)

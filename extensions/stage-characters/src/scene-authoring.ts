@@ -1,3 +1,4 @@
+import {validTerrain} from './rig/terrain.ts'
 import { MAX_SCENE_OBJECTS, MAX_PROJECT_BYTES } from '../../../playground/src/stage3d-storage.ts'
 import type { Layer, Scene, StageDocument } from '@remakelive/stage-engine'
 import type { Actor, SceneObject, SceneOptions, Shot } from './rig/scene.ts'
@@ -14,6 +15,7 @@ export interface AuthoringProps {
   background?: string
   environment?: Room
   skeleton?: boolean
+  terrain?: SceneOptions['terrain']
   renderStyle?: SceneOptions['renderStyle']
   atmosphere?: SceneOptions['atmosphere']
   atmosphereKeys?: SceneOptions['atmosphereKeys']
@@ -87,6 +89,7 @@ export function authoringProject(value: unknown): AuthoringProject {
     || (p.captions !== undefined && (!Array.isArray(p.captions) || p.captions.length > 1024 || !p.captions.every(caption =>
       object(caption) && inRange(caption.at, 0, scene.duration!) && typeof caption.text === 'string')))
     || (p.vfx !== undefined && (!object(p.vfx) || Object.entries(p.vfx).some(([key, n]) => !['weather','portalStrength'].includes(key) || !inRange(n, 0, 2))))
+    || (p.terrain !== undefined && !validTerrain(p.terrain))
     || (p.renderStyle !== undefined && !['natural','voxel'].includes(String(p.renderStyle)))
     || (p.atmosphere !== undefined && (!object(p.atmosphere) || !atmosphereValue(p.atmosphere)))
     || (p.atmosphereKeys !== undefined && (!Array.isArray(p.atmosphereKeys) || p.atmosphereKeys.length > 1024 || !p.atmosphereKeys.every(key=>object(key)&&inRange(key.at,0,scene.duration!)&&atmosphereValue(key,true))))

@@ -90,3 +90,9 @@ Download a `.stage-prefab.json` from Stage Assets and use Add object → Import 
 ### World scale
 
 Actors can have an explicit standing height in scene units. The default remains the original rig scale (five units for the Minecraft-style body), so existing projects are unchanged. For the one-unit voxel architecture, use a height of 1.85 units and place feet on the actual terrain surface. The voxel town example uses that scale consistently.
+
+### Procedural terrain
+
+World → Generate terrain activates a deterministic, one-block heightfield with 16×16 chunks, stepped soil/stone walls, meandering water, and batched procedural vegetation. Seed, size, relief, water level, biome and a flat building reservation are editable and serialized with the project. The renderer regenerates from the recipe at startup; HTML playback has no server or external asset requirement. Existing projects remain unchanged. Terrain is a visual surface generator, not a full Minecraft simulation; it has no caves, block physics, or automatic actor ground-following outside manually authored paths.
+
+Worldgen architecture reference: [Horizon](https://github.com/horizon-rust/horizon) (8fec25f8, LGPL-3.0-or-later) has full vanilla generation in horizon-world with internal core, assets, SIMD and thread dependencies. [SteelMC](https://github.com/Steel-Foundation/SteelMC) (08d4986, AGPL-3.0-or-later) has a dedicated Rust worldgen crate with registry, math, utility and vanilla datapack build dependencies. Both are useful native reference implementations, but neither is a lightweight browser renderer dependency. Stage's independent generator uses its own code and original colors; no upstream code or Mojang assets are bundled. A future optional native adapter could produce chunks and item IDs via a versioned data contract after license and redistribution review.

@@ -9,6 +9,7 @@ import { cinematicDocument } from './cinematic-document.ts'
 import { villageDocument } from './village-document.ts'
 import { createShow, sampleActorPath, sampleShot, type Actor, type SceneObject, type Shot } from './rig/scene.ts'
 import { parsePrefab, instantiatePrefab } from './prefab.ts'
+import {defaultTerrain,type TerrainOptions} from './rig/terrain.ts'
 import { sampleAtmosphere, type Atmosphere } from './rig/atmosphere.ts'
 import { sampleObject, descendants, encodeGLB, type TransformKey } from './rig/compositor.ts'
 import { presets } from './rig/presets.ts'
@@ -86,6 +87,7 @@ const icons = { group:Layers,box:Box,sphere:Circle,cylinder:Cylinder,cone:Shapes
 const duration = computed(() => project.value.scene.duration!)
 const props = computed(() => project.value.props)
 const atmosphere = computed(()=>sampleAtmosphere({...(props.value.background?{sky:props.value.background,horizon:props.value.background,fogColor:props.value.background}:{}),...props.value.atmosphere},props.value.atmosphereKeys??[],time.value))
+function toggleTerrain(event:Event){remember();if((event.target as HTMLInputElement).checked)props.value.terrain=structuredClone(defaultTerrain);else delete props.value.terrain}
 function setAtmosphere(update:Atmosphere) {
   props.value.atmosphere??={}
   props.value.atmosphereKeys??=[]
@@ -185,7 +187,7 @@ onBeforeUnmount(() => {
 // Track structural changes only. Position/camera/lighting edits feed the live
 // renderer's same arrays and objects, without rebuilding the WebGL context.
 watch(project, () => { void rebuild() })
-watch(() => snapshot([props.value.environment, props.value.background, props.value.skeleton, props.value.renderStyle, !!props.value.atmosphere, !!props.value.atmosphereKeys,
+watch(() => snapshot([props.value.environment, props.value.background, props.value.skeleton, props.value.renderStyle, props.value.terrain, !!props.value.atmosphere, !!props.value.atmosphereKeys,
   props.value.actors.map(a => [a.id, a.look]),props.value.objects?.filter(o=>o.kind==='model').map(o=>[o.id,o.glb])]), () => { void rebuild() })
 watch(() => project.value.document, () => {
   scheduleDraw()
@@ -656,6 +658,22 @@ function pointerUp(event: PointerEvent) {
               @change="updateNumeric($event, n => { vfx[key] = n }, vfx[key] ?? 1, 0, 2)"></label>
         </template>
         <label class="field">{{l('Estilo de render','Render style')}}<select :value="props.renderStyle??'natural'" @change="remember();props.renderStyle=($event.target as HTMLSelectElement).value as 'natural'|'voxel'"><option value="natural">{{l('Natural','Natural')}}</option><option value="voxel">Voxel cinema</option></select></label>
+        <template v-if="!props.environment">
+          <p class="tree-label">{{l('Terreno procedural','Procedural terrain')}}</p>
+          <label class="check-field"><input type="checkbox" :checked="!!props.terrain" @change="toggleTerrain">{{l('Generar terreno','Generate terrain')}}</label>
+          <template v-if="props.terrain">
+            <label class="field">{{l('Bioma','Biome')}}<select :value="props.terrain.biome" @change="remember();props.terrain!.biome=($event.target as HTMLSelectElement).value as TerrainOptions['biome']"><option value="plains">{{l('Llanura','Plains')}}</option><option value="forest">{{l('Bosque','Forest')}}</option><option value="highlands">{{l('Montañas','Highlands')}}</option></select></label>
+            <label class="field">{{l('Semilla','Seed')}}<input type="number" min="0" max="4294967295" step="1" :value="props.terrain.seed" @change="updateNumeric($event,n=>{props.terrain!.seed=Math.round(n)},props.terrain.seed,0,4294967295)"></label>
+            <label class="field">{{l('Tamaño (bloques)','Size (blocks)')}}<select :value="props.terrain.size" @change="remember();props.terrain!.size=Number(($event.target as HTMLSelectElement).value)"><option v-for="n in [32,64,96,128,160,192]" :key="n" :value="n">{{n}} × {{n}}</option></select></label>
+            <label class="field">{{l('Relieve','Relief')}}<input type="number" min="0" max="32" step="1" :value="props.terrain.relief" @change="updateNumeric($event,n=>{props.terrain!.relief=n},props.terrain.relief,0,32)"></label>
+            <label class="field">{{l('Nivel del agua','Water level')}}<input type="number" min="-32" max="16" step="1" :value="props.terrain.waterLevel" @change="updateNumeric($event,n=>{props.terrain!.waterLevel=Math.round(n)},props.terrain.waterLevel,-32,16)"></label>
+            <label class="field">{{l('Vegetación','Vegetation')}}<input type="number" min="0" max="1" step=".05" :value="props.terrain.vegetation" @change="updateNumeric($event,n=>{props.terrain!.vegetation=n},props.terrain.vegetation,0,1)"></label>
+            <label class="check-field"><input type="checkbox" :checked="!!props.terrain.clearing" @change="remember();if(($event.target as HTMLInputElement).checked)props.terrain!.clearing={x:0,z:0,width:24,depth:62,height:0};else delete props.terrain!.clearing">{{l('Reserva plana para edificios','Flat building area')}}</label>
+            <template v-if="props.terrain.clearing">
+              <label v-for="field in (['width','depth'] as const)" :key="field" class="field">{{field==='width'?l('Ancho reserva','Clearing width'):l('Largo reserva','Clearing depth')}}<input type="number" min="2" max="192" step="1" :value="props.terrain.clearing[field]" @change="updateNumeric($event,n=>{props.terrain!.clearing![field]=n},props.terrain.clearing[field],2,192)"></label>
+            </template>
+          </template>
+        </template>
         <template v-if="props.environment !== 'cinematic'">
           <p class="tree-label">{{ l('Atmósfera · animable','Atmosphere · keyframed') }}</p>
           <label v-for="field in (['sky','horizon','fogColor','sunColor'] as const)" :key="field" class="field">{{ {sky:l('Cielo','Sky'),horizon:l('Horizonte','Horizon'),fogColor:l('Color niebla','Fog color'),sunColor:l('Color sol','Sun color')}[field] }}<input type="color" :value="atmosphere[field]" @change="remember();setAtmosphere({[field]:($event.target as HTMLInputElement).value})"></label>

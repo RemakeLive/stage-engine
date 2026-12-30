@@ -11,7 +11,6 @@ async function add(asset,id,position,rotation=0,scale=1){
  if(!cache.has(asset)){const row=catalog.assets.find(x=>x.id==='voxel-'+asset);if(!row)throw Error('Missing asset '+asset);cache.set(asset,(await readFile(resolve(assetDir,row.model))).toString('base64'))}
  objects.push({id,name:id,kind:'model',position,rotation:[0,rotation,0],scale:[scale,scale,scale],glb:cache.get(asset)})
 }
-objects.push({id:'grass',kind:'box',position:[0,-.33,0],scale:[64,.65,64],color:'#6d9a4d',material:{roughness:1}})
 objects.push({id:'road',kind:'box',position:[0,.02,1],scale:[3,.10,49],color:'#ae997b',material:{roughness:.95}})
 for(let i=0;i<19;i++)await add('path','path-'+i,[0,.07,20-i*2],0,1)
 for(const [i,x,z,ry] of [[0,-7,8,90],[1,8,8,-90],[2,-8,-5,90],[3,9,-5,-90],[4,-8,-18,90],[5,9,-18,-90]]){
@@ -32,15 +31,16 @@ const actors=[
 ]
 for(const actor of actors)for(const key of actor.path)key.y=.31
 const shots=[
- {at:0,from:[12,10,24],to:[0,2,1],fov:48},
+ {at:0,from:[23,19,36],to:[0,1,-3],fov:54},
  {at:2400,from:[2.6,3.5,13],to:[0,1.3,7],fov:43},
  {at:2600,from:[0,2.3,12.4],to:[0,1.15,8],fov:46,cut:true},
  {at:6500,from:[.6,2.2,12.1],to:[0,1.2,8],fov:43},
  {at:8000,from:[-3.5,2.4,13],to:[0,1.2,7.7],fov:48,cut:true},
  {at:11000,from:[.4,2.1,11.9],to:[0,1.1,8],fov:45},
  {at:14000,from:[0,2.4,13],to:[0,1.1,8],fov:45}]
-const atmosphere={sky:'#547da9',horizon:'#d7dfec',fogColor:'#d2dce5',fogNear:24,fogFar:64,sunColor:'#fff0d7',sunPower:3.0,floor:false}
-const props={actors,objects,shots,background:'#a0bccc',renderStyle:'voxel',atmosphere,lighting:{exposure:1.15,fill:.72,fog:1},atmosphereKeys:[{at:0,...atmosphere},{at:14000,...atmosphere,sky:'#315a87',sunPower:2.8}],captions:[{at:0,text:''}]}
+const atmosphere={sky:'#547da9',horizon:'#d7dfec',fogColor:'#d2dce5',fogNear:32,fogFar:105,sunColor:'#fff0d7',sunPower:3.0,floor:false}
+const terrain={version:1,seed:7331,size:128,relief:16,waterLevel:-3,vegetation:.85,biome:'forest',clearing:{x:0,z:-1,width:29,depth:62,height:0}}
+const props={actors,objects,shots,terrain,background:'#a0bccc',renderStyle:'voxel',atmosphere,lighting:{exposure:1.15,fill:.72,fog:1},atmosphereKeys:[{at:0,...atmosphere},{at:14000,...atmosphere,sky:'#315a87',sunPower:2.8}],captions:[{at:0,text:''}]}
 const project={version:1,name:'In this town — creator demo',width:1080,height:1920,background:'#a0bccc',components:{Characters:{source}},scenes:[{id:'main',duration:14000,start:'load',loop:true,layers:[{id:'characters',name:'Voxel town',component:'Characters',props}]}]}
 const compiler=await createNodeCompiler(),module=await readFile('dist/stage-module.mjs','utf8')
 const bundle=await compiler.compile(project,{modules:{'stage-characters':module}})

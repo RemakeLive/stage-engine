@@ -13,3 +13,5 @@ export * from './compositor.ts'
 
 export * from './atmosphere.ts'
 export * from './voxel-shader.ts'
+
+export * from './terrain.ts'
