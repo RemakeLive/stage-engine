@@ -93,7 +93,7 @@ try {
       document.addEventListener('pointermove', e => {
         if (e.buttons) {
           performance.mark('stage-pointer', { startTime: e.timeStamp })
-          window.trace.moves.push(time())
+          window.trace.moves.push(performance.timeOrigin + e.timeStamp)
         }
       }, true)
       document.addEventListener('pointerup', () => { window.trace.up = time() }, true)
@@ -194,8 +194,9 @@ try {
     const samples = trials.flatMap(item => item.samples)
     if (samples.length) stats.allPaintMs = { ...summarize(samples), samples: samples.length }
     const presentation = await stopTrace(trials)
+    assert.ok(presentation.length, 'No presented frames matched')
     stats.presentationMs = {
-      ...(presentation.length ? summarize([...presentation]) : {}),
+      ...summarize([...presentation]),
       samples: presentation.length, expected: trials.length * 8,
     }
     runs.push({ playing, renderer, wasm, trials, presentation, stats })
