@@ -1,12 +1,16 @@
 # Stage Engine
 
-A library for animations, overlays and presentations made with Vue components. You describe scenes in JSON, [Vize](https://www.npmjs.com/package/@vizejs/wasm) and [WindRust](https://github.com/RemakeLive/windrust) compile the components with WebAssembly, and a player displays the result.
+A library for animations, overlays and presentations made with Vue components. You describe scenes in JSON, [Vize](https://github.com/ubugeeei-prod/vize) and [WindRust](https://github.com/RemakeLive/windrust) compile the components with WebAssembly, and a player displays the result.
 
 The core has no knowledge of any event source. RemakeLive Studio support is an optional adapter. The playground is available in English and Spanish; authored documents and signal IDs are independent of the UI language.
 
-**Status:** early-stage alpha. The editor composes timed Vue scenes and audio and exports standalone HTML. It is not yet a conventional video editor with video import, media trimming, and MP4/WebM export.
+**Status:** early-stage alpha. The editor composes timed Vue scenes and audio and exports standalone HTML. The local CLI on main also renders PNG frames and encodes MP4 or WebM with FFmpeg. The hosted editor has no video encoder or footage trimming.
 
-[Browser playground](https://remakelive.github.io/stage-engine/) · [Integration roadmap](ROADMAP.md)
+[Browser playground](https://remakelive.github.io/stage-engine/) · [Getting started](docs/start.md) · [Examples gallery](docs/examples.md) · [Integration roadmap](ROADMAP.md)
+
+**Handbook** · [Editor](docs/editor.md) · [API and compilation](docs/api.md) · [Component tracks](docs/component-tracks.md) · [Integrations](docs/integrations.md) · [Export](docs/export.md) · [Playback measurements](docs/performance-playback.md)
+
+**Optional 3D** · [Build Stage Characters](docs/characters.md) to edit [Costa’s Paseo del Sol](docs/costa.md) or [Hanami’s seasonal cherry trees](docs/hanami.md). The 3D editor lives on an experimental branch. The guides identify the matching Stage Assets revisions.
 
 **Yoru · A Night in Bloom** — [Watch the 32-second demo on X](https://x.com/1426879923910742017/status/2137315066445763045) or [reproduce the three Vue edits](examples/yoru/README.md) that turn a flat sun into a WebGL lantern festival.
 
@@ -236,7 +240,7 @@ Version 1 projects store presets in the optional `variants` array. Each entry co
 | `./compiler/node` | `createNodeCompiler`. |
 | `./player` | `createPlayer`, `mountStage` and `bindKeyboard`. |
 | `./export` | `exportHtml`, for a single file that works offline. |
-| `./tiktools` | `importTikTools` and `connectTikTools`. Pass an `OverlaySource` from [the SDK](https://github.com/RemakeLive/remakelive-studio-plugin-sdk/tree/overlay-sdk-v0.1.2/overlay-sdk) or use the default WebView listener. Call the returned disposer when unmounting. |
+| `./tiktools` | `importTikTools` and `connectTikTools`. Pass an `OverlaySource` from [the SDK](https://github.com/RemakeLive/remakelive-studio-plugin-sdk/tree/overlay-sdk-v0.2.0/overlay-sdk) or use the default WebView listener. Call the returned disposer when unmounting. |
 
 `createPlayer` runs the components in a sandboxed iframe without network access; `origins` allows specific ones. `mountStage` runs them **in your page with its permissions**, so use it only with code you trust.
 
@@ -309,6 +313,21 @@ bun run test
 bun run build && bun run test:package
 bun run test:browser
 ```
+
+### Build the handbook
+
+The [VizePress release](https://github.com/RemakeLive/vizepress/releases/tag/v0.1.0-alpha.1) is pinned in a separate Bun package. Use Node 22.18+ and Bun 1.4.4. For docs alone, run these commands from the repository root.
+
+```sh
+cd docs
+bun ci
+bun run build
+bun run preview
+```
+
+Open the printed URL with the path `/stage-engine/docs/`. Pages serves the handbook there after a main deployment. Source links above also work before deployment. Use `bun run dev` inside `docs/` for live editing. The original Markdown paths, README sections and editor fragments remain available.
+
+To test the combined site, return to the repository root after the docs build. Run `bun ci`, `bun x --no-install playwright install --only-shell chromium`, `bun run build:playground`, then `node scripts/assemble-docs.mjs --check`. Always assemble last because the playground build clears its output.
 
 ### Embed an independent project
 

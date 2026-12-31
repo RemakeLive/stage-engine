@@ -2,7 +2,7 @@
 
 [![Yoru title over a lantern festival on a mountain lake](../../playground/public/yoru/yoru.jpg)](https://x.com/1426879923910742017/status/2137315066445763045)
 
-[Watch the demo on X](https://x.com/1426879923910742017/status/2137315066445763045) · [Final project](Yoru-Final.stage.json) · [Open Stage Engine](https://remakelive.github.io/stage-engine/)
+[Watch the demo on X](https://x.com/1426879923910742017/status/2137315066445763045) · [Final project](Yoru-Final.stage.json) · [Starting and final JSON](https://remakelive.github.io/stage-engine/yoru.html) · [Open the finished project](https://remakelive.github.io/stage-engine/#yoru)
 
 Download the final project using **Download raw file** on GitHub. In Stage Engine choose **Project → Open a JSON file**, then play or scrub to **13.5 s** for the title. **Export HTML** saves the 1920 × 1080 scene for offline playback. Use a browser with WebGL 2.
 
