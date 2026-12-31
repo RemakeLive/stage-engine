@@ -1,3 +1,4 @@
+import { bindMaterials, materialSlots, validateOverrides, validateTextureBudget, type MaterialOverrides } from './model-materials.ts'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { Vec3 } from './pose.ts'
@@ -10,6 +11,7 @@ export interface SurfaceMaterial { roughness?: number; metalness?: number; emiss
 export interface SceneObject {
   id: string; name?: string; kind: ObjectKind; parent?: string
   position: Vec3; scale?: Vec3; rotation?: Vec3; color?: string; intensity?: number; visible?: boolean
+  materialOverrides?: MaterialOverrides
   voxel?:VoxelBuild; keys?: TransformKey[]; material?: SurfaceMaterial; glb?: string; particle?: {count:number; speed:number; spread:number; size:number}
 }
 export const objectKinds: ObjectKind[] = ['group','box','sphere','cylinder','cone','plane','torus','light','model','particles']
@@ -55,7 +57,7 @@ export function descendants(objects: SceneObject[],id:string):Set<string>{
 }
 
 /** GLB-only offline contract. External buffers and image URIs are disallowed. */
-export function validateGLB(bytes:ArrayBuffer,plan?:VoxelPlan) {
+export function validateGLB(bytes:ArrayBuffer,plan?:VoxelPlan,overrides?:MaterialOverrides) {
   if(bytes.byteLength<20 || bytes.byteLength>8*1024*1024)throw Error('GLB must be under 8 MiB')
   const view=new DataView(bytes)
   if(view.getUint32(0,true)!==0x46546c67 || view.getUint32(4,true)!==2 || view.getUint32(8,true)!==bytes.byteLength)throw Error('Expected a GLB 2.0 file')
@@ -65,6 +67,7 @@ export function validateGLB(bytes:ArrayBuffer,plan?:VoxelPlan) {
   for(const row of gltf.buffers??[])if(row.uri!==undefined)throw Error('GLB must be self-contained, with embedded BIN buffers')
   for(const row of gltf.images??[])if(row.uri!==undefined&&!/^data:image\/(png|jpeg|webp);base64,/i.test(row.uri))throw Error('GLB must be self-contained')
   if(gltf.extensionsRequired?.some(x=>['KHR_draco_mesh_compression','KHR_texture_basisu','EXT_meshopt_compression'].includes(x)))throw Error('Compressed GLB requires a decoder; export a standard GLB')
+  if(overrides!==undefined)validateOverrides(overrides,materialSlots(gltf))
   if(plan){
     const names=new Set(gltf.materials?.map(m=>m.name))
     for(const key of new Set(plan.pieces.map(piece=>piece.material))){
@@ -73,12 +76,17 @@ export function validateGLB(bytes:ArrayBuffer,plan?:VoxelPlan) {
   }
   return bytes
 }
-export function decodeGLB(encoded:string,plan?:VoxelPlan) {
+export function decodeGLB(encoded:string,plan?:VoxelPlan,overrides?:MaterialOverrides) {
   if(encoded.length>12*1024*1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded))throw Error('Invalid GLB data')
   const text=atob(encoded)
   const bytes = new Uint8Array(text.length)
   for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i)
-  return validateGLB(bytes.buffer, plan)
+  return validateGLB(bytes.buffer, plan, overrides)
+}
+export function listModelMaterials(encoded:string) {
+  const bytes=decodeGLB(encoded)
+  const length=new DataView(bytes).getUint32(12,true)
+  return materialSlots(JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,length))))
 }
 export function encodeGLB(bytes:ArrayBuffer) {
   validateGLB(bytes)
@@ -120,6 +128,7 @@ function particleNode(){
 }
 // Validate before model loading in both the editor and standalone renderer.
 export function validateBuilds(items:SceneObject[]){
+ validateTextureBudget(items)
  let total=0
  for(const item of items){
   if(item.voxel===undefined) continue
@@ -129,11 +138,11 @@ export function validateBuilds(items:SceneObject[]){
   if(total>MAX_VOXEL_PIECES)throw Error('Scene exceeds voxel piece limit')
  }
 }
-interface Entry {plan?:VoxelPlan;kind:ObjectKind; node:THREE.Object3D; glb?:string; reveal?:ReturnType<typeof createVoxelReveal>}
+interface Entry {materials?:ReturnType<typeof bindMaterials>;plan?:VoxelPlan;kind:ObjectKind; node:THREE.Object3D; glb?:string; reveal?:ReturnType<typeof createVoxelReveal>}
 export function createCompositor(scene:THREE.Scene){
   const group=new THREE.Group();scene.add(group)
   const entries=new Map<string,Entry>();let disposed=false,revision=0
-  const release=(entry:Entry)=>{entry.node.removeFromParent();disposeMeshTree(entry.node)}
+  const release=(entry:Entry)=>{entry.node.removeFromParent();entry.materials?.reset();disposeMeshTree(entry.node)}
   async function loadModels(items:SceneObject[]){
     if(disposed)throw Error('Compositor closed')
     validateHierarchy(items)
@@ -160,8 +169,10 @@ export function createCompositor(scene:THREE.Scene){
             gltf.scene.visible=false
             node.add(reveal.object)
           }
+          const materials=bindMaterials(node,gltf)
+          materials.update(item.materialOverrides)
+          pending.set(id,{kind:'model',node,glb,reveal,plan,materials})
         }catch(error){disposeMeshTree(node);throw error}
-        pending.set(id,{kind:'model',node,glb,reveal,plan})
       }
     }catch(error){pending.forEach(release);throw error}
     // Commit only after the entire replacement is ready.
@@ -182,6 +193,8 @@ export function createCompositor(scene:THREE.Scene){
       if(!entry || entry.kind!=='model' || entry.glb!==item.glb || !sameVoxelPlan(entry.plan,item.voxel?.plan))
         throw Error('Reload changed model assets before drawing')
     }
+    validateTextureBudget(items)
+    for(const item of items)if(item.kind==='model')entries.get(item.id)!.materials?.update(item.materialOverrides)
     const ids=new Set(items.map(x=>x.id))
     for(const [id,entry]of entries)if(!ids.has(id)){// Detach children before recursively releasing this group.
       for(const child of entry.node.children.slice())if(child.userData.stageObjectId)group.add(child)
@@ -216,5 +229,9 @@ export function createCompositor(scene:THREE.Scene){
     for(const item of items){const node=entries.get(item.id)!.node,parent=item.parent?entries.get(item.parent)!.node:group;if(node.parent!==parent)node.removeFromParent()}
     for(const item of items){const node=entries.get(item.id)!.node,parent=item.parent?entries.get(item.parent)!.node:group;if(node.parent!==parent)parent.add(node)}
   }
-  return {group,loadModels,sync,dispose(){if(disposed)return;disposed=true;for(const entry of entries.values())entry.node.removeFromParent();for(const entry of entries.values())release(entry);entries.clear();group.removeFromParent()}}
+  function modelMaterials(id:string) {
+    const state=entries.get(id)?.materials
+    if(state)return {slots:state.slots.map(slot=>({...slot})),preview:state.preview}
+  }
+  return {group,loadModels,sync,modelMaterials,dispose(){if(disposed)return;disposed=true;for(const entry of entries.values())entry.node.removeFromParent();for(const entry of entries.values())release(entry);entries.clear();group.removeFromParent()}}
 }

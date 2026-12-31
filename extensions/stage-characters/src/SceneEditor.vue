@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import MaterialInspector from './MaterialInspector.vue'
+import {validateTextureBudget,type MaterialOverrides} from './rig/model-materials.ts'
 import { MAX_PROJECT_BYTES, MAX_SCENE_OBJECTS, type AuthoringProject } from './scene-authoring.ts'
 import { openProject, standalone } from './project.ts'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
@@ -103,6 +105,26 @@ const pretty = (value: number) => Number(value.toFixed(2))
 const limit = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
 let show: Awaited<ReturnType<typeof createShow>> | undefined
+const surface = computed(()=> !busy.value && selectedObject.value?.kind==='model' ? show?.modelMaterials(selectedObject.value.id) : undefined)
+function editMaterials(value?:MaterialOverrides){
+  const item=selectedObject.value
+  if(item?.kind!=='model')return
+  if(value){
+    const candidate={...item,materialOverrides:value}
+    try{
+      validateTextureBudget(objects.value.map(o=>o===item?candidate:o))
+      const bytes=(data:unknown)=>new Blob([JSON.stringify(data,null,2)]).size
+      if(bytes(project.value.document)-bytes(item)+bytes(candidate)>MAX_PROJECT_BYTES-4096)throw Error()
+    }catch{
+      status.value=l('La escena supera el límite de texturas o del proyecto.','Scene texture or project size limit exceeded.')
+      return
+    }
+  }
+  remember()
+  if(value)item.materialOverrides=value
+  else delete item.materialOverrides
+  status.value=''
+}
 let rebuilding = false, pending = false, alive = false, frame = 0
 let generation = 0, observer: ResizeObserver | undefined
 function resize() {
@@ -595,6 +617,8 @@ function pointerUp(event: PointerEvent) {
         <label class="field">{{ l('Nombre','Name') }}<input :value="selectedObject.name ?? selectedObject.id" maxlength="100" @change="remember();selectedObject.name=($event.target as HTMLInputElement).value"></label>
         <label class="field">{{ l('Grupo padre','Parent group') }}<select :value="selectedObject.parent ?? ''" @change="setParent"><option value="">{{ l('Raíz','Root') }}</option><option v-for="item in parentChoices" :key="item.id" :value="item.id">{{ item.name ?? item.id }}</option></select></label>
         <div class="row-actions"><button @click="remember();selectedObject.visible=selectedObject.visible===false"><EyeOff v-if="selectedObject.visible===false"/><Eye v-else/>{{ l('Visibilidad','Visibility') }}</button><button @click="duplicateObject"><Copy/>{{ l('Duplicar','Duplicate') }}</button></div>
+        <MaterialInspector v-if="surface" :key="selectedObject.id" :slots="surface.slots" :preview="surface.preview"
+          :overrides="selectedObject.materialOverrides" @change="editMaterials" />
         <fieldset v-for="field in transforms" :key="field">
           <legend>{{ transformLabel(field) }}</legend>
           <div class="coordinates">

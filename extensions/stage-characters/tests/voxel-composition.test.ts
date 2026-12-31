@@ -76,7 +76,7 @@ test('reloading a mutated plan retires its instances exactly once and preserves 
     const scene = new T.Group()
     for (const key of ['stone', 'oak'])
       scene.add(new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial({ name: 'stage-pixel-' + key })))
-    return { scene } as GLTF
+    return { scene, parser: { json: {}, associations: new Map() } } as GLTF
   })
   try {
     const plan = parseVoxelPlan(structuredClone(source))

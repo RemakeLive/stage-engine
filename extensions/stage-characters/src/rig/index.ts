@@ -17,3 +17,5 @@ export * from './voxel-shader.ts'
 export * from './terrain.ts'
 
 export * from './shader-pack.ts'
+
+export {colorPixels,readColorPixels,type ColorPixels,type MaterialId,type ModelMaterial,type MaterialEdit,type MaterialOverrides} from './model-materials.ts'

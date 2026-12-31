@@ -10,6 +10,8 @@ On sites with Stage 3D enabled, open **Project → Stage 3D**. Select [Costa](ht
 
 If a transfer fails, use **Retry** or open a previously saved file. A clean first visit requires the editor and catalog online. For a local build, see below or use the [full experimental toolset](./characters.md#build-the-3d-editor).
 
+To change an imported model’s finish, see [Edit GLB materials](./model-materials.md).
+
 ## Publish a new example
 
 The gallery discovers projects through the [Stage Assets API v1 contract](https://github.com/RemakeLive/stage-assets/blob/a66bf3f6f5d8c54a9e8b01731fb845280d6256ad/docs/project-api.md). Add a stable ID, bilingual labels, a WebP thumbnail and a reviewed scene to the **publisher**. Run its documented build and test commands. Once its Pages output updates and caches refresh, compatible projects appear without an editor rebuild. Share a link using `stage-3d/?project=<id>`. Keep the ID when changing the scene.

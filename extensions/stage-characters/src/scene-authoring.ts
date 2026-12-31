@@ -107,7 +107,7 @@ export function authoringProject(value: unknown): AuthoringProject {
   }
   validateHierarchy(props.objects ?? [])
   validateBuilds(props.objects ?? [])
-  for(const item of props.objects ?? []) { if(item.keys)bounded(item.keys); if(item.kind==='model')decodeGLB(item.glb!,item.voxel?.plan) }
+  for(const item of props.objects ?? []) { if(item.keys)bounded(item.keys); if(item.kind==='model')decodeGLB(item.glb!,item.voxel?.plan,item.materialOverrides) }
   bounded(props.shots)
   if(props.atmosphereKeys)bounded(props.atmosphereKeys)
   if (props.captions) bounded(props.captions)
