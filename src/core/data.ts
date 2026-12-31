@@ -63,6 +63,7 @@ export function sameJson(left: Json | undefined, right: Json | undefined): boole
   if (typeof left === 'object' && typeof right === 'object') {
     const keys = new Set([...Object.keys(left), ...Object.keys(right)])
     for (const key of keys) {
+      if (!Object.hasOwn(left, key) || !Object.hasOwn(right, key)) return false
       if (!sameJson((left as Record<string, Json>)[key], (right as Record<string, Json>)[key])) return false
     }
     return true
