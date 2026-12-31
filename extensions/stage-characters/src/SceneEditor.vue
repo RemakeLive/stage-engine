@@ -8,11 +8,12 @@ import { compositorDocument } from './compositor-document.ts'
 import { cinematicDocument } from './cinematic-document.ts'
 import { villageDocument } from './village-document.ts'
 import { createShow, sampleActorPath, sampleShot, type Actor, type SceneObject, type Shot } from './rig/scene.ts'
+import { parseVoxelPlan, revealCount } from './rig/voxel-composition.ts'
 import { parsePrefab, instantiatePrefab } from './prefab.ts'
 import {importShaderPack} from './rig/shader-pack.ts'
 import {defaultTerrain,type TerrainOptions} from './rig/terrain.ts'
 import { sampleAtmosphere, type Atmosphere } from './rig/atmosphere.ts'
-import { sampleObject, descendants, encodeGLB, type TransformKey } from './rig/compositor.ts'
+import { validateBuilds, sampleObject, descendants, decodeGLB, encodeGLB, type TransformKey } from './rig/compositor.ts'
 import { presets } from './rig/presets.ts'
 import type { Vec3 } from './rig/pose.ts'
 import { locale, t, type Message } from './i18n.ts'
@@ -195,7 +196,7 @@ onBeforeUnmount(() => {
 // renderer's same arrays and objects, without rebuilding the WebGL context.
 watch(project, () => { void rebuild() })
 watch(() => snapshot([props.value.environment, props.value.background, props.value.skeleton, props.value.renderStyle, props.value.terrain, props.value.shaderPack, !!props.value.atmosphere, !!props.value.atmosphereKeys,
-  props.value.actors.map(a => [a.id, a.look]),props.value.objects?.filter(o=>o.kind==='model').map(o=>[o.id,o.glb])]), () => { void rebuild() })
+  props.value.actors.map(a => [a.id, a.look]),props.value.objects?.filter(o=>o.kind==='model').map(o=>[o.id,o.glb,o.voxel?.plan])]), () => { void rebuild() })
 watch(() => project.value.document, () => {
   scheduleDraw()
   if (restoring.value) return
@@ -297,6 +298,28 @@ async function importModel(event:Event){
     select({kind:'object',id});menu.value=''
   } catch(error){status.value=error instanceof Error?error.message:String(error)}
 }
+async function importVoxel(event:Event){
+  const input=event.target as HTMLInputElement,file=input.files?.[0];input.value=''
+  if(!file||objects.value.length>=MAX_SCENE_OBJECTS)return
+  try{
+    if(file.size>MAX_PROJECT_BYTES)throw Error('Voxel plan exceeds 64 MiB')
+    const data=JSON.parse(await file.text()),plan=parseVoxelPlan(data)
+    if(typeof data.glb!=='string')throw Error('Missing embedded GLB')
+    decodeGLB(data.glb,plan)
+    const id=addId('model')
+    const candidate:SceneObject={
+      id, name:plan.name, kind:'model', position:[0,0,4], glb:data.glb,
+      voxel:{plan,start:0,duration:Math.min(4000,duration.value)}
+    }
+    validateBuilds([...objects.value,candidate])
+    if(new Blob([JSON.stringify(project.value.document,null,2),JSON.stringify(candidate,null,2)]).size>MAX_PROJECT_BYTES-4096)throw Error('Stage project exceeds 64 MiB')
+    remember()
+    objects.value.push(candidate)
+    select({kind:'object',id})
+    menu.value=''
+    status.value=l('Composición voxel importada.','Voxel composition imported.')
+  }catch(error){status.value=error instanceof Error?error.message:String(error)}
+}
 async function importPrefab(event:Event){
   const input=event.target as HTMLInputElement,file=input.files?.[0];input.value=''
   if(!file)return
@@ -317,6 +340,8 @@ function duplicateObject(){
   const selected=selectedObject.value, ids=descendants(objects.value,selected.id)
   const children=objects.value.filter(x=>ids.has(x.id))
   if(objects.value.length+children.length>MAX_SCENE_OBJECTS)return
+  try { validateBuilds([...objects.value,...children]) }
+  catch(error){ status.value=String(error); return }
   if(new Blob([JSON.stringify(project.value.document,null,2),JSON.stringify(children,null,2)]).size>MAX_PROJECT_BYTES-4096){status.value='Stage project exceeds 64 MiB';return}
   remember()
   const idMap=new Map<string,string>()
@@ -540,7 +565,7 @@ function pointerUp(event: PointerEvent) {
             <button @click="addActor('minecraft')"><User />Minecraft</button>
             <button @click="addActor('R15')"><User />Roblox R15</button>
             <button @click="addActor('R6')"><User />Roblox R6</button>
-            <button v-for="kind in kinds" :key="kind" @click="addObject(kind)"><component :is="icons[kind]" />{{ objectName(kind) }}</button><label class="model-import">{{ l('Importar GLB','Import GLB') }}<input type="file" accept=".glb,model/gltf-binary" :aria-label="l('Importar GLB','Import GLB')" @change="importModel"></label><label class="model-import">{{l('Importar estructura','Import structure')}}<input type="file" accept=".json" :aria-label="l('Importar estructura','Import structure')" @change="importPrefab"></label>
+            <button v-for="kind in kinds" :key="kind" @click="addObject(kind)"><component :is="icons[kind]" />{{ objectName(kind) }}</button><label class="model-import">{{ l('Importar GLB','Import GLB') }}<input type="file" accept=".glb,model/gltf-binary" :aria-label="l('Importar GLB','Import GLB')" @change="importModel"></label><label class="model-import">{{l('Importar estructura','Import structure')}}<input type="file" accept=".json" :aria-label="l('Importar estructura','Import structure')" @change="importPrefab"></label><label class="model-import">{{l('Importar voxeles','Import voxels')}}<input type="file" accept=".json" :aria-label="l('Importar voxeles','Import voxels')" @change="importVoxel"></label>
           </div>
         </div>
       </div>
@@ -631,6 +656,18 @@ function pointerUp(event: PointerEvent) {
             </label>
           </div>
         </fieldset>
+        <template v-if="selectedObject.voxel">
+          <section class="build-panel">
+          <strong>{{ l('Construcción voxel','Voxel construction') }}</strong>
+          <output>{{ revealCount(selectedObject.voxel.plan.pieces.length,time,selectedObject.voxel.start,selectedObject.voxel.duration) }} / {{selectedObject.voxel.plan.pieces.length}} {{l('piezas','pieces')}}</output>
+          <label class="field">{{l('Inicio (ms)','Start (ms)')}}<input type="number" min="0" :max="3600000-selectedObject.voxel.duration" :value="selectedObject.voxel.start" @change="updateNumeric($event,n=>{if(selectedObject?.voxel)selectedObject.voxel.start=n},selectedObject.voxel.start,0,3600000-selectedObject.voxel.duration)"></label>
+          <label class="field">{{l('Duración (ms)','Duration (ms)')}}<input type="number" min="1" :max="3600000-selectedObject.voxel.start" :value="selectedObject.voxel.duration" @change="updateNumeric($event,n=>{if(selectedObject?.voxel)selectedObject.voxel.duration=n},selectedObject.voxel.duration,1,3600000-selectedObject.voxel.start)"></label>
+          <div class="build-actions">
+            <button v-for="step in [0,.5,1]" :key="step" @click="seek(selectedObject.voxel.start+step*selectedObject.voxel.duration)">{{step*100}}%</button>
+          </div>
+          <small v-if="selectedObject.voxel.start+selectedObject.voxel.duration>duration">{{l('Amplía la escena para ver el final.','Extend the scene to see the end.')}}</small>
+          </section>
+        </template>
         <template v-if="selectedObject.kind !== 'group' && selectedObject.kind !== 'model'">
         <label class="field">{{ l('Color', 'Color') }}<input type="color" :value="selectedObject.color ?? '#ffffff'" @change="colorChanged"></label>
         <template v-if="selectedObject.kind !== 'light' && selectedObject.kind !== 'particles'">
@@ -795,6 +832,10 @@ legend { display: block; color: var(--muted); margin-bottom: 4px; padding: 0 }
 .coordinates label { position: relative; min-width: 0 }
 .coordinates span { position: absolute; pointer-events: none; z-index: 1; left: 5px; top: 8px; color: var(--muted); font-size: 10px }
 .coordinates input[type=number] { width: 100%; text-align: right; padding-left: 15px; padding-right: 5px }
+.build-panel { display:grid; gap:8px; border:1px solid var(--line); padding:10px; border-radius:8px }
+.build-panel output { font-variant-numeric:tabular-nums; color:#7ed8cb }
+.build-actions { display:flex; gap:5px }
+.build-actions button { flex:1 }
 .timeline { grid-column: 1 / -1; border-top: 1px solid var(--line); background: var(--panel); min-height: 78px; display: grid; gap: 5px; padding: 6px 14px 10px }
 .transport { display: flex; align-items: center; gap: 6px; color: var(--muted); min-width: 0 }
 .transport .active { color: var(--focus) }

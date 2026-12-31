@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { Vec3 } from './pose.ts'
+import {sameVoxelPlan,createVoxelReveal,validateVoxelBuild,MAX_VOXEL_PIECES,type VoxelBuild,type VoxelPlan} from './voxel-composition.ts'
 
 export type ObjectKind = 'group' | 'box' | 'sphere' | 'cylinder' | 'cone' | 'plane' | 'torus' | 'light' | 'model' | 'particles'
 export interface ObjectTransform { position: Vec3; rotation: Vec3; scale: Vec3 }
@@ -9,7 +10,7 @@ export interface SurfaceMaterial { roughness?: number; metalness?: number; emiss
 export interface SceneObject {
   id: string; name?: string; kind: ObjectKind; parent?: string
   position: Vec3; scale?: Vec3; rotation?: Vec3; color?: string; intensity?: number; visible?: boolean
-  keys?: TransformKey[]; material?: SurfaceMaterial; glb?: string; particle?: {count:number; speed:number; spread:number; size:number}
+  voxel?:VoxelBuild; keys?: TransformKey[]; material?: SurfaceMaterial; glb?: string; particle?: {count:number; speed:number; spread:number; size:number}
 }
 export const objectKinds: ObjectKind[] = ['group','box','sphere','cylinder','cone','plane','torus','light','model','particles']
 export function sampleObject(item: SceneObject,time:number): ObjectTransform {
@@ -54,22 +55,28 @@ export function descendants(objects: SceneObject[],id:string):Set<string>{
 }
 
 /** GLB-only offline contract. External buffers and image URIs are disallowed. */
-export function validateGLB(bytes:ArrayBuffer) {
+export function validateGLB(bytes:ArrayBuffer,plan?:VoxelPlan) {
   if(bytes.byteLength<20 || bytes.byteLength>8*1024*1024)throw Error('GLB must be under 8 MiB')
   const view=new DataView(bytes)
   if(view.getUint32(0,true)!==0x46546c67 || view.getUint32(4,true)!==2 || view.getUint32(8,true)!==bytes.byteLength)throw Error('Expected a GLB 2.0 file')
   const len=view.getUint32(12,true)
   if(view.getUint32(16,true)!==0x4e4f534a || len>bytes.byteLength-20)throw Error('Malformed GLB JSON')
-  const gltf=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,len))) as {buffers?:Array<{uri?:string}>;images?:Array<{uri?:string}>;extensionsRequired?:string[]}
+  const gltf=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,len))) as {materials?:Array<{name?:string}>;buffers?:Array<{uri?:string}>;images?:Array<{uri?:string}>;extensionsRequired?:string[]}
   for(const row of gltf.buffers??[])if(row.uri!==undefined)throw Error('GLB must be self-contained, with embedded BIN buffers')
   for(const row of gltf.images??[])if(row.uri!==undefined&&!/^data:image\/(png|jpeg|webp);base64,/i.test(row.uri))throw Error('GLB must be self-contained')
   if(gltf.extensionsRequired?.some(x=>['KHR_draco_mesh_compression','KHR_texture_basisu','EXT_meshopt_compression'].includes(x)))throw Error('Compressed GLB requires a decoder; export a standard GLB')
+  if(plan){
+    const names=new Set(gltf.materials?.map(m=>m.name))
+    for(const key of new Set(plan.pieces.map(piece=>piece.material))){
+      if(!names.has(plan.palette[key]!.texture))throw Error('Missing voxel material '+key)
+    }
+  }
   return bytes
 }
-export function decodeGLB(encoded:string) {
+export function decodeGLB(encoded:string,plan?:VoxelPlan) {
   if(encoded.length>12*1024*1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded))throw Error('Invalid GLB data')
   const text=atob(encoded)
-  return validateGLB(Uint8Array.from(text,c=>c.charCodeAt(0)).buffer)
+  return validateGLB(Uint8Array.from(text,c=>c.charCodeAt(0)).buffer,plan)
 }
 export function encodeGLB(bytes:ArrayBuffer) {
   validateGLB(bytes)
@@ -81,7 +88,7 @@ export function encodeGLB(bytes:ArrayBuffer) {
 function disposeMeshTree(root:THREE.Object3D) {
   const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>(),textures=new Set<THREE.Texture>()
   root.traverse(child=>{
-    if(child instanceof THREE.Mesh || child instanceof THREE.Points){geometries.add(child.geometry);for(const mat of Array.isArray(child.material)?child.material:[child.material])materials.add(mat)}
+    if(child instanceof THREE.Mesh || child instanceof THREE.Points){if(child instanceof THREE.InstancedMesh)child.dispose();geometries.add(child.geometry);for(const mat of Array.isArray(child.material)?child.material:[child.material])materials.add(mat)}
     if(child instanceof THREE.Light)child.dispose()
   })
   for(const material of materials){for(const value of Object.values(material))if(value instanceof THREE.Texture)textures.add(value);material.dispose()}
@@ -109,26 +116,70 @@ function particleNode(){
   })
   const points=new THREE.Points(g,m);points.frustumCulled=false;return points
 }
-interface Entry {kind:ObjectKind; node:THREE.Object3D; glb?:string}
+// Validate before model loading in both the editor and standalone renderer.
+export function validateBuilds(items:SceneObject[]){
+ let total=0
+ for(const item of items){
+  if(item.voxel===undefined) continue
+  if(item.kind!=='model')throw Error('Voxel build requires model')
+  const {plan}=validateVoxelBuild(item.voxel)
+  total+=plan.pieces.length
+  if(total>MAX_VOXEL_PIECES)throw Error('Scene exceeds voxel piece limit')
+ }
+}
+interface Entry {plan?:VoxelPlan;kind:ObjectKind; node:THREE.Object3D; glb?:string; reveal?:ReturnType<typeof createVoxelReveal>}
 export function createCompositor(scene:THREE.Scene){
   const group=new THREE.Group();scene.add(group)
-  const entries=new Map<string,Entry>();let disposed=false
+  const entries=new Map<string,Entry>();let disposed=false,revision=0
   const release=(entry:Entry)=>{entry.node.removeFromParent();disposeMeshTree(entry.node)}
   async function loadModels(items:SceneObject[]){
+    if(disposed)throw Error('Compositor closed')
     validateHierarchy(items)
-    for(const item of items)if(item.kind==='model'){
-      if(!item.glb)throw Error('Model data is missing')
-      const manager=new THREE.LoadingManager().setURLModifier(url=>{if(!/^(data:|blob:)/i.test(url))throw Error('External model resource is not supported');return url})
-      const loader=new GLTFLoader(manager).register(parser=>{parser.textureLoader=new THREE.TextureLoader(manager);return {name:'stage-embedded-textures'}})
-      const gltf=await loader.parseAsync(decodeGLB(item.glb),'')
-      if(disposed){disposeMeshTree(gltf.scene);throw Error('Compositor closed')}
-      gltf.scene.traverse(child=>{if(child instanceof THREE.Mesh){if(!child.geometry.getAttribute('normal'))child.geometry.computeVertexNormals();child.castShadow=true;child.receiveShadow=true}})
-      const node=new THREE.Group();node.add(gltf.scene);node.userData.stageObjectId=item.id
-      entries.set(item.id,{kind:item.kind,node,glb:item.glb})
+    validateBuilds(items)
+    const current=++revision
+    const pending=new Map<string,Entry>()
+    try{
+      for(const item of items)if(item.kind==='model'){
+        if(!item.glb)throw Error('Model data is missing')
+        const manager=new THREE.LoadingManager().setURLModifier(url=>{if(!/^(data:|blob:)/i.test(url))throw Error('External model resource is not supported');return url})
+        const loader=new GLTFLoader(manager).register(parser=>{parser.textureLoader=new THREE.TextureLoader(manager);return {name:'stage-embedded-textures'}})
+        const {glb,id}=item
+        const plan:VoxelPlan|undefined=item.voxel ? JSON.parse(JSON.stringify(item.voxel.plan)) : undefined
+        const gltf=await loader.parseAsync(decodeGLB(glb),'')
+        if(disposed || current!==revision || id!==item.id || glb!==item.glb || !sameVoxelPlan(plan,item.voxel?.plan)){
+          disposeMeshTree(gltf.scene);throw Error('Model load superseded')
+        }
+        gltf.scene.traverse(child=>{if(child instanceof THREE.Mesh){if(!child.geometry.getAttribute('normal'))child.geometry.computeVertexNormals();child.castShadow=true;child.receiveShadow=true}})
+        const node=new THREE.Group();node.add(gltf.scene);node.userData.stageObjectId=item.id
+        let reveal:ReturnType<typeof createVoxelReveal>|undefined
+        try{
+          if(plan){
+            reveal=createVoxelReveal(plan,gltf.scene)
+            gltf.scene.visible=false
+            node.add(reveal.object)
+          }
+        }catch(error){disposeMeshTree(node);throw error}
+        pending.set(id,{kind:'model',node,glb,reveal,plan})
+      }
+    }catch(error){pending.forEach(release);throw error}
+    // Commit only after the entire replacement is ready.
+    for(const [id,entry] of entries)if(entry.kind==='model'||pending.has(id)){
+      if(entry.kind==='group')for(const child of entry.node.children.slice())group.add(child)
+      release(entry);entries.delete(id)
     }
+    pending.forEach((entry,id)=>entries.set(id,entry))
   }
   function sync(items:SceneObject[],time:number){
     validateHierarchy(items)
+    if(disposed)throw Error('Compositor closed')
+    for(const item of items){
+      if(item.voxel!==undefined && (item.kind!=='model'||!item.voxel?.plan))throw Error('Invalid voxel model')
+      if(item.kind!=='model')continue
+      const entry=entries.get(item.id)
+      // Compare by value so in-place plan edits cannot reuse old GPU matrices.
+      if(!entry || entry.kind!=='model' || entry.glb!==item.glb || !sameVoxelPlan(entry.plan,item.voxel?.plan))
+        throw Error('Reload changed model assets before drawing')
+    }
     const ids=new Set(items.map(x=>x.id))
     for(const [id,entry]of entries)if(!ids.has(id)){// Detach children before recursively releasing this group.
       for(const child of entry.node.children.slice())if(child.userData.stageObjectId)group.add(child)
@@ -143,10 +194,10 @@ export function createCompositor(scene:THREE.Scene){
         if(node instanceof THREE.Mesh){node.castShadow=true;node.receiveShadow=true}
         node.userData.stageObjectId=item.id;entry={kind:item.kind,node};entries.set(item.id,entry)
       }
-      if(item.kind==='model'&&entry.glb!==item.glb)throw Error('Reload changed model assets before drawing')
       const {node}=entry,transform=sampleObject(item,time)
       node.position.set(...transform.position);node.rotation.set(...transform.rotation.map(n=>n*Math.PI/180) as Vec3);node.scale.set(...transform.scale)
       node.visible=item.visible!==false
+      if(entry.reveal&&item.voxel)entry.reveal.seek(time,item.voxel.start,item.voxel.duration)
       if(node instanceof THREE.Points) {
         const m=node.material as THREE.ShaderMaterial,p=item.particle
         node.geometry.setDrawRange(0,Math.min(4096,Math.max(0,p?.count??256)))

@@ -100,3 +100,11 @@ Worldgen architecture reference: [Horizon](https://github.com/horizon-rust/horiz
 ### Classic shader pack import (experimental)
 
 World → Import shader ZIP reads a bounded Iris/OptiFine-style archive containing `shaders/final.vsh` and `shaders/final.fsh`, plus local includes. This uses the public format described in [Horizon’s clean-room specification](https://github.com/horizon-rust/horizon/blob/main/docs/cleanroom/shader-packs-spec.md), not copied Horizon code. Stage presently supports only a pass-through vertex stage and one final fragment pass, with color/depth, resolution, camera near/far, and deterministic Stage timeline uniforms. It rejects packs with gbuffers, shadow/composite/deferred or dimension-specific stages, nontrivial properties and unsupported uniforms. Horizon's own WGSL .hshader API and arbitrary Minecraft shader packs are not supported yet. Shader source is embedded in exported JSON/HTML; only import trusted packs and verify redistribution rights. Original fixture: `examples/shaders`.
+
+### Voxel build compositions (experimental)
+
+Open the [Lantern Fair example](examples/feria/) for a self-contained cottage, a 46-second scene generator and offline frame capture.
+
+Use **Add object → Import voxels** for a Stage Assets `.stage-voxels.json` file. The plan and embedded GLB occupy one model row. The inspector controls the whole object's transform and construction timing. Edit individual boxes in the source JSON and reimport. Static GLBs and editable prefabs retain their existing import paths.
+
+Construction starts at the specified millisecond and reveals ordered boxes from the ground up. Each material has one instanced mesh with a visible prefix determined by absolute time. At the end of the duration all pieces are visible. The scene supports up to 100,000 pieces across all plans and 256 palette entries per plan, within the existing project and model size limits.

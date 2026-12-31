@@ -4,7 +4,7 @@ import { MAX_SCENE_OBJECTS, MAX_PROJECT_BYTES } from '../../../playground/src/st
 import type { Layer, Scene, StageDocument } from '@remakelive/stage-engine'
 import type { Actor, SceneObject, SceneOptions, Shot } from './rig/scene.ts'
 import type { Vec3 } from './rig/pose.ts'
-import { objectKinds, validateHierarchy, decodeGLB } from './rig/compositor.ts'
+import { objectKinds, validateHierarchy, validateBuilds, decodeGLB } from './rig/compositor.ts'
 import { presets } from './rig/presets.ts'
 
 export type Room = '' | 'village' | 'cinematic'
@@ -106,7 +106,8 @@ export function authoringProject(value: unknown): AuthoringProject {
     return keys.sort((a, b) => a.at - b.at)
   }
   validateHierarchy(props.objects ?? [])
-  for(const item of props.objects ?? []) { if(item.keys)bounded(item.keys); if(item.kind==='model')decodeGLB(item.glb!) }
+  validateBuilds(props.objects ?? [])
+  for(const item of props.objects ?? []) { if(item.keys)bounded(item.keys); if(item.kind==='model')decodeGLB(item.glb!,item.voxel?.plan) }
   bounded(props.shots)
   if(props.atmosphereKeys)bounded(props.atmosphereKeys)
   if (props.captions) bounded(props.captions)
