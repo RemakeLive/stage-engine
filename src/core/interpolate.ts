@@ -41,7 +41,7 @@ export function interpolator(from: MotionValue, to: MotionValue): (progress: num
   if (!b.length || startShape.length !== shape.length || startShape.some((part, i) => part.trim() !== shape[i]!.trim())) {
     return t => (t < 1 ? from : to)
   }
-  const integers = shape.map(part => /rgba?\($/.test(part.trimEnd()))
+  const integers = shape.map(part => /rgba?\($/i.test(part.trimEnd()))
   return t => {
     if (t === 0) return from
     if (t === 1) return to
