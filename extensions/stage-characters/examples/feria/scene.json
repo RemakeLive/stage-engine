@@ -1,0 +1,915 @@
+{
+  "version": 1,
+  "name": "Villa Brisa · La feria de los faroles",
+  "width": 900,
+  "height": 1600,
+  "background": "#a0bccc",
+  "scenes": [
+    {
+      "id": "main",
+      "duration": 46000,
+      "start": "manual",
+      "loop": false,
+      "layers": [
+        {
+          "id": "characters",
+          "name": "La feria de los faroles",
+          "component": "Characters",
+          "props": {
+            "actors": [
+              {
+                "id": "creator",
+                "height": 1.85,
+                "look": {
+                  "kind": "roblox",
+                  "rig": "R15",
+                  "colors": {
+                    "skin": "#a26441",
+                    "shirt": "#127f7c",
+                    "pants": "#273249"
+                  }
+                },
+                "cues": [],
+                "path": [],
+                "clips": {
+                  "build": {
+                    "duration": 1100,
+                    "loop": true,
+                    "keys": [
+                      {
+                        "at": 0,
+                        "pose": {
+                          "joints": {
+                            "armR": [
+                              1.2,
+                              0,
+                              0.25
+                            ],
+                            "armL": [
+                              1.15,
+                              0,
+                              -0.2
+                            ],
+                            "foreR": [
+                              0.8,
+                              0,
+                              0
+                            ],
+                            "foreL": [
+                              0.9,
+                              0,
+                              0
+                            ],
+                            "head": [
+                              0.14,
+                              0.12,
+                              0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "at": 275,
+                        "pose": {
+                          "joints": {
+                            "armR": [
+                              1.4,
+                              0.06,
+                              0.3
+                            ],
+                            "armL": [
+                              1.13,
+                              0,
+                              -0.2
+                            ],
+                            "foreR": [
+                              1.05,
+                              0,
+                              0
+                            ],
+                            "foreL": [
+                              0.65,
+                              0,
+                              0
+                            ],
+                            "head": [
+                              0.16,
+                              -0.12,
+                              0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "at": 550,
+                        "pose": {
+                          "joints": {
+                            "armR": [
+                              1.15,
+                              0,
+                              0.25
+                            ],
+                            "armL": [
+                              1.4,
+                              0,
+                              -0.2
+                            ],
+                            "foreR": [
+                              0.65,
+                              0,
+                              0
+                            ],
+                            "foreL": [
+                              1.05,
+                              0,
+                              0
+                            ],
+                            "head": [
+                              0.12,
+                              0,
+                              0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "at": 825,
+                        "pose": {
+                          "joints": {
+                            "armR": [
+                              1.25,
+                              0,
+                              0.25
+                            ],
+                            "armL": [
+                              1.2,
+                              0,
+                              -0.2
+                            ],
+                            "foreR": [
+                              0.85,
+                              0,
+                              0
+                            ],
+                            "foreL": [
+                              0.8,
+                              0,
+                              0
+                            ],
+                            "head": [
+                              0.1,
+                              0.12,
+                              0
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "martillo": {
+                    "duration": 600,
+                    "loop": true,
+                    "keys": [
+                      {
+                        "at": 0,
+                        "pose": {
+                          "joints": {
+                            "armR": [
+                              1.1,
+                              0,
+                              0.13
+                            ],
+                            "armL": [
+                              1.23,
+                              0,
+                              -0.24
+                            ],
+                            "foreR": [
+                              0.1,
+                              0,
+                              0
+                            ],
+                            "head": [
+                              0.23,
+                              0,
+                              0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "at": 145,
+                        "pose": {
+                          "joints": {
+                            "armR": [
+                              1.45,
+                              0,
+                              0.13
+                            ],
+                            "armL": [
+                              1.0,
+                              0,
+                              -0.24
+                            ],
+                            "foreR": [
+                              0.4,
+                              0,
+                              0
+                            ],
+                            "head": [
+                              0.08,
+                              0,
+                              0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "at": 350,
+                        "pose": {
+                          "joints": {
+                            "armR": [
+                              2,
+                              0,
+                              0.13
+                            ],
+                            "armL": [
+                              0.94,
+                              0,
+                              -0.24
+                            ],
+                            "foreR": [
+                              0.58,
+                              0,
+                              0
+                            ],
+                            "head": [
+                              -0.1,
+                              0,
+                              0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "at": 420,
+                        "pose": {
+                          "joints": {
+                            "armR": [
+                              2.02,
+                              0,
+                              0.13
+                            ],
+                            "armL": [
+                              1.32,
+                              0,
+                              -0.24
+                            ],
+                            "foreR": [
+                              0.54,
+                              0,
+                              0
+                            ],
+                            "head": [
+                              -0.12,
+                              0,
+                              0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "at": 560,
+                        "pose": {
+                          "joints": {
+                            "armR": [
+                              1.03,
+                              0,
+                              0.13
+                            ],
+                            "armL": [
+                              1.45,
+                              0,
+                              -0.24
+                            ],
+                            "foreR": [
+                              0.1,
+                              0,
+                              0
+                            ],
+                            "head": [
+                              0.29,
+                              0,
+                              0
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "id": "neighbor",
+                "height": 1.93,
+                "look": {
+                  "kind": "roblox",
+                  "rig": "R15",
+                  "colors": {
+                    "skin": "#c49066",
+                    "shirt": "#db923b",
+                    "pants": "#43384b"
+                  }
+                },
+                "cues": [],
+                "path": [],
+                "clips": {
+                  "martillo": {
+                    "duration": 600,
+                    "loop": true,
+                    "keys": [
+                      {
+                        "at": 0,
+                        "pose": {
+                          "joints": {
+                            "armR": [
+                              1.1,
+                              0,
+                              0.13
+                            ],
+                            "armL": [
+                              1.23,
+                              0,
+                              -0.24
+                            ],
+                            "foreR": [
+                              0.1,
+                              0,
+                              0
+                            ],
+                            "head": [
+                              0.23,
+                              0,
+                              0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "at": 145,
+                        "pose": {
+                          "joints": {
+                            "armR": [
+                              1.45,
+                              0,
+                              0.13
+                            ],
+                            "armL": [
+                              1.0,
+                              0,
+                              -0.24
+                            ],
+                            "foreR": [
+                              0.4,
+                              0,
+                              0
+                            ],
+                            "head": [
+                              0.08,
+                              0,
+                              0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "at": 350,
+                        "pose": {
+                          "joints": {
+                            "armR": [
+                              2,
+                              0,
+                              0.13
+                            ],
+                            "armL": [
+                              0.94,
+                              0,
+                              -0.24
+                            ],
+                            "foreR": [
+                              0.58,
+                              0,
+                              0
+                            ],
+                            "head": [
+                              -0.1,
+                              0,
+                              0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "at": 420,
+                        "pose": {
+                          "joints": {
+                            "armR": [
+                              2.02,
+                              0,
+                              0.13
+                            ],
+                            "armL": [
+                              1.32,
+                              0,
+                              -0.24
+                            ],
+                            "foreR": [
+                              0.54,
+                              0,
+                              0
+                            ],
+                            "head": [
+                              -0.12,
+                              0,
+                              0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "at": 560,
+                        "pose": {
+                          "joints": {
+                            "armR": [
+                              1.03,
+                              0,
+                              0.13
+                            ],
+                            "armL": [
+                              1.45,
+                              0,
+                              -0.24
+                            ],
+                            "foreR": [
+                              0.1,
+                              0,
+                              0
+                            ],
+                            "head": [
+                              0.29,
+                              0,
+                              0
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "id": "neighbor-2",
+                "height": 1.78,
+                "look": {
+                  "kind": "roblox",
+                  "rig": "R6",
+                  "colors": {
+                    "skin": "#d7ad84",
+                    "shirt": "#586aa8",
+                    "pants": "#293346"
+                  }
+                },
+                "cues": [],
+                "path": [],
+                "clips": {
+                  "martillo": {
+                    "duration": 600,
+                    "loop": true,
+                    "keys": [
+                      {
+                        "at": 0,
+                        "pose": {
+                          "joints": {
+                            "armR": [
+                              1.1,
+                              0,
+                              0.13
+                            ],
+                            "armL": [
+                              1.23,
+                              0,
+                              -0.24
+                            ],
+                            "foreR": [
+                              0.1,
+                              0,
+                              0
+                            ],
+                            "head": [
+                              0.23,
+                              0,
+                              0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "at": 145,
+                        "pose": {
+                          "joints": {
+                            "armR": [
+                              1.45,
+                              0,
+                              0.13
+                            ],
+                            "armL": [
+                              1.0,
+                              0,
+                              -0.24
+                            ],
+                            "foreR": [
+                              0.4,
+                              0,
+                              0
+                            ],
+                            "head": [
+                              0.08,
+                              0,
+                              0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "at": 350,
+                        "pose": {
+                          "joints": {
+                            "armR": [
+                              2,
+                              0,
+                              0.13
+                            ],
+                            "armL": [
+                              0.94,
+                              0,
+                              -0.24
+                            ],
+                            "foreR": [
+                              0.58,
+                              0,
+                              0
+                            ],
+                            "head": [
+                              -0.1,
+                              0,
+                              0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "at": 420,
+                        "pose": {
+                          "joints": {
+                            "armR": [
+                              2.02,
+                              0,
+                              0.13
+                            ],
+                            "armL": [
+                              1.32,
+                              0,
+                              -0.24
+                            ],
+                            "foreR": [
+                              0.54,
+                              0,
+                              0
+                            ],
+                            "head": [
+                              -0.12,
+                              0,
+                              0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "at": 560,
+                        "pose": {
+                          "joints": {
+                            "armR": [
+                              1.03,
+                              0,
+                              0.13
+                            ],
+                            "armL": [
+                              1.45,
+                              0,
+                              -0.24
+                            ],
+                            "foreR": [
+                              0.1,
+                              0,
+                              0
+                            ],
+                            "head": [
+                              0.29,
+                              0,
+                              0
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "shots": [],
+            "terrain": {
+              "version": 1,
+              "seed": 7331,
+              "size": 80,
+              "relief": 23,
+              "waterLevel": -3,
+              "vegetation": 0.62,
+              "biome": "forest",
+              "clearing": {
+                "x": 0,
+                "z": -1,
+                "width": 42,
+                "depth": 56,
+                "height": 0
+              }
+            },
+            "background": "#a0bccc",
+            "renderStyle": "voxel",
+            "atmosphere": {
+              "sky": "#3184be",
+              "horizon": "#badfe8",
+              "fogColor": "#c7d3dc",
+              "fogNear": 200,
+              "fogFar": 200,
+              "sunColor": "#ffeab7",
+              "sunPower": 3.1,
+              "floor": false
+            },
+            "lighting": {
+              "exposure": 1.02,
+              "fill": 0.57,
+              "fog": 2
+            },
+            "atmosphereKeys": [],
+            "captions": [
+              {
+                "at": 28,
+                "text": "En este pueblo, ¡todos tienen un video viral!"
+              },
+              {
+                "at": 2610,
+                "text": ""
+              },
+              {
+                "at": 3910,
+                "text": "¡Cuatro carteles para la feria!"
+              },
+              {
+                "at": 5510,
+                "text": ""
+              },
+              {
+                "at": 5575,
+                "text": "¿Todos, todos?"
+              },
+              {
+                "at": 6560,
+                "text": ""
+              },
+              {
+                "at": 6746,
+                "text": "Menos yo."
+              },
+              {
+                "at": 7490,
+                "text": ""
+              },
+              {
+                "at": 7500,
+                "text": "¡HUZZ!"
+              },
+              {
+                "at": 8208,
+                "text": ""
+              },
+              {
+                "at": 8333,
+                "text": "¡HUZZ!"
+              },
+              {
+                "at": 9042,
+                "text": ""
+              },
+              {
+                "at": 9167,
+                "text": "¡HUZZ!"
+              },
+              {
+                "at": 9875,
+                "text": ""
+              },
+              {
+                "at": 10110,
+                "text": "¿Y si montamos una feria?"
+              },
+              {
+                "at": 11480,
+                "text": ""
+              },
+              {
+                "at": 11655,
+                "text": "¡Hecho! Abre el editor."
+              },
+              {
+                "at": 13410,
+                "text": ""
+              },
+              {
+                "at": 13698,
+                "text": "¡Pon el puesto junto al huerto!"
+              },
+              {
+                "at": 15910,
+                "text": ""
+              },
+              {
+                "at": 16538,
+                "text": "Sube los postes. ¡Y estira el toldo!"
+              },
+              {
+                "at": 18957,
+                "text": ""
+              },
+              {
+                "at": 19104,
+                "text": "¡Yo traigo las manzanas!"
+              },
+              {
+                "at": 20644,
+                "text": ""
+              },
+              {
+                "at": 21030,
+                "text": "Al otro lado, la herrería."
+              },
+              {
+                "at": 22758,
+                "text": ""
+              },
+              {
+                "at": 23520,
+                "text": "Ponle un techo y... ¡fuego!"
+              },
+              {
+                "at": 25290,
+                "text": ""
+              },
+              {
+                "at": 25597,
+                "text": "¿Y eso de ahí?"
+              },
+              {
+                "at": 26750,
+                "text": ""
+              },
+              {
+                "at": 26910,
+                "text": "¡Un molino! Mira cómo crece."
+              },
+              {
+                "at": 28844,
+                "text": ""
+              },
+              {
+                "at": 29025,
+                "text": "Teja por teja..."
+              },
+              {
+                "at": 30220,
+                "text": ""
+              },
+              {
+                "at": 30700,
+                "text": "¡Y las aspas!"
+              },
+              {
+                "at": 31790,
+                "text": ""
+              },
+              {
+                "at": 32081,
+                "text": "¡Se nos hace de noche!"
+              },
+              {
+                "at": 33460,
+                "text": ""
+              },
+              {
+                "at": 33563,
+                "text": "¡Enciende los faroles!"
+              },
+              {
+                "at": 34945,
+                "text": ""
+              },
+              {
+                "at": 35330,
+                "text": "¿Y el baile?"
+              },
+              {
+                "at": 36420,
+                "text": ""
+              },
+              {
+                "at": 36500,
+                "text": "¡HUZZ!"
+              },
+              {
+                "at": 37208,
+                "text": ""
+              },
+              {
+                "at": 37333,
+                "text": "¡HUZZ!"
+              },
+              {
+                "at": 38042,
+                "text": ""
+              },
+              {
+                "at": 38167,
+                "text": "¡HUZZ!"
+              },
+              {
+                "at": 38875,
+                "text": ""
+              },
+              {
+                "at": 39000,
+                "text": "¡HUZZ!"
+              },
+              {
+                "at": 39708,
+                "text": ""
+              },
+              {
+                "at": 39833,
+                "text": "¡HUZZ!"
+              },
+              {
+                "at": 40542,
+                "text": ""
+              },
+              {
+                "at": 40667,
+                "text": "¡HUZZ!"
+              },
+              {
+                "at": 41375,
+                "text": ""
+              },
+              {
+                "at": 41710,
+                "text": "¿Cuántas vistas llevas?"
+              },
+              {
+                "at": 42957,
+                "text": ""
+              },
+              {
+                "at": 43119,
+                "text": "¡Dos! Mi mamá lo vio dos veces."
+              },
+              {
+                "at": 45910,
+                "text": ""
+              }
+            ],
+            "shaderPack": {
+              "version": 1,
+              "name": "Stage warm daylight",
+              "varying": "texcoord",
+              "fragment": "out vec4 stageOutput;\nin vec2 texcoord;\nuniform sampler2D colortex0;\nuniform float viewWidth;\nuniform float viewHeight;\nvoid main(){\n vec3 c=texture(colortex0,texcoord).rgb;\n vec2 pixel=vec2(1./viewWidth,1./viewHeight);\n vec3 blur=(texture(colortex0,texcoord+pixel*vec2(3.,0.)).rgb+texture(colortex0,texcoord-pixel*vec2(3.,0.)).rgb+texture(colortex0,texcoord+pixel*vec2(0.,3.)).rgb+texture(colortex0,texcoord-pixel*vec2(0.,3.)).rgb)*.25;\n vec3 glow=max(blur-vec3(.70),vec3(0.));\n c=c*vec3(1.06,1.01,.91)+glow*.22;\n c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,1.10);\n float v=1.-.18*smoothstep(.2,.73,length(texcoord-.5));\n stageOutput=vec4(clamp(c*v,0.,1.),1.);\n}\n"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "sequence": {
+    "scenes": [
+      "main"
+    ],
+    "loop": false
+  }
+}
