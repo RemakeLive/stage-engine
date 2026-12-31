@@ -2,7 +2,7 @@
 
 ## Compile a first scene
 
-For the published library, install the [0.1.1 archive](https://github.com/RemakeLive/stage-engine/releases/download/stage-engine-v0.1.1/remakelive-stage-engine-0.1.1.tgz) and its matching Vue peer.
+For the published library, install the [0.1.1 archive](https://github.com/RemakeLive/stage-engine/releases/download/stage-engine-v0.1.1/remakelive-stage-engine-0.1.1.tgz) and its matching Vue peer. TypeScript 7 declarations and maps link the exported modules to the included source.
 
 ```sh
 bun add https://github.com/RemakeLive/stage-engine/releases/download/stage-engine-v0.1.1/remakelive-stage-engine-0.1.1.tgz vue@3.5.48
@@ -50,19 +50,63 @@ player.play()
 
 The browser compiler needs a bundler that serves the compiler WASM files. When a server can compile ahead of time, distribute the bundle and load only the player. The current [source API](https://github.com/RemakeLive/stage-engine/blob/main/package.json) may have additions since the release.
 
+The compilers total about 35 MB uncompressed or 10 MB with gzip. The player can play a precompiled bundle without loading either compiler.
+
+## One model, three uses
+
+| Use | How to describe it |
+| --- | --- |
+| Animation | `sequence` with scenes that have a `duration`. They form one timeline with `seek()`. |
+| Overlay | Scenes with `start: { signal, where }`. `overlap` is `replace`, `queue`, `stack` or `ignore`. |
+| Presentation | `sequence` with scenes without a `duration`. Motions with a numeric `at` wait for that step of `next()`. |
+
+A presentation can also display overlays while it runs.
+
+## Start a scene with a signal
+
+In a bundled TypeScript app, mount this example in a visible `<div id="stage"></div>`. Send a second order to queue the next notification behind the first.
+
+```ts
+import { enter, exit, type StageDocument } from '@remakelive/stage-engine'
+import { createCompiler } from '@remakelive/stage-engine/compiler'
+import { createPlayer } from '@remakelive/stage-engine/player'
+
+const document: StageDocument = {
+  version: 1, width: 1920, height: 1080,
+  components: {
+    notice: { source: '<script setup>defineProps(["name"])</script><template><h1 class="text-white">{{ name }}</h1></template>' },
+  },
+  scenes: [{
+    id: 'notice', start: { signal: 'order.created' }, duration: 5000, overlap: 'queue',
+    layers: [{
+      id: 'notice', component: 'notice', justify: 'center', align: 'center',
+      props: { name: { $from: 'customer.name', default: 'Someone' } },
+      motions: [enter('rise'), exit('fade')],
+    }],
+  }],
+}
+
+const element = globalThis.document.querySelector<HTMLElement>('#stage')!
+const compiler = await createCompiler()
+const player = await createPlayer(element, await compiler.compile(document))
+player.signal('order.created', { customer: { name: 'Valeria' } })
+```
+
+See [scene audio](./audio.md) to add a sound and [integrations](./integrations.md) to send signals from a host.
+
 ## Choose an entry point
 
 All paths below extend `@remakelive/stage-engine`.
 
 | Import | Purpose |
 | --- | --- |
-| Package root | Document types, validation, motion helpers and director |
+| Package root | Document types, validation, motion helpers and director. No DOM required |
 | `/component` | `useLayer` and `onFrame` inside an authored component |
-| `/compiler` and `/compiler/worker` | Browser compilation and worker entry for `createWorkerCompiler` |
+| `/compiler` and `/compiler/worker` | `createCompiler` and the worker entry for `createWorkerCompiler(new Worker(…))` |
 | `/compiler/node` | Build with `createNodeCompiler` in Node |
 | `/player` | `createPlayer`, `mountStage` and `bindKeyboard` |
 | `/export` | Convert a compiled bundle to HTML |
-| `/control` and `/tiktools` | [Edit documents and adapt signals](./integrations.md) |
+| `/control` and `/tiktools` | [`editDocument`](./cli.md), [`importTikTools` and `connectTikTools`](./integrations.md#connect-remakelive-studio) |
 
 Use `createPlayer` to isolate components in a sandboxed iframe. Keep network access disabled unless you need explicit `origins`. Use `mountStage` only with trusted code because it executes in the host page. Audio has a separate `audioOrigins` list.
 

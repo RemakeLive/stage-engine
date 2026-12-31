@@ -1,5 +1,5 @@
 // Run after both static builds. Keep the editor and its standalone players at the site root.
-import { cp, readdir, stat } from 'node:fs/promises'
+import { cp, readdir, readFile, stat } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 
 const site = 'dist-playground'
@@ -45,6 +45,11 @@ async function check() {
       }))
       targets.set(url, new Set(ids))
       for (const href of hrefs) links.add(href)
+    }
+    // README links target source Markdown. Verify them against the built handbook too.
+    const readme = await readFile('README.md', 'utf8')
+    for (const [, slug, fragment] of readme.matchAll(/\]\(docs\/([\w-]+)\.md(#[^)]*)?\)/g)) {
+      links.add(docs + slug + '.html' + (fragment ?? ''))
     }
     for (const href of links) {
       if (!href.startsWith(origin)) continue

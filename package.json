@@ -17,6 +17,7 @@
     "src",
     "LICENSE",
     "README.md",
+    "docs/*.md",
     "ROADMAP.md"
   ],
   "exports": {

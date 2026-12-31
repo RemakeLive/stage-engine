@@ -16,6 +16,15 @@ export default defineConfig({
   base: '/stage-engine/docs/',
   cleanUrls: false,
   vite: { publicDir: media },
+  // Raw Markdown in the package uses hosted previews. Build the site from local files.
+  markdown: {
+    config(md) {
+      const normalize = md.normalizeLink.bind(md)
+      md.normalizeLink = url => normalize(url.replace(
+        'https://remakelive.github.io/stage-engine/thumbnails/', '../playground/public/thumbnails/',
+      ))
+    },
+  },
   themeConfig: {
     logo: '/stage.svg',
     nav: [
@@ -29,18 +38,25 @@ export default defineConfig({
         { text: 'Getting started', link: '/start' },
         { text: 'Editor and timeline', link: '/editor' },
         { text: 'Examples gallery', link: '/examples' },
+        { text: 'Layouts and variants', link: '/layouts' },
+        { text: 'Scene audio', link: '/audio' },
         { text: 'Export', link: '/export' },
       ] },
       { text: 'Develop', items: [
         { text: 'API and compilation', link: '/api' },
+        { text: 'Components and motion', link: '/components' },
         { text: 'Component tracks', link: '/component-tracks' },
+        { text: 'CLI and editor control', link: '/cli' },
         { text: 'Integrations', link: '/integrations' },
-        { text: 'Playback measurements', link: '/performance-playback' },
       ] },
       { text: 'Explore 3D', items: [
         { text: 'Stage Characters', link: '/characters' },
         { text: 'Costa · City and architecture', link: '/costa' },
         { text: 'Hanami · Cherry blossoms', link: '/hanami' },
+      ] },
+      { text: 'Contribute', items: [
+        { text: 'Development', link: '/contributing' },
+        { text: 'Playback measurements', link: '/performance-playback' },
       ] },
     ],
     search: { provider: 'local' },
