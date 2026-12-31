@@ -6,16 +6,16 @@
 
 On enabled sites, [open the Hanami spring walk](https://remakelive.github.io/stage-engine/stage-3d/?project=hanami). Press **Play**, pause near **6 s** and select a cherry tree to change its visibility. [Save an editable copy](./project-api.md). The 22-second spring tour uses a lighter scene than the annual editor below.
 
-[Stage Assets PR #3](https://github.com/RemakeLive/stage-assets/pull/3) merged into **feat/costa-architecture** after Costa reached main. The annual editor and its generated downloads are absent from the main gallery at the revision documented here. Use this build to try the year. For a single static tree you can also [download the spring Yoshino GLB](https://raw.githubusercontent.com/RemakeLive/stage-assets/f31084e00baa996dcb8fdac1379d8c80004a59ad/public/assets/hanami-sakura.glb).
+In [Hanami Pond](https://remakelive.github.io/stage-engine/stage-3d/?project=hanami-pond), select **Body 1** to [change the first koi’s material](./model-materials.md). The walk and pond are editable Stage 3D projects. For seasonal foliage and tree exports, open the separate [annual garden editor](https://remakelive.github.io/stage-assets/recipes/year.html). For a single static tree you can also [download the spring Yoshino GLB](https://raw.githubusercontent.com/RemakeLive/stage-assets/f31084e00baa996dcb8fdac1379d8c80004a59ad/public/assets/hanami-sakura.glb).
 
 ## Build the annual editor
 
-Use Node 24 and Bun 1.4.4. This pins the merge containing the [garden sources](https://github.com/RemakeLive/stage-assets/tree/20894cae81d0bb86d22687b95fb58c61450297d4/scripts/hanami).
+Use Node 24 and Bun 1.4.4. This pins the published revision of the [garden sources](https://github.com/RemakeLive/stage-assets/tree/f2a83c3cacdd75deca9116e1d4b75a8790dd4d8b/scripts/hanami).
 
 ```sh
-git clone --branch feat/costa-architecture https://github.com/RemakeLive/stage-assets.git hanami
+git clone https://github.com/RemakeLive/stage-assets.git hanami
 cd hanami
-git checkout 20894cae81d0bb86d22687b95fb58c61450297d4
+git checkout f2a83c3cacdd75deca9116e1d4b75a8790dd4d8b
 bun ci
 bun run build
 node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4191 --strictPort

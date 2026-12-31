@@ -2,7 +2,7 @@
 
 ## Try a project
 
-On sites with Stage 3D enabled, open **Project → Stage 3D**. Select [Costa](https://remakelive.github.io/stage-engine/stage-3d/?project=costa) or [Hanami](https://remakelive.github.io/stage-engine/stage-3d/?project=hanami) to open an editable copy in a new tab. The existing 2D project stays open.
+On sites with Stage 3D enabled, open **Project → Stage 3D**. Select [Costa](https://remakelive.github.io/stage-engine/stage-3d/?project=costa), [Hanami](https://remakelive.github.io/stage-engine/stage-3d/?project=hanami) or [Hanami Pond](https://remakelive.github.io/stage-engine/stage-3d/?project=hanami-pond) to open an editable copy in a new tab. The existing 2D project stays open.
 
 1. Choose **Play** or scrub the timeline. Pause and select an object in the scene tree. Toggle its visibility or drag it in the viewport. Use **Undo** to compare.
 2. Choose **Export Stage** for an editable JSON file. Return to [Stage 3D](https://remakelive.github.io/stage-engine/stage-3d/) and choose **Open a saved project** to reopen it. Changes live in memory until you save.

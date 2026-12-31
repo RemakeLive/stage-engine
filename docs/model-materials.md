@@ -1,5 +1,7 @@
 # Edit GLB materials
 
+Try [Hanami Pond](https://remakelive.github.io/stage-engine/stage-3d/?project=hanami-pond) without importing a file. Select **Body 1** in the scene tree. Under **Model material**, change **Base color** to tint the first koi. Its tail and the other fish keep their original colors. Choose **Reset material** to restore the scales.
+
 In [Stage 3D](./project-api.md), open a project, then choose **Add object → Import GLB**. Select the model and use **Model material** in the inspector. The number identifies the material even when names repeat. Duplicate the model and change its **Position X** to compare two finishes side by side.
 
 - **Base color** multiplies the texture and any vertex colors. Choose white to see the untinted texture. **Roughness** and **Metalness** are factors between 0 and 1.
