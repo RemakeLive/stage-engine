@@ -29,3 +29,7 @@ jobs:
           ffmpeg -version
           ffprobe -version
       - run: bun run test:browser
+      - name: Build the VizePress handbook
+        working-directory: docs
+        run: bun ci && bun run build
+      - run: node scripts/assemble-docs.mjs --check

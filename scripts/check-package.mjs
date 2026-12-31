@@ -14,6 +14,12 @@ const file = path.join(consumer, `remakelive-stage-engine-${version}.tgz`)
 execFileSync('bun', ['pm', 'pack', '--ignore-scripts', '--destination', consumer], { cwd: root })
 execFileSync('tar', ['-xzf', file, '-C', installed, '--strip-components=1'])
 const names = execFileSync('tar', ['-tzf', file], { encoding: 'utf8' }).trim().split('\n').map(name => name.slice('package/'.length))
+// The README doubles as the handbook index in an installed package.
+const readme = await readFile(path.join(installed, 'README.md'), 'utf8')
+for (const [, target] of readme.matchAll(/\]\((?!https?:)([^)#]+)(?:#[^)]*)?\)/g)) {
+  assert(names.includes(target), 'README target missing from package: ' + target)
+}
+assert(names.filter(name => name.startsWith('docs/')).every(name => /^docs\/[^/]+\.md$/.test(name)))
 for (const name of names.filter(name => name.endsWith('.d.ts'))) {
   const map = JSON.parse(await readFile(path.join(installed, name + '.map'), 'utf8'))
   for (const source of map.sources) assert(names.includes(path.posix.join(path.posix.dirname(name), source)), source)
