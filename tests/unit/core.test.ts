@@ -66,6 +66,12 @@ describe('data', () => {
   test('signal where clauses ignore object key order', () => {
     expect(matchesSignal({ signal: 'gift', where: { user: { vip: true, tier: 2 } } }, 'gift', { user: { tier: 2, vip: true } })).toBe(true)
   })
+
+  test('signal filters distinguish own JSON keys from inherited names', () => {
+    const start = { signal: 'gift', where: { user: { constructor: 'VIP' } } }
+    expect(matchesSignal(start, 'gift', { user: Object.create({ constructor: 'VIP' }) })).toBe(false)
+    expect(matchesSignal(start, 'gift', { user: { constructor: 'VIP' } })).toBe(true)
+  })
 })
 
 describe('validation', () => {
