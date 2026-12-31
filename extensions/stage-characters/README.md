@@ -16,7 +16,7 @@ cd ../..
 bun run build
 node extensions/stage-characters/scripts/check-compile.mjs
 node scripts/assemble-characters.mjs
-python3 -m http.server 4186 --directory dist-playground
+node extensions/stage-characters/scripts/preview.mjs
 ```
 
 Open http://localhost:4186/characters/ for the rig editor. Export a Stage JSON file and open it in http://localhost:4186/characters/studio/. Export HTML from the latter. The linked module and embedded PNG textures are included in the exported HTML, not downloaded at playback. The ordinary editor at / has no module registered.
