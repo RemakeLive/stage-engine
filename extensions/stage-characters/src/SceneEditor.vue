@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { MAX_PROJECT_BYTES, MAX_SCENE_OBJECTS, type AuthoringProject } from './scene-authoring.ts'
+import { MAX_TRACK_KEYS, MAX_PROJECT_BYTES, MAX_SCENE_OBJECTS, type AuthoringProject } from './scene-authoring.ts'
 import { openProject, standalone } from './project.ts'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { Box, Circle, Cylinder, Download, Copy, Layers, Eye, EyeOff, Shapes, FolderOpen, Lightbulb, Pause, Play, Plus, Redo2, Rotate3d, Trash2, Undo2, User, Video, Waypoints } from '@lucide/vue'
-import { createShow, sampleActorPath, sampleShot, type Actor, type SceneObject, type Shot } from './rig/scene.ts'
+import { villageCaption } from './rig/village.ts'
+import { createShow, sampleActorPath, sampleShot, sampleCaption, type Actor, type SceneObject, type Shot } from './rig/scene.ts'
 import { parseVoxelPlan, revealCount } from './rig/voxel-composition.ts'
 import { parsePrefab, instantiatePrefab } from './prefab.ts'
 import {importShaderPack} from './rig/shader-pack.ts'
@@ -79,6 +80,9 @@ const currentId = computed(() => 'id' in selection.value ? selection.value.id : 
 const actor = computed(() => selection.value.kind === 'actor' ? props.value.actors.find(item => item.id === currentId.value) : undefined)
 const selectedObject = computed(() => selection.value.kind === 'object' ? objects.value.find(item => item.id === currentId.value) : undefined)
 const path = computed(() => actor.value ? sampleActorPath(actor.value, time.value) : undefined)
+const caption = computed(() => props.value.captions
+  ? sampleCaption(props.value.captions, time.value)
+  : props.value.environment === 'village' ? villageCaption(time.value) : '')
 const shot = computed(() => sampleShot(props.value.shots, time.value))
 const cameraKey = computed(() => props.value.shots.find(row => row.at === time.value))
 const motionKey = computed(() => actor.value?.cues.find(row => row.at === time.value))
@@ -90,6 +94,9 @@ const objectKey = computed(() => selectedObject.value?.keys?.find(k=>k.at===time
 const objectSample = computed(()=>selectedObject.value?sampleObject(selectedObject.value,time.value):undefined)
 const objectTree = computed(()=>{const out:Array<{item:SceneObject;depth:number}>=[];const children=new Map<string|undefined,SceneObject[]>();for(const item of objects.value){const list=children.get(item.parent)??[];list.push(item);children.set(item.parent,list)}const visit=(parent:string|undefined,depth:number)=>{for(const item of children.get(parent)??[]){out.push({item,depth});visit(item.id,depth+1)}};visit(undefined,0);return out})
 const parentChoices = computed(()=>selectedObject.value?objects.value.filter(x=>x.kind==='group'&&!descendants(objects.value,selectedObject.value!.id).has(x.id)):[])
+const full = (keys?: readonly { at: number }[]) =>
+  !!keys && keys.length >= MAX_TRACK_KEYS && !keys.some(k => k.at === time.value)
+const transformFull = computed(() => full(actor.value ? actor.value.path : marks.value))
 const canKey = computed(() => selection.value.kind === 'camera' || selection.value.kind==='world' && props.value.environment!=='cinematic' || !!actor.value || !!selectedObject.value)
 const canDeleteKey = computed(() => selection.value.kind === 'camera'
   ? !!cameraKey.value && props.value.shots.length > 1
@@ -347,7 +354,7 @@ function keyMotion(value = motion.value) {
   setKey(actor.value.cues, { at: time.value, ...motionKey.value, play: value })
 }
 function addMark() {
-  if (!canKey.value) return
+  if (!canKey.value || full(marks.value)) return
   remember()
   if (selection.value.kind === 'camera') keyShot()
   else if(selection.value.kind==='world'){props.value.atmosphereKeys??=[];setKey(props.value.atmosphereKeys,{...atmosphere.value,at:time.value})}
@@ -419,7 +426,9 @@ async function save(html = false) {
     const source = snapshot(project.value.document)
     if (new Blob([source]).size > MAX_PROJECT_BYTES) throw Error()
     const name = (project.value.document.name || 'scene').normalize('NFKD').replace(/[^\w -]/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'scene'
-    const data = html ? await standalone(JSON.parse(source), locale.value) : source
+    // Check the exact snapshot with the import reader before marking it saved.
+    const checked = openProject(JSON.parse(source))
+    const data = html ? await standalone(checked.document, locale.value) : source
     const download = document.createElement('a')
     download.href = URL.createObjectURL(new Blob([data], { type: html ? 'text/html' : 'application/json' }))
     download.download = name + (html ? '.html' : '.stage.json')
@@ -454,6 +463,10 @@ function pointerMove(event: PointerEvent) {
   if (!drag || !event.isPrimary || drag.id !== currentId.value || drag.mode !== selection.value.kind) return
   const dx = event.clientX - drag.startX, dy = event.clientY - drag.startY
   if (!drag.used && Math.hypot(dx, dy) < 4) return
+  if (transformFull.value && !(drag.mode==='camera' && viewMode.value==='perspective')) {
+    drag.used = true
+    return
+  }
   if (!drag.used) { if(!(drag.mode==='camera'&&viewMode.value==='perspective'))remember(); drag.used = true }
   const { from, to } = drag.shot
   const offset = from.map((at, i) => at - to[i]!) as Vec3
@@ -534,8 +547,11 @@ function pointerUp(event: PointerEvent) {
     <main class="scene-stage" :aria-busy="busy">
       <div class="view-label"><span class="camera-label"><Video /><button @click="toggleView">{{ viewMode==='camera'?l('Cámara activa','Active camera'):l('Perspectiva libre','Free perspective') }}</button></span><span v-if="actor||selectedObject" class="axis-tools"><button v-for="axis in (['xz','x','y','z'] as const)" :key="axis" :aria-pressed="moveAxis===axis" @click="moveAxis=axis">{{axis.toUpperCase()}}</button></span><span>3D · {{ project.document.width }} × {{ project.document.height }}</span></div>
       <div ref="viewport" class="viewport" :style="{ '--frame-ratio': project.document.width / project.document.height }">
-        <canvas :key="canvasRevision" ref="canvas" :aria-label="l('Vista previa 3D', '3D preview')"
-          @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @lostpointercapture="pointerUp" />
+        <div class="frame">
+          <canvas :key="canvasRevision" ref="canvas" :aria-label="l('Vista previa 3D', '3D preview')"
+            @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @lostpointercapture="pointerUp" />
+          <div v-if="caption" class="caption">{{ caption }}</div>
+        </div>
       </div>
       <div class="view-help">
         <span v-if="problem" role="alert">{{ problem }}</span>
@@ -550,7 +566,7 @@ function pointerUp(event: PointerEvent) {
         :aria-label="l('Quitar selección', 'Remove selected item')" @click="deleteItem"><Trash2 /></button></div>
       <div v-if="selection.kind === 'camera'" class="inspector-content">
         <p class="inspector-name"><Video />{{ l('Cámara', 'Camera') }}</p>
-        <fieldset v-for="side in (['from', 'to'] as const)" :key="side">
+        <fieldset :disabled="transformFull" v-for="side in (['from', 'to'] as const)" :key="side">
           <legend>{{ side === 'from' ? l('Posición', 'Position') : l('Objetivo', 'Target') }}</legend>
           <div class="coordinates">
             <label v-for="axis in axes" :key="axis"><span>{{ names[axis] }}</span>
@@ -559,9 +575,9 @@ function pointerUp(event: PointerEvent) {
             </label>
           </div>
         </fieldset>
-        <label class="field">{{ l('Campo de visión', 'Field of view') }}<input type="number" min="10" max="100" step="1" :value="pretty(shot.fov)"
+        <label class="field">{{ l('Campo de visión', 'Field of view') }}<input :disabled="transformFull" type="number" min="10" max="100" step="1" :value="pretty(shot.fov)"
           @change="updateNumeric($event, n => keyShot({ fov: n }), shot.fov, 10, 100)"></label>
-        <label class="check-field"><input type="checkbox" :checked="!!cameraKey?.cut"
+        <label class="check-field"><input type="checkbox" :disabled="transformFull" :checked="!!cameraKey?.cut"
           @change="remember(); keyShot({ cut: ($event.target as HTMLInputElement).checked })">{{ l('Corte a este plano', 'Cut to this shot') }}</label>
       </div>
       <div v-else-if="actor && path" class="inspector-content">
@@ -571,7 +587,7 @@ function pointerUp(event: PointerEvent) {
             <option value="minecraft">Minecraft</option><option value="R15">Roblox R15</option><option value="R6">Roblox R6</option>
           </select>
         </label>
-        <fieldset>
+        <fieldset :disabled="transformFull">
           <legend>{{ l('Transformación', 'Transform') }}</legend>
           <div class="coordinates">
             <label v-for="axis in worldFields.slice(0, 3)" :key="axis"><span>{{ axis.toUpperCase() }}</span>
@@ -581,10 +597,10 @@ function pointerUp(event: PointerEvent) {
           </div>
         </fieldset>
         <label class="field">{{l('Altura (unidades)','Height (units)')}}<input type="number" min=".1" max="100" step=".1" :value="actor.height??5" @change="updateNumeric($event,n=>{if(actor)actor.height=n},actor.height??5,.1,100)"></label>
-        <label class="field">{{ l('Giro Y (°)', 'Yaw (°)') }}<input type="number" min="-720" max="720" step="5" :value="pretty(path.yaw)"
+        <label class="field">{{ l('Giro Y (°)', 'Yaw (°)') }}<input :disabled="transformFull" type="number" min="-720" max="720" step="5" :value="pretty(path.yaw)"
           @change="updateNumeric($event, n => keyActor({ yaw: n }), path!.yaw, -720, 720)"></label>
         <label class="field">{{ l('Movimiento', 'Motion') }}
-          <select :value="motion" @change="remember(); keyMotion(($event.target as HTMLSelectElement).value); track = 'motion'">
+          <select :disabled="full(actor.cues)" :value="motion" @change="remember(); keyMotion(($event.target as HTMLSelectElement).value); track = 'motion'">
             <option v-for="(preset, name) in presets" :key="name" :value="name">{{ t(preset.label as Message) }}</option>
             <option v-for="name in Object.keys(actor.clips ?? {}).filter(name => !Object.hasOwn(presets, name))" :key="name" :value="name">{{ name }}</option>
           </select>
@@ -595,7 +611,7 @@ function pointerUp(event: PointerEvent) {
         <label class="field">{{ l('Nombre','Name') }}<input :value="selectedObject.name ?? selectedObject.id" maxlength="100" @change="remember();selectedObject.name=($event.target as HTMLInputElement).value"></label>
         <label class="field">{{ l('Grupo padre','Parent group') }}<select :value="selectedObject.parent ?? ''" @change="setParent"><option value="">{{ l('Raíz','Root') }}</option><option v-for="item in parentChoices" :key="item.id" :value="item.id">{{ item.name ?? item.id }}</option></select></label>
         <div class="row-actions"><button @click="remember();selectedObject.visible=selectedObject.visible===false"><EyeOff v-if="selectedObject.visible===false"/><Eye v-else/>{{ l('Visibilidad','Visibility') }}</button><button @click="duplicateObject"><Copy/>{{ l('Duplicar','Duplicate') }}</button></div>
-        <fieldset v-for="field in transforms" :key="field">
+        <fieldset :disabled="transformFull" v-for="field in transforms" :key="field">
           <legend>{{ transformLabel(field) }}</legend>
           <div class="coordinates">
             <label v-for="axis in axes" :key="axis"><span>{{ names[axis] }}</span>
@@ -668,9 +684,9 @@ function pointerUp(event: PointerEvent) {
         </template>
         <template v-if="props.environment !== 'cinematic'">
           <p class="tree-label">{{ l('Atmósfera · animable','Atmosphere · keyframed') }}</p>
-          <label v-for="field in (['sky','horizon','fogColor','sunColor'] as const)" :key="field" class="field">{{ {sky:l('Cielo','Sky'),horizon:l('Horizonte','Horizon'),fogColor:l('Color niebla','Fog color'),sunColor:l('Color sol','Sun color')}[field] }}<input type="color" :value="atmosphere[field]" @change="remember();setAtmosphere({[field]:($event.target as HTMLInputElement).value})"></label>
-          <label v-for="field in (['fogNear','fogFar','sunPower'] as const)" :key="field" class="field">{{ {fogNear:l('Inicio niebla','Fog start'),fogFar:l('Fin niebla','Fog end'),sunPower:l('Potencia sol','Sun power')}[field] }}<input type="number" min="0" :max="field==='sunPower'?20:200" step=".1" :value="pretty(atmosphere[field])" @change="updateNumeric($event,n=>setAtmosphere({[field]:n}),atmosphere[field],0,field==='sunPower'?20:200)"></label>
-          <label class="check-field"><input type="checkbox" :checked="atmosphere.floor" @change="remember();setAtmosphere({floor:($event.target as HTMLInputElement).checked})">{{l('Suelo por defecto','Default floor')}}</label>
+          <label v-for="field in (['sky','horizon','fogColor','sunColor'] as const)" :key="field" class="field">{{ {sky:l('Cielo','Sky'),horizon:l('Horizonte','Horizon'),fogColor:l('Color niebla','Fog color'),sunColor:l('Color sol','Sun color')}[field] }}<input :disabled="transformFull" type="color" :value="atmosphere[field]" @change="remember();setAtmosphere({[field]:($event.target as HTMLInputElement).value})"></label>
+          <label v-for="field in (['fogNear','fogFar','sunPower'] as const)" :key="field" class="field">{{ {fogNear:l('Inicio niebla','Fog start'),fogFar:l('Fin niebla','Fog end'),sunPower:l('Potencia sol','Sun power')}[field] }}<input :disabled="transformFull" type="number" min="0" :max="field==='sunPower'?20:200" step=".1" :value="pretty(atmosphere[field])" @change="updateNumeric($event,n=>setAtmosphere({[field]:n}),atmosphere[field],0,field==='sunPower'?20:200)"></label>
+          <label class="check-field"><input :disabled="transformFull" type="checkbox" :checked="atmosphere.floor" @change="remember();setAtmosphere({floor:($event.target as HTMLInputElement).checked})">{{l('Suelo por defecto','Default floor')}}</label>
         </template>
         <label class="field">{{ l('Duración (s)', 'Duration (s)') }}<input type="number" min="1" max="3600" step=".1" :value="duration / 1000" @change="durationChanged"></label>
         <label class="check-field"><input type="checkbox" :checked="!!props.skeleton" @change="remember(); props.skeleton = ($event.target as HTMLInputElement).checked">{{ l('Mostrar huesos', 'Show bones') }}</label>
@@ -688,10 +704,11 @@ function pointerUp(event: PointerEvent) {
           <button :aria-pressed="track === 'motion'" @click="track = 'motion'">{{ l('Acción', 'Action') }}</button>
         </div>
         <div v-if="canKey" class="key-actions">
-          <button :disabled="!!(selection.kind === 'camera' ? cameraKey : selectedObject ? objectKey : track === 'motion' ? motionKey : actorKey)" @click="addMark"><Plus />{{ l('Clave', 'Keyframe') }}</button>
+          <button :disabled="marks.length >= MAX_TRACK_KEYS || marks.some(k => k.at === time)" @click="addMark"><Plus />{{ l('Clave', 'Keyframe') }}</button>
           <button class="icon danger" :disabled="!canDeleteKey" :aria-label="l('Quitar clave', 'Remove keyframe')" @click="deleteMark"><Trash2 /></button>
         </div>
-        <p v-if="status" class="scene-status" role="status">{{ status }}</p>
+        <p v-if="canKey && full(marks)" class="scene-status" role="status">{{ l('Pista llena. Edita o elimina una clave.', 'Track full. Edit or remove a keyframe.') }}</p>
+        <p v-else-if="status" class="scene-status" role="status">{{ status }}</p>
       </div>
       <div class="ruler">
         <input type="range" :aria-label="l('Buscar en la escena', 'Seek scene')" :style="{ '--filled': (time / duration * 100) + '%' }"
@@ -760,7 +777,9 @@ nav [aria-current] { background: var(--raised); color: var(--focus); font-weight
 .view-help { justify-content: center; text-align: center }
 .view-help [role=alert] { color: #ff9b83 }
 .viewport { display: grid; place-items: center; container-type: size; overflow: hidden; min-width: 0; min-height: 0 }
-.viewport canvas { width: min(100cqw, calc(100cqh * var(--frame-ratio))); height: min(100cqh, calc(100cqw / var(--frame-ratio))); aspect-ratio: var(--frame-ratio); display: block; touch-action: none; cursor: grab; background: #141b1c }
+.viewport .frame { position: relative; container-type: inline-size; overflow: hidden; width: min(100cqw, calc(100cqh * var(--frame-ratio))); height: min(100cqh, calc(100cqw / var(--frame-ratio))); aspect-ratio: var(--frame-ratio) }
+.viewport .caption { position: absolute; inset: auto 6% 5%; color: white; text-align: center; font: 600 clamp(16px, 3cqw, 48px)/1.2 system-ui, sans-serif; text-shadow: 0 2px 5px #101522, 0 0 12px #101522; pointer-events: none }
+.viewport canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; background: #141b1c }
 .viewport canvas:active { cursor: grabbing }
 .inspector-content { overflow: auto; flex: 1; min-height: 0; padding: 10px 12px; display: flex; flex-direction: column; align-items: stretch; gap: 10px }
 .inspector-name { display: flex; align-items: center; gap: 6px; font-weight: 660; padding-bottom: 4px }

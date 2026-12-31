@@ -20,13 +20,14 @@ function fixtures() {
     const duration = 20000
     const props = {
       actors: [],
+      captions: [{ at: 0, text: 'Opening' }, { at: 3500, text: 'Second shot' }],
       objects: [
         { id: 'cube', kind: 'box', position: [0, 0, 0] },
         { id: 'bead', kind: 'sphere', position: [1, 0, 0], color: '#ee9922' },
       ],
       shots: [
-        { at: 0, from: [3, 2, 5], to: [0, 0, 0] },
-        { at: 18000, from: [-2, 1, 6], to: [0, 0, 0] },
+        { at: 0, from: [3, 1, 5], to: [0, 1, 0] },
+        { at: 18000, from: [-2, 1, 6], to: [0, 1, 0] },
       ],
     }
     const json = Buffer.from(
@@ -173,6 +174,10 @@ async function exercise({ id, file: binary, bytes, duration, title }, es) {
   page.setDefaultTimeout(35000)
   const ready = page.locator('main[aria-busy=false]')
   await ready.waitFor()
+  if (!folder) {
+    await checkBackground(page.locator('.viewport canvas'))
+    assert.equal(await page.locator('.viewport .caption').innerText(), 'Opening')
+  }
   assert.deepEqual(downloads, [binary])
   assert.equal(page.url(), base + 'stage-3d/?project=' + id)
   assert.equal(home.url(), previousURL)
@@ -188,6 +193,7 @@ async function exercise({ id, file: binary, bytes, duration, title }, es) {
   await time.fill(String(seek))
   await time.press('Tab')
   await page.waitForTimeout(400)
+  if (!folder) assert.equal(await page.locator('.viewport .caption').innerText(), 'Second shot')
   await page.screenshot({ path: out + 'seek-' + id + '.png' })
   const name = page.getByLabel(label('Scene name', 'Nombre de la escena'))
   await name.fill('Test ' + id)
@@ -219,6 +225,38 @@ async function exercise({ id, file: binary, bytes, duration, title }, es) {
     statSync(html).size,
     'HTML bytes',
   )
+  if (!folder && !es) {
+    // Fill the camera track and check that a valid replacement survives reopening.
+    data.scenes[0].layers[0].props.shots = Array.from({ length: 1024 }, (_, i) => ({
+      at: i + 1,
+      from: [0, 1, 4],
+      to: [0, 1, 0],
+    }))
+    await page.goto(base + 'stage-3d/')
+    await page
+      .locator('input[type=file]')
+      .setInputFiles({
+        name: 'full.stage.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(data)),
+      })
+    await ready.waitFor()
+    const fov = page.getByLabel('Field of view')
+    assert(await fov.isDisabled())
+    assert(await page.getByRole('button', { name: 'Keyframe', exact: true }).isDisabled())
+    await time.fill('1')
+    await time.press('Tab')
+    await fov.fill('43')
+    await fov.press('Tab')
+    const full = out + 'full.stage.json'
+    await save('Export Stage', full)
+    const shots = JSON.parse(readFileSync(full)).scenes[0].layers[0].props.shots
+    assert.equal(shots.length, 1024)
+    assert.equal(shots[999].fov, 43)
+    await page.goto(base + 'stage-3d/')
+    await page.locator('input[type=file]').setInputFiles(full)
+    await ready.waitFor()
+  }
   await page.close()
   await ctx.setOffline(true)
   const offline = await ctx.newPage()
@@ -233,7 +271,20 @@ async function exercise({ id, file: binary, bytes, duration, title }, es) {
     Math.min(6000, duration / 2),
   )
   await offline.frameLocator('iframe').first().locator('canvas').waitFor()
+  if (!folder)
+    await checkBackground(offline.frameLocator('iframe').first().locator('[aria-busy=false] canvas'))
+  if (!folder) assert.equal(await offline.frameLocator('iframe').first().locator('.caption').innerText(), 'Second shot')
   await offline.screenshot({ path: out + 'offline-' + id + '.png' })
   assert.deepEqual(errors, [])
   await ctx.close()
+}
+
+async function checkBackground(canvas) {
+  const color = await canvas.evaluate((el) => {
+    const gl = el.getContext('webgl2')
+    const pixel = new Uint8Array(4)
+    gl.readPixels(3, el.height - 4, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+    return [...pixel]
+  })
+  assert.deepEqual(color, [170, 187, 204, 255])
 }

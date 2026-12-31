@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { setKey, MAX_TRACK_KEYS } from '../src/scene-authoring.ts'
 import { fromCatalog, openProject } from '../src/project.ts'
 
 const props = {
@@ -18,6 +19,7 @@ const data = {
 
 test('turn plain scene data into an editable project using the local adapter', () => {
   const { document } = fromCatalog(data, 4000, 'La caja')
+  expect(document.scenes[0]!.layers[0]!.props?.background).toBe(data.background)
   expect(document.name).toBe('La caja')
   expect(document.components.Characters!.source).toContain('createShow')
   const credits = { author: 'Stage Assets' }
@@ -47,4 +49,26 @@ test('fail closed on remote modules, shader packs, mismatched duration or invali
   ]) {
     expect(() => fromCatalog({ ...data, ...patch }, 4000, 'Box')).toThrow()
   }
+})
+
+test('catalog and serialized snapshots agree on timing and background', () => {
+  for (const duration of [1, 15, 16.5, 3600001]) {
+    expect(() => fromCatalog({ ...data, duration }, duration, 'Demo')).toThrow()
+  }
+  for (const duration of [16, 3600000]) {
+    const project = fromCatalog({ ...data, duration }, duration, 'Demo')
+    const saved = openProject(JSON.parse(JSON.stringify(project.document)))
+    expect(saved.scene.duration).toBe(duration)
+    expect(saved.props.background).toBe(data.background)
+  }
+})
+
+test('full tracks accept replacements but never emit an unreadable 1025th key', () => {
+  const shots = Array.from({ length: MAX_TRACK_KEYS }, (_, i) => ({ ...props.shots[0]!, at: i + 1 }))
+  for (const at of [0, 1025]) setKey(shots, { ...shots[0]!, at })
+  expect(shots).toHaveLength(1024)
+  setKey(shots, { ...shots[0]!, at: 20, from: [1, 2, 3] })
+  expect(shots[19]!.from).toEqual([1, 2, 3])
+  const project = fromCatalog({ ...data, props: { ...props, shots } }, 4000, 'Demo')
+  expect(openProject(JSON.parse(JSON.stringify(project.document))).props.shots).toHaveLength(1024)
 })

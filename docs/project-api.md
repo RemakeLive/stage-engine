@@ -12,11 +12,11 @@ If a transfer fails, use **Retry** or open a previously saved file. A clean firs
 
 ## Publish a new example
 
-The gallery discovers projects through the [Stage Assets API v1 contract](https://github.com/RemakeLive/stage-assets/blob/a66bf3f6f5d8c54a9e8b01731fb845280d6256ad/docs/project-api.md). Add a stable ID, bilingual labels, a WebP thumbnail and a reviewed scene to the **publisher**. Run its documented build and test commands. Once its Pages output updates and caches refresh, compatible projects appear without an editor rebuild. Share a link using `stage-3d/?project=<id>`. Keep the ID when changing the scene.
+The gallery discovers projects through the [Stage Assets API v1 contract](https://github.com/RemakeLive/stage-assets/blob/65bbd32e6eba102cf5c5a1bd3ca15090c8248ae7/docs/project-api.md). Add a stable ID, bilingual labels, a WebP thumbnail and a reviewed scene to the **publisher**. Run its documented build and test commands. Once its Pages output updates and caches refresh, compatible projects appear without an editor rebuild. Share a link using `stage-3d/?project=<id>`. Keep the ID when changing the scene.
 
 The typed client in `playground/src/project-api.ts` reads `https://remakelive.github.io/stage-assets/api/v1/projects.json` when the menu opens. Only thumbnails and metadata are needed for discovery. A deep link repeats discovery in the new tab, then downloads one content-addressed binary. A project ID cannot select an origin or a script. The client requires exact sibling filenames, refuses redirects on data requests, checks both byte counts and verifies SHA-256 before decompressing. HTTPS identifies the trusted publisher. A hash from that publisher alone cannot authenticate it.
 
-V1 supports a single looping Characters layer with embedded objects and camera shots. The editor validates scene data and supplies its own Vue adapter and player. The catalog accepts no custom components, actors or shaders. The file picker accepts compatible saved projects with the matching adapter. The annual garden and the rig authoring app remain separate tools.
+V1 supports a single looping Characters layer with embedded objects and camera shots. Use an integer duration from 16 to 3,600,000 milliseconds and at most 1,024 keys on each track. The declared background sets the scene color unless atmosphere settings override it. The editor validates scene data and supplies its own Vue adapter and player. The catalog accepts no custom components, actors or shaders. The file picker accepts compatible saved projects with the matching adapter. The annual garden and the rig authoring app remain separate tools.
 
 ## Build and check the site
 

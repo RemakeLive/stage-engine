@@ -76,6 +76,12 @@ test('reject wrong protocol, duplicate IDs, arbitrary destinations, unsupported 
   }
 })
 
+test('v1 durations fit a finite Stage scene including both endpoints', () => {
+  const parse = (duration: number) => parseCatalog({ ...index, projects: [{ ...row, duration }] })
+  for (const n of [1, 15, 16.5, 3600001]) expect(() => parse(n)).toThrow()
+  for (const n of [16, 3600000]) expect(parse(n)[0]?.duration).toBe(n)
+})
+
 test('cap streams, check both lengths and reject corrupt content or an aborted read', async () => {
   const job = new AbortController()
   const request = vi.fn(() => response())

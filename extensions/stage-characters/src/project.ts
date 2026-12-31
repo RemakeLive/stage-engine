@@ -11,6 +11,9 @@ export function fromCatalog(value: unknown, duration: number, title: string) {
   if (
     data?.version !== 1 ||
     data.duration !== duration ||
+    !Number.isSafeInteger(duration) ||
+    duration < 16 ||
+    duration > 3600000 ||
     typeof data.name !== 'string' ||
     !Object.keys(data).every((key) =>
       ['version', 'name', 'width', 'height', 'background', 'duration', 'props'].includes(key),
@@ -41,7 +44,9 @@ export function fromCatalog(value: unknown, duration: number, title: string) {
         start: 'load',
         loop: true,
         duration,
-        layers: [{ id: 'characters', component: 'Characters', props }],
+        layers: [
+          { id: 'characters', component: 'Characters', props: { ...props, background: data.background } },
+        ],
       },
     ],
   })
