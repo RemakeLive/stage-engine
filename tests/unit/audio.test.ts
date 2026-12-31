@@ -15,6 +15,14 @@ test('samples gain, trim, loops and exclusive end in scene time', () => {
   expect(sampleAudio(clip, 300, .3)).toBeNull()
 })
 
+test('a trimmed clip ends or wraps at the exact millisecond boundary', () => {
+  const trimmed = { ...clip, start: 0, offset: 100, fadeOut: 0 }
+  expect(sampleAudio(trimmed, 299, .4)?.position).toBeCloseTo(.399)
+  expect(sampleAudio(trimmed, 300, .4)).toBeNull()
+  expect(sampleAudio({ ...trimmed, loop: true }, 300, .4)?.position).toBe(.1)
+  expect(sampleAudio({ ...trimmed, loop: true }, 600, .4)?.position).toBe(.1)
+})
+
 test('synthesis writes signed mono PCM and a portable header', () => {
   const src = synthesize(100, t => t ? 2 : -2, 8000)
   check([{ ...clip, src }, { ...clip, id: 'url' }])
