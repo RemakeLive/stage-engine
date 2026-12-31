@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
-import { setKey, MAX_TRACK_KEYS } from '../src/scene-authoring.ts'
+import type { SceneObject } from '../src/rig/compositor.ts'
+import { dragSpace, setKey, MAX_TRACK_KEYS } from '../src/scene-authoring.ts'
 import { fromCatalog, openProject } from '../src/project.ts'
 
 const props = {
@@ -71,4 +72,29 @@ test('full tracks accept replacements but never emit an unreadable 1025th key', 
   expect(shots[19]!.from).toEqual([1, 2, 3])
   const project = fromCatalog({ ...data, props: { ...props, shots } }, 4000, 'Demo')
   expect(openProject(JSON.parse(JSON.stringify(project.document))).props.shots).toHaveLength(1024)
+})
+
+test('map world drag offsets through nested groups without translating or normalizing them', () => {
+  const outer: SceneObject = {
+    id: 'outer',
+    kind: 'group',
+    position: [20, 0, 0],
+    rotation: [0, 90, 0],
+    scale: [1, 1, 2],
+  }
+  const inner: SceneObject = {
+    id: 'inner',
+    kind: 'group',
+    parent: 'outer',
+    position: [0, 8, 3],
+    rotation: [90, 0, 0],
+    scale: [1, 3, 1],
+  }
+  const child: SceneObject = { id: 'child', kind: 'box', position: [2, 3, 1], parent: 'inner' }
+  const items = [outer, inner, child]
+  const [x, y, z] = dragSpace(items, child, 0)([6, 0, 0])
+  expect(x).toBeCloseTo(0)
+  expect(y).toBeCloseTo(1)
+  expect(z).toBeCloseTo(0)
+  expect(dragSpace(items, outer, 0)([6, 2, 4])).toEqual([6, 2, 4])
 })

@@ -14,7 +14,7 @@ import { validateBuilds, sampleObject, descendants, decodeGLB, encodeGLB, type T
 import { presets } from './rig/presets.ts'
 import type { Vec3 } from './rig/pose.ts'
 import { locale, setLocale, t, type Message } from './i18n.ts'
-import { removeKey, seconds, setKey, type Room } from './scene-authoring.ts'
+import { dragSpace, removeKey, seconds, setKey, type Room } from './scene-authoring.ts'
 
 type Selection = { kind: 'camera' | 'world' } | { kind: 'actor' | 'object'; id: string }
 type Track = 'position' | 'motion'
@@ -450,12 +450,13 @@ async function openFile(event: Event) {
   } catch { status.value = l('El archivo no contiene una escena de Characters compatible.', 'The file does not contain a compatible Characters scene.') }
 }
 
-type Drag = { startX: number; startY: number; mode: Selection['kind']; id?: string; shot: ReturnType<typeof sampleShot>; path?: ReturnType<typeof sampleActorPath>; position?: Vec3; used: boolean }
+type Drag = { startX: number; startY: number; mode: Selection['kind']; id?: string; shot: ReturnType<typeof sampleShot>; path?: ReturnType<typeof sampleActorPath>; position?: Vec3; localOffset?: ReturnType<typeof dragSpace>; used: boolean }
 let drag: Drag | undefined
 function pointerDown(event: PointerEvent) {
   if (!event.isPrimary || event.button !== 0 || !show || selection.value.kind === 'world') return
   playing.value = false
   drag = { startX: event.clientX, startY: event.clientY, mode: selection.value.kind, id: currentId.value,
+    localOffset: selectedObject.value ? dragSpace(objects.value, selectedObject.value, time.value) : undefined,
     shot: viewMode.value==='perspective'&&editorView.value?editorView.value:shot.value, path: path.value, position: objectSample.value ? [...objectSample.value.position] : undefined, used: false }
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
 }
@@ -482,9 +483,12 @@ function pointerMove(event: PointerEvent) {
   const unit = (2 * radius * Math.tan(drag.shot.fov * Math.PI / 360)) / Math.max(1, canvas.value?.clientHeight ?? 400)
   const x = moveAxis.value==='y'||moveAxis.value==='z'?0:(dx*Math.cos(yaw)+dy*Math.sin(yaw))*unit, z = moveAxis.value==='y'||moveAxis.value==='x'?0:(-dx*Math.sin(yaw)+dy*Math.cos(yaw))*unit, elevation=moveAxis.value==='y'?-dy*unit:0
   if (drag.mode === 'actor' && drag.path) keyActor({ x: limit(drag.path.x + x, -500, 500), z: limit(drag.path.z + z, -500, 500),y:limit(drag.path.y+elevation,-500,500) })
-  if (drag.mode === 'object' && drag.position && selectedObject.value) {
+  if (drag.mode === 'object' && drag.position && drag.localOffset && selectedObject.value) {
     const [x0, y, z0] = drag.position
-    const position:Vec3=[limit(x0+x,-500,500),limit(y+elevation,-500,500),limit(z0+z,-500,500)];if(time.value>0||selectedObject.value.keys?.length)keyObject({position});else selectedObject.value.position=position
+    const [mx, my, mz] = drag.localOffset([x, elevation, z])
+    const position: Vec3 = [limit(x0 + mx, -500, 500), limit(y + my, -500, 500), limit(z0 + mz, -500, 500)]
+    if (time.value > 0 || selectedObject.value.keys?.length) keyObject({ position })
+    else selectedObject.value.position = position
   }
 }
 function pointerUp(event: PointerEvent) {

@@ -1,3 +1,4 @@
+import { Euler, Matrix3, Matrix4, Vector3 } from 'three'
 import {validShaderPack} from './rig/shader-pack.ts'
 import {validTerrain} from './rig/terrain.ts'
 export const MAX_TRACK_KEYS = 1024
@@ -6,8 +7,27 @@ export const MAX_PROJECT_BYTES = 64 * 1024 * 1024
 import type { Layer, Scene, StageDocument } from '@remakelive/stage-engine'
 import type { Actor, SceneObject, SceneOptions, Shot } from './rig/scene.ts'
 import type { Vec3 } from './rig/pose.ts'
-import { objectKinds, validateHierarchy, validateBuilds, decodeGLB } from './rig/compositor.ts'
+import { sampleObject, objectKinds, validateHierarchy, validateBuilds, decodeGLB } from './rig/compositor.ts'
 import { presets } from './rig/presets.ts'
+
+/** Snapshot the inverse parent transform at drag start. Offsets have no translation. */
+export function dragSpace(objects: SceneObject[], item: SceneObject, time: number): (delta: Vec3) => Vec3 {
+  if (!item.parent) return delta => delta
+  const byId = new Map(objects.map(o => [o.id, o]))
+  const world = new Matrix4()
+  let id: string | undefined = item.parent
+  while (id) {
+    const parent = byId.get(id)
+    if (parent?.kind !== 'group') throw Error('Invalid object hierarchy')
+    byId.delete(id)
+    const { rotation, scale } = sampleObject(parent, time)
+    const radians = rotation.map(n => n * Math.PI / 180) as Vec3
+    world.premultiply(new Matrix4().makeRotationFromEuler(new Euler(...radians)).scale(new Vector3(...scale)))
+    id = parent.parent
+  }
+  const inverse = new Matrix3().setFromMatrix4(world).invert()
+  return delta => new Vector3(...delta).applyMatrix3(inverse).toArray() as Vec3
+}
 
 export type Room = '' | 'village' | 'cinematic'
 export interface AuthoringProps {

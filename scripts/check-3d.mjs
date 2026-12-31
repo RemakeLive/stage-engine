@@ -20,7 +20,10 @@ function fixtures() {
     const duration = 20000
     const props = {
       actors: [],
-      captions: [{ at: 0, text: 'Opening' }, { at: 3500, text: 'Second shot' }],
+      captions: [
+        { at: 0, text: 'Opening' },
+        { at: 3500, text: 'Second shot' },
+      ],
       objects: [
         { id: 'cube', kind: 'box', position: [0, 0, 0] },
         { id: 'bead', kind: 'sphere', position: [1, 0, 0], color: '#ee9922' },
@@ -226,6 +229,19 @@ async function exercise({ id, file: binary, bytes, duration, title }, es) {
     'HTML bytes',
   )
   if (!folder && !es) {
+    // At 1 s the group has turned 90 degrees and doubled its local Z scale.
+    data.scenes[0].layers[0].props.objects = [
+      {
+        id: 'mount',
+        kind: 'group',
+        position: [0, 1, 0],
+        keys: [
+          { at: 0, position: [0, 1, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+          { at: 2000, position: [0, 1, 0], rotation: [0, 180, 0], scale: [1, 1, 3] },
+        ],
+      },
+      { id: 'child', kind: 'box', position: [0, 0, 0], parent: 'mount' },
+    ]
     // Fill the camera track and check that a valid replacement survives reopening.
     data.scenes[0].layers[0].props.shots = Array.from({ length: 1024 }, (_, i) => ({
       at: i + 1,
@@ -233,13 +249,11 @@ async function exercise({ id, file: binary, bytes, duration, title }, es) {
       to: [0, 1, 0],
     }))
     await page.goto(base + 'stage-3d/')
-    await page
-      .locator('input[type=file]')
-      .setInputFiles({
-        name: 'full.stage.json',
-        mimeType: 'application/json',
-        buffer: Buffer.from(JSON.stringify(data)),
-      })
+    await page.locator('input[type=file]').setInputFiles({
+      name: 'full.stage.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(data)),
+    })
     await ready.waitFor()
     const fov = page.getByLabel('Field of view')
     assert(await fov.isDisabled())
@@ -256,6 +270,26 @@ async function exercise({ id, file: binary, bytes, duration, title }, es) {
     await page.goto(base + 'stage-3d/')
     await page.locator('input[type=file]').setInputFiles(full)
     await ready.waitFor()
+    await time.fill('1')
+    await time.press('Tab')
+    await page.locator('.tree-row').filter({ hasText: 'child' }).click()
+    const canvas = page.locator('.viewport canvas')
+    const { x, y, width, height } = await canvas.boundingBox()
+    const viewportHeight = await canvas.evaluate((el) => el.clientHeight)
+    await page.mouse.move(x + width / 2, y + height / 2)
+    await page.mouse.down()
+    await page.mouse.move(x + width / 2 + 80, y + height / 2, { steps: 4 })
+    await page.mouse.up()
+    const moved = out + 'drag.stage.json'
+    await save('Export Stage', moved)
+    const child = JSON.parse(readFileSync(moved)).scenes[0].layers[0].props.objects[1]
+    const key = child.keys.find((k) => k.at === 1000)
+    const distance = (80 * 8 * Math.tan((43 * Math.PI) / 360)) / viewportHeight
+    assert(
+      Math.abs(key.position[0]) < 1e-5 && Math.abs(key.position[2] - distance / 2) < 0.001,
+      'Expected a world X drag along local Z, got ' + key.position,
+    )
+    assert.deepEqual(child.keys[0].position, [0, 0, 0])
   }
   await page.close()
   await ctx.setOffline(true)
@@ -273,7 +307,8 @@ async function exercise({ id, file: binary, bytes, duration, title }, es) {
   await offline.frameLocator('iframe').first().locator('canvas').waitFor()
   if (!folder)
     await checkBackground(offline.frameLocator('iframe').first().locator('[aria-busy=false] canvas'))
-  if (!folder) assert.equal(await offline.frameLocator('iframe').first().locator('.caption').innerText(), 'Second shot')
+  if (!folder)
+    assert.equal(await offline.frameLocator('iframe').first().locator('.caption').innerText(), 'Second shot')
   await offline.screenshot({ path: out + 'offline-' + id + '.png' })
   assert.deepEqual(errors, [])
   await ctx.close()
