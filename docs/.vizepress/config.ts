@@ -51,6 +51,7 @@ export default defineConfig({
       ] },
       { text: 'Explore 3D', items: [
         { text: 'Project gallery and API', link: '/project-api' },
+        { text: 'Edit GLB materials', link: '/model-materials' },
         { text: 'Stage Characters', link: '/characters' },
         { text: 'Costa · City and architecture', link: '/costa' },
         { text: 'Hanami · Cherry blossoms', link: '/hanami' },

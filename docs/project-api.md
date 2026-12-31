@@ -2,13 +2,15 @@
 
 ## Try a project
 
-On sites with Stage 3D enabled, open **Project → Stage 3D**. Select [Costa](https://remakelive.github.io/stage-engine/stage-3d/?project=costa) or [Hanami](https://remakelive.github.io/stage-engine/stage-3d/?project=hanami) to open an editable copy in a new tab. The existing 2D project stays open.
+On sites with Stage 3D enabled, open **Project → Stage 3D**. Select [Costa](https://remakelive.github.io/stage-engine/stage-3d/?project=costa), [Hanami](https://remakelive.github.io/stage-engine/stage-3d/?project=hanami) or [Hanami Pond](https://remakelive.github.io/stage-engine/stage-3d/?project=hanami-pond) to open an editable copy in a new tab. The existing 2D project stays open.
 
 1. Choose **Play** or scrub the timeline. Pause and select an object in the scene tree. Toggle its visibility or drag it in the viewport. Use **Undo** to compare.
 2. Choose **Export Stage** for an editable JSON file. Return to [Stage 3D](https://remakelive.github.io/stage-engine/stage-3d/) and choose **Open a saved project** to reopen it. Changes live in memory until you save.
 3. Choose **Export HTML** for an offline player. Wait for the download before disconnecting. Playback and editing require a WebGL 2 browser.
 
 If a transfer fails, use **Retry** or open a previously saved file. A clean first visit requires the editor and catalog online. For a local build, see below or use the [full experimental toolset](./characters.md#build-the-3d-editor).
+
+To change an imported model’s finish, see [Edit GLB materials](./model-materials.md).
 
 ## Publish a new example
 
