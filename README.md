@@ -8,7 +8,7 @@ Build animations, live overlays and presentations from Vue components. Arrange l
 | :--- | :--- | :--- |
 | **[Yoru](https://remakelive.github.io/stage-engine/#yoru)** · Animate a lantern festival in WebGL. | **[Costa](docs/costa.md)** · Assemble the city street at Paseo del Sol. | **[Hanami](docs/hanami.md)** · Change seasons and detach blossoms from a cherry tree. |
 
-**Alpha.** The hosted editor supports English and Spanish. Open Yoru directly in the browser. [Costa downloads](https://remakelive.github.io/stage-assets/) are live. Build [Hanami](docs/hanami.md#build-the-annual-editor) locally for the offline garden. To edit either 3D project, build [Stage Characters](docs/characters.md#build-the-3d-editor) from the pinned experimental revision.
+**Alpha.** Open **Project → Stage 3D** on enabled sites to edit [Costa](https://remakelive.github.io/stage-engine/stage-3d/?project=costa) or the [Hanami spring walk](https://remakelive.github.io/stage-engine/stage-3d/?project=hanami) in a new tab. Play, move objects and export JSON or offline HTML. [Publish another example](docs/project-api.md#publish-a-new-example) through Stage Assets without rebuilding the editor. [Local setup](docs/project-api.md#build-and-check-the-site) · [Annual garden](docs/hanami.md#build-the-annual-editor)
 
 ## Quick start
 

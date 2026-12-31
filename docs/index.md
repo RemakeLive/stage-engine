@@ -24,7 +24,7 @@ features:
     link: /api
     linkText: Run the code
   - title: Explore a 3D world
-    details: Assemble a coastal street or change the season on a single cherry tree with the optional tools.
-    link: /characters
-    linkText: Check 3D availability
+    details: Play a coastal tour or explore a cherry garden. Move objects and save an editable copy.
+    link: /project-api
+    linkText: Open a 3D project
 ---

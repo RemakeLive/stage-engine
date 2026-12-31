@@ -4,7 +4,9 @@
 
 [Stage Assets gallery](https://remakelive.github.io/stage-assets/) · [Camera stills and floor plans](https://github.com/RemakeLive/stage-assets/tree/4e5399e21cad9960ee96ba82617c5b3d1f3ecdf4/docs/costa) · [Download inventory](https://github.com/RemakeLive/stage-assets/blob/4e5399e21cad9960ee96ba82617c5b3d1f3ecdf4/docs/downloads.md)
 
-Costa is on Stage Assets main through [PR #2](https://github.com/RemakeLive/stage-assets/pull/2). Use the [experimental Stage 3D editor](./characters.md#build-the-3d-editor) to open its projects. Save the linked JSON files locally. If the browser displays text, use **Save page as** and keep the original filename.
+On enabled sites, [open the Costa tour](https://remakelive.github.io/stage-engine/stage-3d/?project=costa) and press **Play**. Use the [Stage 3D guide](./project-api.md) to save a copy.
+
+Costa is on Stage Assets main through [PR #2](https://github.com/RemakeLive/stage-assets/pull/2). For a local alternative use the [experimental Stage 3D editor](./characters.md#build-the-3d-editor) to open its projects. Save the linked JSON files locally. If the browser displays text, use **Save page as** and keep the original filename.
 
 ## Watch the tour
 
@@ -13,6 +15,8 @@ Costa is on Stage Assets main through [PR #2](https://github.com/RemakeLive/stag
 3. Inspect the ten camera keys. Use **Export Stage** to save changes. The stills use an extra ambient occlusion pass, so lighting can differ in the editor.
 
 ## Edit the street
+
+Use the full experimental build for the empty scene preset.
 
 1. Save the [Paseo del Sol structure](https://remakelive.github.io/stage-assets/assets/costa-paseo.stage-prefab.json). Choose **Examples → Empty scene** and **Add object → Import structure**.
 2. Expand **Paseo del Sol**. There are 30 placements under one parent. Move the parent to reposition the street or select one child to move that building or prop. The camera tour is a different file.

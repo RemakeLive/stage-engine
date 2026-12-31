@@ -2,7 +2,7 @@
 
 Choose **Open** to load a project in the [playground](https://remakelive.github.io/stage-engine/). Each link opens the editor with a specific URL fragment. For a local build, append the same fragment to `http://localhost:4180/`. Save work first. Use **Code** to inspect the Vue files and **Project → Save as JSON** to keep a copy.
 
-Looking for a city or a cherry tree? [Costa](./costa.md) and [Hanami](./hanami.md) use a [separate 3D workflow](./characters.md).
+On sites with **Project → Stage 3D**, open [Costa](https://remakelive.github.io/stage-engine/stage-3d/?project=costa) or [Hanami](https://remakelive.github.io/stage-engine/stage-3d/?project=hanami) in a new tab. [Learn to edit and save](./project-api.md), [assemble the street](./costa.md) or [explore the annual garden](./hanami.md).
 
 ## Engine build
 
