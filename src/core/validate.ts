@@ -232,14 +232,16 @@ function layer(value: unknown, path: string, components: Fields, presets: Map<st
       const where = `${path}.props.${name}`
       const controls = (components[component] as ComponentSource).controls
       const control = controls && Object.hasOwn(controls, name) && controls[name]
+      const binding = isBinding(prop)
+      if (binding) {
+        fields(prop, where, ['$from', 'default'])
+        if (!prop.$from.trim()) fail(where + '.$from', 'empty signal path')
+        if (prop.default === undefined) continue
+      }
+      const value = binding ? prop.default : prop
       if (control) {
-        if (isBinding(prop)) {
-          fields(prop, where, ['$from', 'default'])
-          if (!prop.$from.trim()) fail(where + '.$from', 'empty signal path')
-          if (prop.default === undefined) continue
-        }
-        if (!acceptsControl(control, isBinding(prop) ? prop.default : prop)) fail(where, 'invalid value for ' + control.type + ' control')
-      } else json(isBinding(prop) ? (prop.default ?? null) : prop, where)
+        if (!acceptsControl(control, value)) fail(where, 'invalid value for ' + control.type + ' control')
+      } else json(value, where)
     }
   }
   if (row.markers !== undefined) {
