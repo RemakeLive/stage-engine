@@ -3,12 +3,13 @@ import type { AudioClip } from './types.ts'
 /** Clip position in seconds and gain at a scene time in milliseconds. */
 export function sampleAudio(clip: AudioClip, time: number, seconds: number) {
   const elapsed = time - (clip.start ?? 0)
-  const offset = (clip.offset ?? 0) / 1000
-  const length = seconds - offset
-  const left = Math.min((clip.end ?? Infinity) - time, clip.loop ? Infinity : length * 1000 - elapsed)
+  // Keep trim and loop boundaries in the same units as the scene clock.
+  const offset = clip.offset ?? 0
+  const length = seconds * 1000 - offset
+  const left = Math.min((clip.end ?? Infinity) - time, clip.loop ? Infinity : length - elapsed)
   if (clip.muted || elapsed < 0 || left <= 0 || length <= 0) return null
   const gain = Math.min(1, clip.fadeIn ? elapsed / clip.fadeIn : 1, clip.fadeOut ? left / clip.fadeOut : 1)
-  return { position: offset + (elapsed / 1000) % length, gain: gain * (clip.volume ?? 1) }
+  return { position: (offset + elapsed % length) / 1000, gain: gain * (clip.volume ?? 1) }
 }
 
 /** Render a mono PCM waveform into a portable WAV data URL, in Node or the browser. */
