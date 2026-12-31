@@ -1,10 +1,12 @@
 import { defineConfig } from '@playwright/test'
 
+const port = Number(process.env.STAGE_3D_PORT ?? 4186)
+const baseURL = `http://127.0.0.1:${port}`
 export default defineConfig({
   testDir: 'tests', testMatch: '**/*.browser.spec.ts', workers: 1,
-  use: { baseURL: 'http://localhost:4186', locale: 'es-ES', viewport: { width: 1440, height: 900 } },
+  use: { baseURL, locale: 'es-ES', viewport: { width: 1440, height: 900 } },
   webServer: {
-    command: 'python3 -m http.server 4186 --bind 127.0.0.1 --directory ../../dist-playground',
-    url: 'http://localhost:4186', reuseExistingServer: false,
+    command: `node scripts/preview.mjs ${port}`,
+    url: baseURL, reuseExistingServer: false,
   },
 })
