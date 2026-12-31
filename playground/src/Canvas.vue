@@ -187,7 +187,6 @@ async function capture(
   let buffered: PointerEvent | undefined
   let applied = event
   let frame: number | undefined
-  let starting = true
   let queued = false
   const valid = () => cancelGesture === cancel
   // The hit itself may select a layer during prepare. Once ready the gesture
@@ -203,22 +202,16 @@ async function capture(
   }
   function frameMove() {
     frame = undefined
-    applyMove()
+    if (applyMove()) frame = requestAnimationFrame(frameMove)
   }
   function scheduleMove() {
-    if (!gesture || !buffered || frame !== undefined) return
-    if (!starting) {
-      frame = requestAnimationFrame(frameMove)
-      return
-    }
-    if (queued) return
+    if (!gesture || !buffered || frame !== undefined || queued) return
     queued = true
-    // Start immediately after the current event batch. Pace subsequent updates with the display.
+    // A pointermove can already be aligned to a frame. Send the first batch
+    // after each idle period immediately, then keep only the latest position.
     queueMicrotask(() => {
       queued = false
-      if (!valid() || released || !applyMove()) return
-      starting = false
-      frame = requestAnimationFrame(frameMove)
+      if (valid() && !released) frameMove()
     })
   }
   function clearMove() {
@@ -226,8 +219,14 @@ async function capture(
     frame = undefined
     buffered = undefined
   }
-  function onMove(move: PointerEvent) {
-    if (move.pointerId !== pointerId || !move.buttons) return
+  function samePosition(a: PointerEvent, b: PointerEvent) {
+    return a.clientX === b.clientX && a.clientY === b.clientY && a.altKey === b.altKey && a.shiftKey === b.shiftKey
+  }
+  function onMove(move: Event) {
+    if (!(move instanceof PointerEvent) || move.pointerId !== pointerId || !move.buttons) return
+    const previous = buffered ?? applied
+    // A frame-aligned pointermove can follow the same raw sample.
+    if (move.timeStamp < previous.timeStamp || samePosition(move, previous)) return
     buffered = move
     scheduleMove()
   }
@@ -247,6 +246,7 @@ async function capture(
     cancel()
   }
   function release() {
+    target.removeEventListener('pointerrawupdate', onMove)
     target.removeEventListener('pointermove', onMove)
     target.removeEventListener('pointerup', onUp)
     target.removeEventListener('pointercancel', onCancel)
@@ -270,9 +270,7 @@ async function capture(
     // Flush the final position even when the next animation frame has not run yet.
     clearMove()
     window.removeEventListener('keydown', onKey, true)
-    if (up.clientX !== applied.clientX || up.clientY !== applied.clientY || up.altKey !== applied.altKey || up.shiftKey !== applied.shiftKey) {
-      gesture?.move(up)
-    }
+    if (!samePosition(up, applied)) gesture?.move(up)
     guides.value = {}
     if (gesture?.commit) {
       const committed = await gesture.commit(valid)
@@ -284,6 +282,7 @@ async function capture(
   // Keep capture on the stable preview even if a handle disappears during playback.
   target.setPointerCapture(pointerId)
   cancelGesture = cancel
+  target.addEventListener('pointerrawupdate', onMove)
   target.addEventListener('pointermove', onMove)
   target.addEventListener('pointerup', onUp)
   target.addEventListener('pointercancel', onCancel)

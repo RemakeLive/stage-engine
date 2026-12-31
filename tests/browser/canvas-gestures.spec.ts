@@ -136,6 +136,31 @@ test('pointer bursts preview one position per frame and release commits the fina
   expect(await position(page)).toEqual({ x: 100, y: 105 })
 })
 
+test('raw input previews before pointermove and ignores a delayed older sample', async ({ page }) => {
+  const point = await points(page)
+  const stage = page.locator('.stage')
+  const layer = page.frameLocator('.stage iframe').locator('[data-layer=box]')
+  await stage.evaluate(el => {
+    el.addEventListener('pointerdown', event => { el.dataset.testPointer = String((event as PointerEvent).pointerId) }, { once: true })
+  })
+  await page.mouse.move(...point(200, 155))
+  await page.mouse.down()
+  await stage.evaluate((el, { older, latest }) => {
+    const pointerId = Number(el.dataset.testPointer)
+    const sample = (type: string, [clientX, clientY]: readonly number[]) =>
+      new PointerEvent(type, { pointerId, buttons: 1, clientX, clientY, altKey: true })
+    const stale = sample('pointermove', older)
+    Object.defineProperty(stale, 'timeStamp', { value: performance.now() - 1 })
+    el.dispatchEvent(sample('pointerrawupdate', latest))
+    el.dispatchEvent(stale)
+  }, { older: point(220, 155), latest: point(260, 155) })
+  await expect(layer).toHaveCSS('left', /^(159|160|161)px$/)
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(layer).toHaveCSS('left', '100px')
+  expect(await position(page)).toEqual({ x: 100, y: 105 })
+})
+
 test('Escape cancels a held drag and leaves the project history unchanged', async ({ page }) => {
   const point = await points(page)
   const layer = page.frameLocator('.stage iframe').locator('[data-layer=box]')

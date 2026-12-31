@@ -7,7 +7,74 @@ import { chromium } from '@playwright/test'
 
 const [, , url, zoom = '100', count = '12'] = process.argv
 assert.ok(url && [50, 100, 150].includes(+zoom) && Number.isInteger(+count) && +count > 0)
-const browser = await chromium.launch({ args: process.env.SWIFTSHADER ? ['--enable-unsafe-swiftshader'] : [] })
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_EXECUTABLE_PATH,
+  args: process.env.SWIFTSHADER ? ['--enable-unsafe-swiftshader']
+    : process.env.STAGE_D3D11 ? ['--enable-gpu', '--use-angle=d3d11'] : [],
+})
+
+async function tracePresentation() {
+  const session = await browser.newBrowserCDPSession()
+  const events = []
+  const names = new Set([
+    'stage-pointer', 'stage-ready', 'PipelineReporter', 'SendBeginMainFrameToCommit',
+    'SubmitCompositorFrameToPresentationCompositorFrame',
+  ])
+  session.on('Tracing.dataCollected', ({ value }) => {
+    for (const event of value) if (names.has(event.name)) events.push(event)
+  })
+  await session.send('Tracing.start', { categories: 'benchmark,blink.user_timing', transferMode: 'ReportEvents' })
+  return async trials => {
+    const complete = new Promise(resolve => session.once('Tracing.tracingComplete', resolve))
+    await session.send('Tracing.end')
+    await complete
+    await session.detach()
+
+    // A drag can be acknowledged by Chromium before the iframe receives place.
+    // Match the iframe's next rAF to a fully presented main-frame commit.
+    const frames = []
+    const active = new Map()
+    const pointers = []
+    const ready = []
+    for (const event of events.sort((a, b) => a.ts - b.ts)) {
+      if (event.name === 'stage-pointer') pointers.push(event.ts)
+      if (event.name === 'stage-ready') ready.push(event)
+      if (!event.id2) continue
+      const key = `${event.pid}:${event.tid}:${event.id2.local}`
+      if (event.name === 'PipelineReporter' && event.ph === 'b') {
+        if (event.args.frame_reporter?.state === 'STATE_PRESENTED_ALL') active.set(key, { pid: event.pid })
+        continue
+      }
+      const frame = active.get(key)
+      if (!frame) continue
+      if (event.name === 'SendBeginMainFrameToCommit') {
+        if (event.ph === 'b') frame.start = event.ts
+        if (event.ph === 'e') frame.end = event.ts
+      }
+      if (event.name === 'SubmitCompositorFrameToPresentationCompositorFrame' && event.ph === 'e') {
+        frames.push({ ...frame, presented: event.ts })
+        active.delete(key)
+      }
+    }
+    const times = []
+    let move = 0, call = 0
+    for (const trial of trials) {
+      if (trial.calls === trial.moves) {
+        for (let i = 0; i < trial.calls; i++) {
+          const mark = ready[call + i]
+          const input = pointers[move + i]
+          const frame = frames.find(f => f.pid === mark.pid && f.start <= mark.ts && mark.ts <= f.end)
+          if (frame && input <= mark.ts) times.push((frame.presented - input) / 1000)
+        }
+      }
+      move += trial.moves
+      call += trial.calls
+    }
+    assert.equal(pointers.length, move, 'Incomplete pointer trace')
+    assert.equal(ready.length, call, 'Incomplete placement trace')
+    return times
+  }
+}
 const runs = []
 try {
   for (const playing of [false, true]) {
@@ -24,12 +91,18 @@ try {
       if (playing) await execute('play')
       const time = () => performance.timeOrigin + performance.now()
       document.addEventListener('pointermove', e => {
-        if (e.buttons) window.trace.moves.push(time())
+        if (e.buttons) {
+          performance.mark('stage-pointer', { startTime: e.timeStamp })
+          window.trace.moves.push(performance.timeOrigin + e.timeStamp)
+        }
       }, true)
       document.addEventListener('pointerup', () => { window.trace.up = time() }, true)
       window.addEventListener('message', ({ source, data }) => {
         if (source !== document.querySelector('.stage iframe')?.contentWindow) return
-        if (data.kind === 'acknowledged' && window.trace?.up) window.trace.ack ??= time()
+        const trace = window.trace
+        if (data.kind === 'acknowledged' && trace?.up) {
+          trace.replies.push({ id: data.id, revision: data.revision, at: time(), error: data.error })
+        }
       })
     }, playing)
     for (let i = 0; i < Math.abs(+zoom - 100) / 25; i++) {
@@ -39,6 +112,7 @@ try {
     const frame = await (await page.locator('.stage iframe').elementHandle()).contentFrame()
     const canvas = await frame.locator('[data-layer=motor] canvas').elementHandle()
     const renderer = await canvas.evaluate(node => {
+      node.addEventListener('webglcontextlost', () => { window.contextLost = true })
       const gl = node.getContext('webgl2')
       const info = gl.getExtension('WEBGL_debug_renderer_info')
       return gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER)
@@ -46,14 +120,24 @@ try {
     await frame.evaluate(() => {
       window.addEventListener('message', ({ data }) => {
         const trace = window.trace
-        if (!trace || data.kind !== 'call' || data.method !== 'place') return
+        if (!trace) return
+        if (data.kind === 'load') trace.loads++
+        if (data.kind === 'placement' && data.scene === 'engine' && data.layer === 'motor') {
+          trace.commits++
+          trace.commit = { id: data.id, revision: data.revision }
+        }
+        if (data.kind !== 'call' || data.method !== 'place') return
         const index = trace.calls++
         const time = () => performance.timeOrigin + performance.now()
         trace.applied ??= time()
-        requestAnimationFrame(() => requestAnimationFrame(() => { trace.painted[index] = time() }))
+        requestAnimationFrame(() => {
+          performance.mark('stage-ready')
+          requestAnimationFrame(() => { trace.painted[index] = time() })
+        })
       })
     })
     const trials = []
+    let stopTrace
     await page.keyboard.down('Alt')
     for (let i = 0; i < +count + 2; i++) {
       const sign = i % 2 ? -1 : 1
@@ -62,7 +146,7 @@ try {
       const x = box.x + box.width / 2, y = box.y + box.height / 2
       await page.mouse.move(x, y)
       await page.evaluate(() => {
-        const trace = window.trace = { missed60Hz: 0, moves: [] }
+        const trace = window.trace = { missed60Hz: 0, moves: [], replies: [] }
         let previous
         function tick(now) {
           if (trace.up) return
@@ -72,20 +156,28 @@ try {
         }
         requestAnimationFrame(tick)
       })
-      await frame.evaluate(() => { window.trace = { calls: 0, painted: [] } })
+      await frame.evaluate(() => { window.trace = { calls: 0, painted: [], loads: 0, commits: 0 } })
+      if (i === 2) stopTrace = await tracePresentation()
       await page.mouse.down()
       await page.mouse.move(x + sign * 48, y + sign * 20, { steps: 8 })
       await page.mouse.up()
-      await page.waitForFunction(() => window.trace.ack, null, { timeout: 8000 })
+      await page.waitForFunction(() => window.trace.replies.length, null, { timeout: 8000 })
       await frame.waitForFunction(() => window.trace.calls && window.trace.painted.length === window.trace.calls, null, { timeout: 8000 })
-      const { moves, up, ack, missed60Hz } = await page.evaluate(() => window.trace)
-      const { applied, painted, calls } = await frame.evaluate(() => window.trace)
+      const { moves, up, missed60Hz } = await page.evaluate(() => window.trace)
+      const { applied, painted, calls, loads, commits, commit } = await frame.evaluate(() => window.trace)
+      assert.equal(commits, 1, 'Expected one placement commit per drag')
+      const reply = await page.waitForFunction(({ id, revision }) =>
+        window.trace.replies.find(item => item.id === id && item.revision === revision), commit, { timeout: 8000 })
+      const { at: ack, error } = await reply.jsonValue()
+      assert.equal(error, undefined, 'Placement failed')
+      assert.equal(loads, 0, 'Player reloaded during placement')
+      assert.equal(await frame.evaluate(() => window.contextLost), undefined, 'Motor lost its WebGL context')
       assert.equal(await canvas.evaluate(node => node.isConnected), true, 'Motor canvas was replaced')
       if (i < 2) continue
       // A merged batch has no reliable one-to-one correspondence beyond its first paint.
       const samples = moves.length === calls ? painted.map((at, j) => at - moves[j]) : []
       trials.push({
-        applyMs: applied - moves[0], paintMs: painted[0] - moves[0], confirmMs: ack - up, calls, missed60Hz, samples,
+        applyMs: applied - moves[0], paintMs: painted[0] - moves[0], confirmMs: ack - up, moves: moves.length, calls, missed60Hz, samples,
       })
     }
     assert.equal(wasm, 0, 'Compiler download during test')
@@ -101,7 +193,13 @@ try {
     }
     const samples = trials.flatMap(item => item.samples)
     if (samples.length) stats.allPaintMs = { ...summarize(samples), samples: samples.length }
-    runs.push({ playing, renderer, wasm, trials, stats })
+    const presentation = await stopTrace(trials)
+    assert.ok(presentation.length, 'No presented frames matched')
+    stats.presentationMs = {
+      ...summarize([...presentation]),
+      samples: presentation.length, expected: trials.length * 8,
+    }
+    runs.push({ playing, renderer, wasm, trials, presentation, stats })
     await page.close()
   }
   console.log(JSON.stringify({ browser: browser.version(), zoom: +zoom, runs }, null, 2))
