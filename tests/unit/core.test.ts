@@ -74,6 +74,9 @@ describe('validation', () => {
       'document.scenes[0].layers[0].props.title.$from'],
     [document([scene('a', { layers: [{ id: 'a', component: 'a', props: { title: { $from: 'name', fallback: 'x' } } }] })]),
       'document.scenes[0].layers[0].props.title.fallback'],
+    [document([scene('a', { layers: [{ id: 'a', component: 'a', motions: [
+      linear({ properties: { x: [0, { value: 50, offset: null as unknown as number }, 100] } }),
+    ] }] })]), 'document.scenes[0].layers[0].motions[0].properties.x[1].offset'],
     [{ ...document([]), version: 2 }, 'document.version'],
     [document([scene('a'), scene('a')]), 'document.scenes[1].id'],
     [document([scene('a', { overlap: 'queue' })]), 'document.scenes[0].overlap'],

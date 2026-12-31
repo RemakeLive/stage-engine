@@ -96,7 +96,7 @@ function motion(value: unknown, path: string) {
       const stop = typeof item === 'object' ? fields(item, `${where}[${i}]`, ['value', 'offset', 'ease']) : { value: item }
       if (typeof stop.value !== 'string') finite(stop.value, `${where}[${i}]`)
       optional(stop, `${where}[${i}]`, ['ease'], easing)
-      const offset = stop.offset ?? i / (rows.length - 1)
+      const offset = stop.offset === undefined ? i / (rows.length - 1) : stop.offset
       range(last, 1)(offset, `${where}[${i}].offset`)
       last = offset as number
     })
