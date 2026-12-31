@@ -1,12 +1,33 @@
+import { Euler, Matrix3, Matrix4, Vector3 } from 'three'
 import {validShaderPack} from './rig/shader-pack.ts'
 import {validTerrain} from './rig/terrain.ts'
+export const MAX_TRACK_KEYS = 1024
 export const MAX_SCENE_OBJECTS = 2048
 export const MAX_PROJECT_BYTES = 64 * 1024 * 1024
 import type { Layer, Scene, StageDocument } from '@remakelive/stage-engine'
 import type { Actor, SceneObject, SceneOptions, Shot } from './rig/scene.ts'
 import type { Vec3 } from './rig/pose.ts'
-import { objectKinds, validateHierarchy, validateBuilds, decodeGLB } from './rig/compositor.ts'
+import { sampleObject, objectKinds, validateHierarchy, validateBuilds, decodeGLB } from './rig/compositor.ts'
 import { presets } from './rig/presets.ts'
+
+/** Snapshot the inverse parent transform at drag start. Offsets have no translation. */
+export function dragSpace(objects: SceneObject[], item: SceneObject, time: number): (delta: Vec3) => Vec3 {
+  if (!item.parent) return delta => delta
+  const byId = new Map(objects.map(o => [o.id, o]))
+  const world = new Matrix4()
+  let id: string | undefined = item.parent
+  while (id) {
+    const parent = byId.get(id)
+    if (parent?.kind !== 'group') throw Error('Invalid object hierarchy')
+    byId.delete(id)
+    const { rotation, scale } = sampleObject(parent, time)
+    const radians = rotation.map(n => n * Math.PI / 180) as Vec3
+    world.premultiply(new Matrix4().makeRotationFromEuler(new Euler(...radians)).scale(new Vector3(...scale)))
+    id = parent.parent
+  }
+  const inverse = new Matrix3().setFromMatrix4(world).invert()
+  return delta => new Vector3(...delta).applyMatrix3(inverse).toArray() as Vec3
+}
 
 export type Room = '' | 'village' | 'cinematic'
 export interface AuthoringProps {
@@ -52,23 +73,23 @@ export function authoringProject(value: unknown): AuthoringProject {
   const layer = scene?.layers.find(item => item?.component === 'Characters')
   const p = layer?.props
   if (!scene || !layer || !p || !object(document.components.Characters) || typeof document.components.Characters.source !== 'string'
-    || !inRange(scene.duration, 1, 3600000) || !Array.isArray(p.actors) || p.actors.length > 32 || !Array.isArray(p.shots)
-    || !p.shots.length || p.shots.length > 1024 || !p.shots.every(shot => object(shot) && inRange(shot.at, 0, scene.duration!)
+    || !inRange(scene.duration, 16, 3600000) || !Array.isArray(p.actors) || p.actors.length > 32 || !Array.isArray(p.shots)
+    || !p.shots.length || p.shots.length > MAX_TRACK_KEYS || !p.shots.every(shot => object(shot) && inRange(shot.at, 0, scene.duration!)
       && vector(shot.from) && vector(shot.to) && shot.from.some((coord, i) => Math.abs(coord - (shot.to as Vec3)[i]!) > 1e-6)
       && (shot.fov === undefined || inRange(shot.fov, 10, 100)) && (shot.cut === undefined || typeof shot.cut === 'boolean'))
     || !p.actors.every(actor => object(actor) && typeof actor.id === 'string' && actor.id.length > 0 && actor.id.length <= 100
       && (actor.height === undefined || inRange(actor.height,.1,100))
       && object(actor.look) && ['minecraft', 'roblox'].includes(String(actor.look.kind))
       && (actor.look.kind !== 'roblox' || actor.look.rig === undefined || ['R6', 'R15'].includes(String(actor.look.rig)))
-      && (actor.path === undefined || Array.isArray(actor.path) && actor.path.length <= 1024 && actor.path.every(key =>
+      && (actor.path === undefined || Array.isArray(actor.path) && actor.path.length <= MAX_TRACK_KEYS && actor.path.every(key =>
         object(key) && inRange(key.at, 0, scene.duration!) && finite(key.x) && ['y', 'z', 'yaw'].every(axis => key[axis] === undefined || finite(key[axis]))))
       && (actor.clips === undefined || object(actor.clips) && Object.values(actor.clips).every(clip =>
-        object(clip) && finite(clip.duration) && clip.duration > 0 && Array.isArray(clip.keys) && clip.keys.length <= 1024
+        object(clip) && finite(clip.duration) && clip.duration > 0 && Array.isArray(clip.keys) && clip.keys.length <= MAX_TRACK_KEYS
         && clip.keys.every(key => object(key) && finite(key.at) && object(key.pose)
           && (key.pose.joints === undefined || object(key.pose.joints) && Object.values(key.pose.joints).every(vector))
           && (key.pose.move === undefined || vector(key.pose.move))
           && (key.pose.pins === undefined || object(key.pose.pins) && Object.values(key.pose.pins).every(vector)))))
-      && Array.isArray(actor.cues) && actor.cues.length <= 1024 && actor.cues.every(cue => object(cue)
+      && Array.isArray(actor.cues) && actor.cues.length <= MAX_TRACK_KEYS && actor.cues.every(cue => object(cue)
         && inRange(cue.at, 0, scene.duration!) && typeof cue.play === 'string'
         && (Object.hasOwn(presets, cue.play) || object(actor.clips) && Object.hasOwn(actor.clips, cue.play))
         && (cue.fade === undefined || finite(cue.fade) && cue.fade >= 0) && (cue.speed === undefined || finite(cue.speed) && cue.speed > 0)))
@@ -84,18 +105,18 @@ export function authoringProject(value: unknown): AuthoringProject {
       && (item.kind !== 'model' || typeof item.glb === 'string' && item.glb.length <= 12*1024*1024)
       && (item.particle === undefined || object(item.particle) && inRange(item.particle.count,0,4096) && Number.isInteger(item.particle.count) && inRange(item.particle.speed,-10,10) && inRange(item.particle.spread,.1,100) && inRange(item.particle.size,.1,32))
       && (item.material === undefined || object(item.material) && Object.entries(item.material).every(([k,v]) => k === 'emissive' ? typeof v === 'string' && /^#[\da-f]{6}$/i.test(v) : k === 'emissiveIntensity' ? inRange(v,0,10) : ['roughness','metalness','opacity'].includes(k) && inRange(v,0,1)))
-      && (item.keys === undefined || Array.isArray(item.keys) && item.keys.length <= 1024 && item.keys.every(key => object(key) && inRange(key.at,0,scene.duration!) && vector(key.position) && vector(key.rotation) && vector(key.scale) && key.scale.every(n=>n>0) && (key.interpolation===undefined || ['linear','smooth','hold'].includes(String(key.interpolation))))))))
+      && (item.keys === undefined || Array.isArray(item.keys) && item.keys.length <= MAX_TRACK_KEYS && item.keys.every(key => object(key) && inRange(key.at,0,scene.duration!) && vector(key.position) && vector(key.rotation) && vector(key.scale) && key.scale.every(n=>n>0) && (key.interpolation===undefined || ['linear','smooth','hold'].includes(String(key.interpolation))))))))
     || ![undefined, '', 'village', 'cinematic'].includes(p.environment as Room | undefined)
     || (p.skeleton !== undefined && typeof p.skeleton !== 'boolean')
     || (p.background !== undefined && (typeof p.background !== 'string' || !/^#[\da-f]{6}$/i.test(p.background)))
-    || (p.captions !== undefined && (!Array.isArray(p.captions) || p.captions.length > 1024 || !p.captions.every(caption =>
+    || (p.captions !== undefined && (!Array.isArray(p.captions) || p.captions.length > MAX_TRACK_KEYS || !p.captions.every(caption =>
       object(caption) && inRange(caption.at, 0, scene.duration!) && typeof caption.text === 'string')))
     || (p.vfx !== undefined && (!object(p.vfx) || Object.entries(p.vfx).some(([key, n]) => !['weather','portalStrength'].includes(key) || !inRange(n, 0, 2))))
     || (p.shaderPack !== undefined && !validShaderPack(p.shaderPack))
     || (p.terrain !== undefined && !validTerrain(p.terrain))
     || (p.renderStyle !== undefined && !['natural','voxel'].includes(String(p.renderStyle)))
     || (p.atmosphere !== undefined && (!object(p.atmosphere) || !atmosphereValue(p.atmosphere)))
-    || (p.atmosphereKeys !== undefined && (!Array.isArray(p.atmosphereKeys) || p.atmosphereKeys.length > 1024 || !p.atmosphereKeys.every(key=>object(key)&&inRange(key.at,0,scene.duration!)&&atmosphereValue(key,true))))
+    || (p.atmosphereKeys !== undefined && (!Array.isArray(p.atmosphereKeys) || p.atmosphereKeys.length > MAX_TRACK_KEYS || !p.atmosphereKeys.every(key=>object(key)&&inRange(key.at,0,scene.duration!)&&atmosphereValue(key,true))))
     || (p.lighting !== undefined && (!object(p.lighting) || Object.entries(p.lighting).some(([key, n]) =>
       key === 'exposure' ? !inRange(n, .3, 2) : key === 'fill' ? !inRange(n, 0, 2) : key === 'fog' ? !inRange(n, .25, 2) : true)))) throw new Error('scene')
   const props = p as unknown as AuthoringProps
@@ -120,6 +141,7 @@ export function authoringProject(value: unknown): AuthoringProject {
 
 export function setKey<T extends { at: number }>(keys: T[], key: T) {
   const i = keys.findIndex(row => row.at >= key.at)
+  if (keys.length >= MAX_TRACK_KEYS && keys[i]?.at !== key.at) return
   if (i < 0) keys.push(key)
   else if (keys[i]!.at === key.at) keys.splice(i, 1, key)
   else keys.splice(i, 0, key)

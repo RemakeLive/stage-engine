@@ -37,7 +37,7 @@ export function validId(id: unknown): id is string {
 }
 function validate(item: Project) {
   check(item && validId(item.id) && item.editor === 'stage-3d' && item.encoding === 'gzip')
-  check(labels(item.title) && labels(item.description) && size(item.duration, 3600000))
+  check(labels(item.title) && labels(item.description) && size(item.duration, 3600000) && item.duration >= 16)
   check(size(item.bytes, 12 * MiB) && size(item.jsonBytes, 32 * MiB))
   check(typeof item.sha256 === 'string' && /^[a-f0-9]{64}$/.test(item.sha256))
   check(item.file === item.id + '-' + item.sha256 + '.bin' && item.thumbnail === item.id + '.webp')
