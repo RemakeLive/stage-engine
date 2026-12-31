@@ -4,6 +4,8 @@
 
 [Annual garden guide](https://github.com/RemakeLive/stage-assets/blob/f31084e00baa996dcb8fdac1379d8c80004a59ad/docs/hanami/year.md) · [Botanical preview](https://github.com/RemakeLive/stage-assets/blob/f31084e00baa996dcb8fdac1379d8c80004a59ad/docs/hanami/year-natural.webp) · [Voxel preview](https://github.com/RemakeLive/stage-assets/blob/f31084e00baa996dcb8fdac1379d8c80004a59ad/docs/hanami/year-voxel.webp)
 
+On enabled sites, [open the Hanami spring walk](https://remakelive.github.io/stage-engine/stage-3d/?project=hanami). Press **Play**, pause near **6 s** and select a cherry tree to change its visibility. [Save an editable copy](./project-api.md). The 22-second spring tour uses a lighter scene than the annual editor below.
+
 [Stage Assets PR #3](https://github.com/RemakeLive/stage-assets/pull/3) merged into **feat/costa-architecture** after Costa reached main. The annual editor and its generated downloads are absent from the main gallery at the revision documented here. Use this build to try the year. For a single static tree you can also [download the spring Yoshino GLB](https://raw.githubusercontent.com/RemakeLive/stage-assets/f31084e00baa996dcb8fdac1379d8c80004a59ad/public/assets/hanami-sakura.glb).
 
 ## Build the annual editor

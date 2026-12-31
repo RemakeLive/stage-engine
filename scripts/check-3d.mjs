@@ -1,0 +1,239 @@
+// Exercise the assembled Pages artifact without relying on a live deployment.
+// Optional argument: a Stage Assets build's dist/api/v1 directory.
+import { preview } from 'vite'
+import { chromium } from '@playwright/test'
+import { readFileSync, statSync, mkdirSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+import { createHash } from 'node:crypto'
+import { gzipSync } from 'node:zlib'
+import assert from 'node:assert/strict'
+
+const remote = 'https://remakelive.github.io/stage-assets/api/v1/'
+const folder = process.argv[2]
+const out = 'test-results/scene-editor/'
+mkdirSync(out, { recursive: true })
+const headers = { 'access-control-allow-origin': '*' }
+const files = new Map()
+function fixtures() {
+  // These IDs exist only in the simulated publisher.
+  const projects = ['studio-a', 'studio-b'].map((id, i) => {
+    const duration = 20000
+    const props = {
+      actors: [],
+      objects: [
+        { id: 'cube', kind: 'box', position: [0, 0, 0] },
+        { id: 'bead', kind: 'sphere', position: [1, 0, 0], color: '#ee9922' },
+      ],
+      shots: [
+        { at: 0, from: [3, 2, 5], to: [0, 0, 0] },
+        { at: 18000, from: [-2, 1, 6], to: [0, 0, 0] },
+      ],
+    }
+    const json = Buffer.from(
+      JSON.stringify({
+        version: 1,
+        name: id,
+        width: 640,
+        height: 360,
+        duration,
+        background: '#aabbcc',
+        props,
+      }),
+    )
+    const bytes = gzipSync(json)
+    const sha256 = createHash('sha256').update(bytes).digest('hex')
+    const file = id + '-' + sha256 + '.bin',
+      thumbnail = id + '.webp'
+    files.set(file, bytes)
+    files.set(thumbnail, readFileSync('playground/public/thumbnails/block-alert.jpg'))
+    const title = { en: 'Example ' + i, es: 'Ejemplo ' + i }
+    return {
+      id,
+      editor: 'stage-3d',
+      duration,
+      title,
+      description: title,
+      thumbnail,
+      file,
+      encoding: 'gzip',
+      bytes: bytes.length,
+      jsonBytes: json.length,
+      sha256,
+    }
+  })
+  files.set('projects.json', Buffer.from(JSON.stringify({ version: 1, projects })))
+}
+if (!folder) fixtures()
+function read(file) {
+  assert(/^[a-z0-9-]+\.(bin|json|webp)$/.test(file))
+  return folder ? readFileSync(folder + '/' + file) : files.get(file)
+}
+const { projects } = JSON.parse(read('projects.json'))
+assert(projects.length >= 2)
+const server = await preview({
+  configFile: false,
+  appType: 'mpa',
+  base: '/stage-engine/',
+  build: { outDir: 'dist-playground' },
+  preview: { host: '127.0.0.1', port: 0 },
+})
+const base = 'http://127.0.0.1:' + server.httpServer.address().port + '/stage-engine/'
+let browser
+try {
+  browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+  await recovery()
+  for (const [index, item] of projects.entries()) await exercise(item, index % 2 === 1)
+} finally {
+  await browser?.close()
+  await server.close()
+}
+
+async function recovery() {
+  const page = await browser.newPage({ locale: 'en-US' })
+  const item = projects[0]
+  let blocked = true
+  await page.route(remote + '**', async (r) => {
+    const file = r.request().url().slice(remote.length)
+    if (file === 'projects.json' && blocked) return r.abort()
+    if (file.endsWith('.bin')) return r.fulfill({ body: Buffer.alloc(item.bytes), headers })
+    await r.fulfill({ body: read(file), headers })
+  })
+  await page.goto(base + 'stage-3d/?project=' + item.id)
+  await page.getByRole('alert').waitFor()
+  blocked = false
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await page.locator('nav a').first().waitFor()
+  await page.getByRole('alert').waitFor()
+  assert.equal(await page.locator('.scene-stage').count(), 0)
+  let release
+  const pending = new Promise((resolve) => {
+    release = resolve
+  })
+  await page.route(remote + '*.bin', async (r) => {
+    await pending
+    await r.abort().catch(() => {})
+  })
+  try {
+    await page.getByRole('button', { name: 'Retry' }).click()
+    await page.getByRole('progressbar').waitFor()
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await page.locator('nav a').first().waitFor()
+    assert.equal(await page.getByRole('alert').count(), 0)
+  } finally {
+    release()
+  }
+  await page.close()
+}
+
+async function exercise({ id, file: binary, bytes, duration, title }, es) {
+  const label = (a, b) => (es ? b : a)
+  const ctx = await browser.newContext({
+    locale: label('en-US', 'es-ES'),
+    viewport: es ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+    isMobile: es,
+    hasTouch: es,
+  })
+  const errors = [],
+    downloads = []
+  ctx.on('page', (p) => p.on('pageerror', (err) => errors.push(err.message)))
+  await ctx.route(remote + '**', async (r) => {
+    const file = r.request().url().slice(remote.length)
+    if (file.endsWith('.bin')) downloads.push(file)
+    const body = read(file)
+    await r.fulfill({
+      body,
+      headers,
+      contentType: file.endsWith('webp')
+        ? folder
+          ? 'image/webp'
+          : 'image/jpeg'
+        : 'application/octet-stream',
+    })
+  })
+  const home = await ctx.newPage()
+  await home.goto(es ? base : base + '#engine')
+  const titleField = home.locator('input.name:enabled')
+  await titleField.waitFor({ state: 'attached' })
+  if (!es) {
+    await titleField.fill('Preserve this edit')
+    await titleField.press('Tab')
+  }
+  const original = await titleField.inputValue()
+  await home.getByRole('button', { name: label('Project', 'Proyecto'), exact: true }).click()
+  const link = home.locator('a[href$="?project=' + id + '"]')
+  await link.waitFor()
+  assert((await link.innerText()).includes(label(title.en, title.es)))
+  await home.screenshot({ path: out + 'menu-' + id + '.png' })
+  assert.deepEqual(downloads, [])
+  const previousURL = home.url()
+  const start = Date.now()
+  const waiter = ctx.waitForEvent('page')
+  await link.press('Enter')
+  const page = await waiter
+  page.setDefaultTimeout(35000)
+  const ready = page.locator('main[aria-busy=false]')
+  await ready.waitFor()
+  assert.deepEqual(downloads, [binary])
+  assert.equal(page.url(), base + 'stage-3d/?project=' + id)
+  assert.equal(home.url(), previousURL)
+  assert.equal(await home.locator('input.name').first().inputValue(), original)
+  assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
+  console.log(id, bytes, 'bytes', Date.now() - start, 'ms to editor')
+  await page.screenshot({ path: out + 'open-' + id + '.png' })
+  await page.getByRole('button', { name: label('Play', 'Reproducir'), exact: true }).click()
+  const time = page.getByLabel(label('Time (s)', 'Tiempo (s)'), { exact: true })
+  await page.waitForFunction((el) => Number(el.value) > 0, await time.elementHandle())
+  await page.getByRole('button', { name: label('Pause', 'Pausar'), exact: true }).click()
+  const seek = Math.min((duration / 1000) * 0.8, es ? 6 : 16)
+  await time.fill(String(seek))
+  await time.press('Tab')
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: out + 'seek-' + id + '.png' })
+  const name = page.getByLabel(label('Scene name', 'Nombre de la escena'))
+  await name.fill('Test ' + id)
+  await name.press('Tab')
+  await page.locator('.tree-row').nth(2).click()
+  await page.getByRole('button', { name: label('Visibility', 'Visibilidad') }).click()
+  const save = async (button, path) => {
+    const d = page.waitForEvent('download')
+    await page.getByRole('button', { name: button, exact: true }).click()
+    await (await d).saveAs(path)
+  }
+  const file = out + id + '-edited.stage.json'
+  await save(label('Export Stage', 'Exportar Stage'), file)
+  const data = JSON.parse(readFileSync(file))
+  assert.equal(data.name, 'Test ' + id)
+  assert(data.components.Characters.source.includes('createShow'))
+  assert.equal(data.scenes[0].layers[0].props.objects[0].visible, false)
+  await page.goto(base + 'stage-3d/')
+  await page.locator('input[type=file]').setInputFiles(file)
+  await page.waitForFunction(() => document.querySelector('input.title')?.value.startsWith('Test'))
+  await ready.waitFor()
+  assert.deepEqual(downloads, [binary])
+  const html = out + id + '-export.html'
+  await save(label('Export HTML', 'Exportar HTML'), html)
+  console.log(
+    id,
+    data.scenes[0].layers[0].props.objects.length,
+    'objects,',
+    statSync(html).size,
+    'HTML bytes',
+  )
+  await page.close()
+  await ctx.setOffline(true)
+  const offline = await ctx.newPage()
+  await offline.goto(pathToFileURL(html).href)
+  await offline.waitForFunction(() => !!window.stage)
+  await offline.evaluate(
+    async (t) => {
+      window.stage.pause()
+      window.stage.seek(t)
+      await window.stage.whenRendered()
+    },
+    Math.min(6000, duration / 2),
+  )
+  await offline.frameLocator('iframe').first().locator('canvas').waitFor()
+  await offline.screenshot({ path: out + 'offline-' + id + '.png' })
+  assert.deepEqual(errors, [])
+  await ctx.close()
+}

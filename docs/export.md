@@ -9,7 +9,7 @@
 
 ## Keep a portable project
 
-After **Apply**, save the JSON. For a 3D project use **Export Stage** in [Stage Characters](./characters.md), then choose **Stage Studio → Export HTML** from that extension-enabled editor. The source file depends on the matching module for compilation.
+After **Apply**, save the JSON. In [Stage 3D](./project-api.md) choose **Export Stage** to keep editing and **Export HTML** to play offline. The JSON needs the matching Characters adapter and module. The [experimental lab](./characters.md) also offers **Stage Studio → Export HTML**.
 
 ## Check HTML offline
 

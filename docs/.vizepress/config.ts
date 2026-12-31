@@ -50,6 +50,7 @@ export default defineConfig({
         { text: 'Integrations', link: '/integrations' },
       ] },
       { text: 'Explore 3D', items: [
+        { text: 'Project gallery and API', link: '/project-api' },
         { text: 'Stage Characters', link: '/characters' },
         { text: 'Costa · City and architecture', link: '/costa' },
         { text: 'Hanami · Cherry blossoms', link: '/hanami' },

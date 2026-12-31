@@ -2,7 +2,7 @@
 import { t, locale, setLocale, type Locale, type Message } from './i18n.ts'
 import { ChevronDown, Clock3, Download, FilePlus2, FolderOpen, Keyboard, Layers, LibraryBig, Moon, AudioLines, Volume2, VolumeX, Redo2, Save, SlidersHorizontal, Sun, Undo2, X, Zap, Eye } from '@lucide/vue'
 import { ChevronUp, Check, Pencil, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from '@lucide/vue'
-import { computed, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
 import type { StageDocument } from '../../src/index.ts'
 import { bindKeyboard, type StagePlayer } from '../../src/player/index.ts'
 import Control from './Control.vue'
@@ -46,6 +46,7 @@ const hasDrafts = computed(() => drafts.size > 0)
 watch(studio.projectRevision, () => drafts.clear(), { flush: 'sync' })
 const connected = ref(false)
 const menu = ref(false)
+const ProjectLinks = import.meta.env.VITE_STAGE_3D === '1' ? defineAsyncComponent(() => import('./ProjectLinks.vue')) : undefined
 const help = ref<HTMLDialogElement>()
 const projectButton = ref<HTMLButtonElement>()
 const { currentExample } = studio
@@ -387,6 +388,7 @@ onBeforeUnmount(() => {
             <button @click="closeProject(); help?.showModal()"><Keyboard />{{ t('Atajos de teclado') }}</button>
           </div>
           <template v-if="showExamples">
+            <ProjectLinks v-if="ProjectLinks && !embedded" />
             <h2>{{ t('Ejemplos') }}</h2>
             <nav :aria-label="t('Ejemplos')" class="examples">
               <button v-for="(item, id) in examples" :key="id" :aria-current="id === currentExample" @click="example(String(id))">

@@ -26,4 +26,4 @@ Open `http://localhost:4180/`. Use this server for [local commands](./integratio
 
 - [Examples](./examples.md) covers timelines, presentations, audio and signal-driven overlays.
 - [API and compilation](./api.md) embeds a scene in a Vue or JavaScript application.
-- [Stage Characters](./characters.md) explains the separate editor for GLBs, prefabs and 3D tours. WebGL examples like Yoru already work in the ordinary editor.
+- Open **Project → Stage 3D** for [editable tours](./project-api.md) on enabled sites. The [full lab](./characters.md) also includes a rig editor. WebGL examples like Yoru work in the ordinary editor.

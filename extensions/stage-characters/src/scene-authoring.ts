@@ -1,0 +1,133 @@
+import {validShaderPack} from './rig/shader-pack.ts'
+import {validTerrain} from './rig/terrain.ts'
+export const MAX_SCENE_OBJECTS = 2048
+export const MAX_PROJECT_BYTES = 64 * 1024 * 1024
+import type { Layer, Scene, StageDocument } from '@remakelive/stage-engine'
+import type { Actor, SceneObject, SceneOptions, Shot } from './rig/scene.ts'
+import type { Vec3 } from './rig/pose.ts'
+import { objectKinds, validateHierarchy, validateBuilds, decodeGLB } from './rig/compositor.ts'
+import { presets } from './rig/presets.ts'
+
+export type Room = '' | 'village' | 'cinematic'
+export interface AuthoringProps {
+  actors: Actor[]
+  shots: Shot[]
+  objects?: SceneObject[]
+  background?: string
+  environment?: Room
+  skeleton?: boolean
+  shaderPack?: SceneOptions['shaderPack']
+  terrain?: SceneOptions['terrain']
+  renderStyle?: SceneOptions['renderStyle']
+  atmosphere?: SceneOptions['atmosphere']
+  atmosphereKeys?: SceneOptions['atmosphereKeys']
+  lighting?: SceneOptions['lighting']
+  vfx?: SceneOptions['vfx']
+  captions?: SceneOptions['captions']
+}
+export interface AuthoringProject { document: StageDocument; scene: Scene; layer: Layer; props: AuthoringProps }
+
+const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+const vector = (value: unknown): value is Vec3 => Array.isArray(value) && value.length === 3 && value.every(finite)
+const inRange = (value: unknown, lo: number, hi: number) => finite(value) && value >= lo && value <= hi
+
+const atmosphereValue = (value: Record<string, unknown>, keyframe=false) => Object.entries(value).every(([key,v]) => {
+  if (key === 'at') return keyframe && finite(v)
+  if (key==='floor') return typeof v==='boolean'
+  if (['sky','horizon','fogColor','sunColor'].includes(key)) return typeof v==='string' && /^#[\da-f]{6}$/i.test(v)
+  return key==='sunPower' ? inRange(v,0,20) : ['fogNear','fogFar'].includes(key) && inRange(v,0,200)
+})
+
+/**
+ * Only consume the typed scene data. Import never compiles or runs the document's
+ * component source; other scene and layer data round-trips unchanged.
+ */
+export function authoringProject(value: unknown): AuthoringProject {
+  if (!object(value) || value.version !== 1 || (value.name !== undefined && typeof value.name !== 'string') || !inRange(value.width, 1, 16384) || !inRange(value.height, 1, 16384)
+    || !object(value.components) || !Array.isArray(value.scenes)) throw new Error('project')
+  if (new Blob([JSON.stringify(value, null, 2)]).size > MAX_PROJECT_BYTES) throw new Error('Stage project exceeds 64 MiB')
+  const document = value as unknown as StageDocument
+  const scene = document.scenes.find(item => Array.isArray(item?.layers) && item.layers.some(layer => layer?.component === 'Characters'))
+  const layer = scene?.layers.find(item => item?.component === 'Characters')
+  const p = layer?.props
+  if (!scene || !layer || !p || !object(document.components.Characters) || typeof document.components.Characters.source !== 'string'
+    || !inRange(scene.duration, 1, 3600000) || !Array.isArray(p.actors) || p.actors.length > 32 || !Array.isArray(p.shots)
+    || !p.shots.length || p.shots.length > 1024 || !p.shots.every(shot => object(shot) && inRange(shot.at, 0, scene.duration!)
+      && vector(shot.from) && vector(shot.to) && shot.from.some((coord, i) => Math.abs(coord - (shot.to as Vec3)[i]!) > 1e-6)
+      && (shot.fov === undefined || inRange(shot.fov, 10, 100)) && (shot.cut === undefined || typeof shot.cut === 'boolean'))
+    || !p.actors.every(actor => object(actor) && typeof actor.id === 'string' && actor.id.length > 0 && actor.id.length <= 100
+      && (actor.height === undefined || inRange(actor.height,.1,100))
+      && object(actor.look) && ['minecraft', 'roblox'].includes(String(actor.look.kind))
+      && (actor.look.kind !== 'roblox' || actor.look.rig === undefined || ['R6', 'R15'].includes(String(actor.look.rig)))
+      && (actor.path === undefined || Array.isArray(actor.path) && actor.path.length <= 1024 && actor.path.every(key =>
+        object(key) && inRange(key.at, 0, scene.duration!) && finite(key.x) && ['y', 'z', 'yaw'].every(axis => key[axis] === undefined || finite(key[axis]))))
+      && (actor.clips === undefined || object(actor.clips) && Object.values(actor.clips).every(clip =>
+        object(clip) && finite(clip.duration) && clip.duration > 0 && Array.isArray(clip.keys) && clip.keys.length <= 1024
+        && clip.keys.every(key => object(key) && finite(key.at) && object(key.pose)
+          && (key.pose.joints === undefined || object(key.pose.joints) && Object.values(key.pose.joints).every(vector))
+          && (key.pose.move === undefined || vector(key.pose.move))
+          && (key.pose.pins === undefined || object(key.pose.pins) && Object.values(key.pose.pins).every(vector)))))
+      && Array.isArray(actor.cues) && actor.cues.length <= 1024 && actor.cues.every(cue => object(cue)
+        && inRange(cue.at, 0, scene.duration!) && typeof cue.play === 'string'
+        && (Object.hasOwn(presets, cue.play) || object(actor.clips) && Object.hasOwn(actor.clips, cue.play))
+        && (cue.fade === undefined || finite(cue.fade) && cue.fade >= 0) && (cue.speed === undefined || finite(cue.speed) && cue.speed > 0)))
+    || (p.objects !== undefined && (!Array.isArray(p.objects) || p.objects.length > MAX_SCENE_OBJECTS || !p.objects.every(item =>
+      object(item) && typeof item.id === 'string' && item.id.length > 0 && item.id.length <= 100
+      && objectKinds.includes(item.kind as SceneObject['kind']) && vector(item.position)
+      && (item.rotation === undefined || vector(item.rotation)) && (item.scale === undefined || vector(item.scale) && item.scale.every(n => n > 0))
+      && (item.color === undefined || typeof item.color === 'string' && /^#[\da-f]{6}$/i.test(item.color))
+      && (item.intensity === undefined || inRange(item.intensity, 0, 100))
+      && (item.name === undefined || typeof item.name === 'string' && item.name.length <= 100)
+      && (item.parent === undefined || typeof item.parent === 'string')
+      && (item.visible === undefined || typeof item.visible === 'boolean')
+      && (item.kind !== 'model' || typeof item.glb === 'string' && item.glb.length <= 12*1024*1024)
+      && (item.particle === undefined || object(item.particle) && inRange(item.particle.count,0,4096) && Number.isInteger(item.particle.count) && inRange(item.particle.speed,-10,10) && inRange(item.particle.spread,.1,100) && inRange(item.particle.size,.1,32))
+      && (item.material === undefined || object(item.material) && Object.entries(item.material).every(([k,v]) => k === 'emissive' ? typeof v === 'string' && /^#[\da-f]{6}$/i.test(v) : k === 'emissiveIntensity' ? inRange(v,0,10) : ['roughness','metalness','opacity'].includes(k) && inRange(v,0,1)))
+      && (item.keys === undefined || Array.isArray(item.keys) && item.keys.length <= 1024 && item.keys.every(key => object(key) && inRange(key.at,0,scene.duration!) && vector(key.position) && vector(key.rotation) && vector(key.scale) && key.scale.every(n=>n>0) && (key.interpolation===undefined || ['linear','smooth','hold'].includes(String(key.interpolation))))))))
+    || ![undefined, '', 'village', 'cinematic'].includes(p.environment as Room | undefined)
+    || (p.skeleton !== undefined && typeof p.skeleton !== 'boolean')
+    || (p.background !== undefined && (typeof p.background !== 'string' || !/^#[\da-f]{6}$/i.test(p.background)))
+    || (p.captions !== undefined && (!Array.isArray(p.captions) || p.captions.length > 1024 || !p.captions.every(caption =>
+      object(caption) && inRange(caption.at, 0, scene.duration!) && typeof caption.text === 'string')))
+    || (p.vfx !== undefined && (!object(p.vfx) || Object.entries(p.vfx).some(([key, n]) => !['weather','portalStrength'].includes(key) || !inRange(n, 0, 2))))
+    || (p.shaderPack !== undefined && !validShaderPack(p.shaderPack))
+    || (p.terrain !== undefined && !validTerrain(p.terrain))
+    || (p.renderStyle !== undefined && !['natural','voxel'].includes(String(p.renderStyle)))
+    || (p.atmosphere !== undefined && (!object(p.atmosphere) || !atmosphereValue(p.atmosphere)))
+    || (p.atmosphereKeys !== undefined && (!Array.isArray(p.atmosphereKeys) || p.atmosphereKeys.length > 1024 || !p.atmosphereKeys.every(key=>object(key)&&inRange(key.at,0,scene.duration!)&&atmosphereValue(key,true))))
+    || (p.lighting !== undefined && (!object(p.lighting) || Object.entries(p.lighting).some(([key, n]) =>
+      key === 'exposure' ? !inRange(n, .3, 2) : key === 'fill' ? !inRange(n, 0, 2) : key === 'fog' ? !inRange(n, .25, 2) : true)))) throw new Error('scene')
+  const props = p as unknown as AuthoringProps
+  const ids = [...props.actors, ...props.objects ?? []].map(item => item.id)
+  if (new Set(ids).size !== ids.length) throw new Error('scene')
+  const bounded = <T extends { at: number }>(keys: T[]) => {
+    if (new Set(keys.map(key => key.at)).size !== keys.length) throw new Error('scene')
+    return keys.sort((a, b) => a.at - b.at)
+  }
+  validateHierarchy(props.objects ?? [])
+  validateBuilds(props.objects ?? [])
+  for(const item of props.objects ?? []) { if(item.keys)bounded(item.keys); if(item.kind==='model')decodeGLB(item.glb!,item.voxel?.plan) }
+  bounded(props.shots)
+  if(props.atmosphereKeys)bounded(props.atmosphereKeys)
+  if (props.captions) bounded(props.captions)
+  for (const actor of props.actors) {
+    if (actor.path) bounded(actor.path)
+    bounded(actor.cues)
+  }
+  return { document, scene, layer, props }
+}
+
+export function setKey<T extends { at: number }>(keys: T[], key: T) {
+  const i = keys.findIndex(row => row.at >= key.at)
+  if (i < 0) keys.push(key)
+  else if (keys[i]!.at === key.at) keys.splice(i, 1, key)
+  else keys.splice(i, 0, key)
+}
+
+export function removeKey<T extends { at: number }>(keys: T[], at: number) {
+  const i = keys.findIndex(key => key.at === at)
+  if (i >= 0) keys.splice(i, 1)
+}
+
+export const seconds = (time: number) => (time / 1000).toFixed(2)

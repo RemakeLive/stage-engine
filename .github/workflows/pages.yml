@@ -20,9 +20,15 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun ci
+      - run: bun run build
       - run: bun run build:playground
         env:
           VITE_STAGE_STATIC: '1'
+          VITE_STAGE_3D: '1'
+      - name: Build the optional scene editor
+        working-directory: extensions/stage-characters
+        run: bun ci && bun run build
+      - run: node scripts/assemble-3d.mjs
       - name: Build the VizePress handbook
         working-directory: docs
         run: bun ci && bun run build

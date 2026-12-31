@@ -6,14 +6,14 @@
   "license": "MIT",
   "packageManager": "bun@1.4.4",
   "scripts": {
-    "build": "vite build && node scripts/bundle.mjs",
+    "build": "node scripts/bundle.mjs && vite build",
     "test": "vitest run tests/*.test.ts",
     "typecheck": "vue-tsc --noEmit",
     "dev": "vite --host 127.0.0.1"
   },
   "exports": {
     ".": "./src/rig/index.ts",
-    "./stage-module": "./dist/stage-module.mjs"
+    "./stage-module": "./src/rig/index.ts"
   },
   "dependencies": {
     "three": "0.184.0",

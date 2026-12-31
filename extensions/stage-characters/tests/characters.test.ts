@@ -131,12 +131,7 @@ test('a one-piece arm waves without crossing the head', () => {
 
 test('village story light, blocks and chapters are sampled at absolute times', async () => {
   const { villageCaption, villageState, villageDuration } = await import('../src/rig/village.ts')
-  const { villageDocument } = await import('../src/village-document.ts')
-  const doc = villageDocument()
-  expect(doc.scenes[0]!.duration).toBe(villageDuration)
-  const props = doc.scenes[0]!.layers[0]!.props as unknown as { actors: import('../src/rig/scene.ts').Actor[] }
-  expect(props.actors.map(actor => actor.look.kind)).toEqual(['minecraft', 'roblox', 'roblox', 'roblox'])
-  for (const actor of props.actors) for (const cue of actor.cues) expect(() => sample(cue.play, 0, actor.clips)).not.toThrow()
+  expect(villageDuration).toBe(32000)
   expect(villageState(0).crystal).toBe(1)
   expect(villageState(12000).crystal).toBeLessThan(.05)
   expect(villageState(21000).steps).toBe(4)

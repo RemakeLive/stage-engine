@@ -76,7 +76,9 @@ export function validateGLB(bytes:ArrayBuffer,plan?:VoxelPlan) {
 export function decodeGLB(encoded:string,plan?:VoxelPlan) {
   if(encoded.length>12*1024*1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded))throw Error('Invalid GLB data')
   const text=atob(encoded)
-  return validateGLB(Uint8Array.from(text,c=>c.charCodeAt(0)).buffer,plan)
+  const bytes = new Uint8Array(text.length)
+  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i)
+  return validateGLB(bytes.buffer, plan)
 }
 export function encodeGLB(bytes:ArrayBuffer) {
   validateGLB(bytes)
