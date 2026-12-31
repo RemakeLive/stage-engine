@@ -13,6 +13,8 @@ node dist/cli.js call get_document '{"sources":true}' > motor.json
 node dist/cli.js build motor.json motor.html
 ```
 
+`stage-engine commands` currently prints descriptions in Spanish. The CLI has no locale option, and the editor’s **Language / Idioma** selector leaves these descriptions unchanged.
+
 The local server has no authentication. Keep it on a trusted local interface. The most recently connected editor tab receives commands.
 
 ## Command interfaces
