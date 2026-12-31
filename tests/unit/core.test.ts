@@ -26,6 +26,11 @@ describe('motion', () => {
     expect(interpolator('#000', '#fff')(0.5)).toBe('rgba(128, 128, 128, 1)')
   })
 
+  test('rounds RGB channels regardless of the case of the function name', () => {
+    expect(interpolator('RGB(0,0,0)', 'RGB(255,255,255)')(.5)).toBe('RGB(128,128,128)')
+    expect(interpolator('RgbA(0,0,0,0)', 'RgbA(255,255,255,1)')(.5)).toBe('RgbA(128,128,128,0.5)')
+  })
+
   test('does not interpolate digits in custom property names or URLs', () => {
     expect(interpolator('var(--c1)', 'var(--c2)')(0.5)).toBe('var(--c1)')
     expect(interpolator('var(--c1)', 'var(--c2)')(1)).toBe('var(--c2)')
