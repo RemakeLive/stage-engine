@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { Vec3 } from './pose.ts'
+import {createVoxelReveal,validateVoxelBuild,type VoxelBuild} from './voxel-composition.ts'
 
 export type ObjectKind = 'group' | 'box' | 'sphere' | 'cylinder' | 'cone' | 'plane' | 'torus' | 'light' | 'model' | 'particles'
 export interface ObjectTransform { position: Vec3; rotation: Vec3; scale: Vec3 }
@@ -9,7 +10,7 @@ export interface SurfaceMaterial { roughness?: number; metalness?: number; emiss
 export interface SceneObject {
   id: string; name?: string; kind: ObjectKind; parent?: string
   position: Vec3; scale?: Vec3; rotation?: Vec3; color?: string; intensity?: number; visible?: boolean
-  keys?: TransformKey[]; material?: SurfaceMaterial; glb?: string; particle?: {count:number; speed:number; spread:number; size:number}
+  voxel?:VoxelBuild; keys?: TransformKey[]; material?: SurfaceMaterial; glb?: string; particle?: {count:number; speed:number; spread:number; size:number}
 }
 export const objectKinds: ObjectKind[] = ['group','box','sphere','cylinder','cone','plane','torus','light','model','particles']
 export function sampleObject(item: SceneObject,time:number): ObjectTransform {
@@ -81,7 +82,7 @@ export function encodeGLB(bytes:ArrayBuffer) {
 function disposeMeshTree(root:THREE.Object3D) {
   const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>(),textures=new Set<THREE.Texture>()
   root.traverse(child=>{
-    if(child instanceof THREE.Mesh || child instanceof THREE.Points){geometries.add(child.geometry);for(const mat of Array.isArray(child.material)?child.material:[child.material])materials.add(mat)}
+    if(child instanceof THREE.Mesh || child instanceof THREE.Points){if(child instanceof THREE.InstancedMesh)child.dispose();geometries.add(child.geometry);for(const mat of Array.isArray(child.material)?child.material:[child.material])materials.add(mat)}
     if(child instanceof THREE.Light)child.dispose()
   })
   for(const material of materials){for(const value of Object.values(material))if(value instanceof THREE.Texture)textures.add(value);material.dispose()}
@@ -109,7 +110,7 @@ function particleNode(){
   })
   const points=new THREE.Points(g,m);points.frustumCulled=false;return points
 }
-interface Entry {kind:ObjectKind; node:THREE.Object3D; glb?:string}
+interface Entry {kind:ObjectKind; node:THREE.Object3D; glb?:string; reveal?:ReturnType<typeof createVoxelReveal>}
 export function createCompositor(scene:THREE.Scene){
   const group=new THREE.Group();scene.add(group)
   const entries=new Map<string,Entry>();let disposed=false
@@ -124,7 +125,9 @@ export function createCompositor(scene:THREE.Scene){
       if(disposed){disposeMeshTree(gltf.scene);throw Error('Compositor closed')}
       gltf.scene.traverse(child=>{if(child instanceof THREE.Mesh){if(!child.geometry.getAttribute('normal'))child.geometry.computeVertexNormals();child.castShadow=true;child.receiveShadow=true}})
       const node=new THREE.Group();node.add(gltf.scene);node.userData.stageObjectId=item.id
-      entries.set(item.id,{kind:item.kind,node,glb:item.glb})
+      let reveal:ReturnType<typeof createVoxelReveal>|undefined
+      try{if(item.voxel){const data=validateVoxelBuild(item.voxel);reveal=createVoxelReveal(data.plan,gltf.scene);gltf.scene.visible=false;node.add(reveal.object)}}catch(error){disposeMeshTree(node);throw error}
+      entries.set(item.id,{kind:item.kind,node,glb:item.glb,reveal})
     }
   }
   function sync(items:SceneObject[],time:number){
@@ -147,6 +150,7 @@ export function createCompositor(scene:THREE.Scene){
       const {node}=entry,transform=sampleObject(item,time)
       node.position.set(...transform.position);node.rotation.set(...transform.rotation.map(n=>n*Math.PI/180) as Vec3);node.scale.set(...transform.scale)
       node.visible=item.visible!==false
+      if(entry.reveal&&item.voxel)entry.reveal.seek(time,item.voxel.start,item.voxel.duration)
       if(node instanceof THREE.Points) {
         const m=node.material as THREE.ShaderMaterial,p=item.particle
         node.geometry.setDrawRange(0,Math.min(4096,Math.max(0,p?.count??256)))

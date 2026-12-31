@@ -5,6 +5,7 @@ import type { Layer, Scene, StageDocument } from '@remakelive/stage-engine'
 import type { Actor, SceneObject, SceneOptions, Shot } from './rig/scene.ts'
 import type { Vec3 } from './rig/pose.ts'
 import { objectKinds, validateHierarchy, decodeGLB } from './rig/compositor.ts'
+import {validateVoxelBuild} from './rig/voxel-composition.ts'
 import { presets } from './rig/presets.ts'
 
 export type Room = '' | 'village' | 'cinematic'
@@ -106,7 +107,7 @@ export function authoringProject(value: unknown): AuthoringProject {
     return keys.sort((a, b) => a.at - b.at)
   }
   validateHierarchy(props.objects ?? [])
-  for(const item of props.objects ?? []) { if(item.keys)bounded(item.keys); if(item.kind==='model')decodeGLB(item.glb!) }
+  for(const item of props.objects ?? []) { if(item.keys)bounded(item.keys); if(item.kind==='model')decodeGLB(item.glb!);if(item.voxel){if(item.kind!=='model')throw Error('Voxel build requires model');validateVoxelBuild(item.voxel)} }
   bounded(props.shots)
   if(props.atmosphereKeys)bounded(props.atmosphereKeys)
   if (props.captions) bounded(props.captions)
