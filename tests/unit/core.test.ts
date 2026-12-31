@@ -70,6 +70,10 @@ describe('data', () => {
 
 describe('validation', () => {
   test.each([
+    [document([scene('a', { layers: [{ id: 'a', component: 'a', props: { title: { $from: ' ' } } }] })]),
+      'document.scenes[0].layers[0].props.title.$from'],
+    [document([scene('a', { layers: [{ id: 'a', component: 'a', props: { title: { $from: 'name', fallback: 'x' } } }] })]),
+      'document.scenes[0].layers[0].props.title.fallback'],
     [{ ...document([]), version: 2 }, 'document.version'],
     [document([scene('a'), scene('a')]), 'document.scenes[1].id'],
     [document([scene('a', { overlap: 'queue' })]), 'document.scenes[0].overlap'],
