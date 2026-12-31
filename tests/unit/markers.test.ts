@@ -23,6 +23,13 @@ test('forward references and negative offsets resolve without rewriting the docu
   expect(sample(4270, 8)).toBe(.5)
 })
 
+test('the public resolver rejects invalid absolute times even without dependent markers', () => {
+  for (const time of [-1, NaN, Infinity]) {
+    expect(() => markerTimes({ start: time })).toThrow(/Invalid marker time: start/)
+  }
+  expect(markerTimes({ start: 0 }).get('start')).toBe(0)
+})
+
 test('invalid anchors, cycles and duplicate channels cannot enter the document', () => {
   expect(() => validate({ markers: {} })).toThrow(/unknown marker/)
   expect(() => validate({ markers: { release: { after: 'missing', offset: 2 } } })).toThrow(/Unknown marker/)

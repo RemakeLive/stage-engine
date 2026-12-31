@@ -11,6 +11,7 @@ export function markerTimes(markers: Layer['markers'] = {}) {
       if (pending.has(key)) throw new Error('Circular marker reference: ' + key)
       const marker = markers[key]!
       if (typeof marker === 'number') {
+        if (!Number.isFinite(marker) || marker < 0) throw new Error('Invalid marker time: ' + key)
         times.set(key, marker)
         break
       }
