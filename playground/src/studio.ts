@@ -248,16 +248,18 @@ export function createStudio(inFrame = false) {
       return snapshotBundle({ ...artifacts, version: 1, document: structuredClone(scene) })
     }
     const signal = preparing
-    if (warming) await warming
     signal?.throwIfAborted()
-    const active = getCompiler()
-    const { default: anime } = await import('../../node_modules/animejs/dist/bundles/anime.esm.min.js?raw')
-    const modules = { animejs: anime, ...await native?.playerModules(signal) }
-    signal?.throwIfAborted()
-    // Studio serializes commands, so only this open can own the compiler.
-    const cancel = () => discard(active)
+    // Studio serializes commands. Cancel the speculative compiler too if
+    // it is still starting up when an open takes ownership of the queue.
+    const cancel = () => { if (compiler) discard(compiler) }
     signal?.addEventListener('abort', cancel, { once: true })
     try {
+      if (warming) await warming
+      signal?.throwIfAborted()
+      const active = getCompiler()
+      const { default: anime } = await import('../../node_modules/animejs/dist/bundles/anime.esm.min.js?raw')
+      const modules = { animejs: anime, ...await native?.playerModules(signal) }
+      signal?.throwIfAborted()
       return await active.compile(next, { modules })
     } catch (error) {
       signal?.throwIfAborted()

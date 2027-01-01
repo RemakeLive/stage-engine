@@ -105,13 +105,16 @@ function instrument() {
 
 async function measureSaves(page) {
   await page.evaluate(() => {
-    const stats = window.saves = { snapshots: [], adds: [], writes: [], acks: [] }
+    const stats = window.saves = { snapshots: [], references: [], adds: [], writes: [], acks: [] }
     window.times.large = 0
     const post = Worker.prototype.postMessage
     Worker.prototype.postMessage = function (job, ...args) {
       const start = performance.now()
       const result = post.call(this, job, ...args)
-      if (job.kind === 'snapshot') stats.snapshots.push(performance.now() - start)
+      if (job.kind === 'snapshot') {
+        stats.snapshots.push(performance.now() - start)
+        stats.references.push(job.references?.size ?? 0)
+      }
       return result
     }
     const add = IDBObjectStore.prototype.add
