@@ -21,6 +21,8 @@ const fieldsId = useId()
 const expanded = ref(false)
 let returnToClock = false
 const endTime = computed(() => Math.min(end.value ?? Infinity, duration.value ?? 0))
+// A duration edit can unmount an open menu without a toggle event.
+watch(rangeMenu, menu => { expanded.value = !!menu?.open })
 watch(projectRevision, () => {
   start.value = 0
   end.value = undefined

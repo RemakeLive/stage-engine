@@ -139,3 +139,21 @@ test('clock jumps and frame steps each flush one final position', async ({ page 
   await transport.getByRole('button', { name: 'Fotograma siguiente' }).click()
   await expect.poll(calls).toEqual(['pause', 'seek', 'flush', 'seek', 'flush'])
 })
+
+test('restoring a duration starts with a closed clock menu', async ({ page }) => {
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  await execute(page, 'set_document', { document: {
+    version: 1, width: 800, height: 600, components: {},
+    scenes: [{ id: 'one', duration: 900, layers: [] }],
+    sequence: { scenes: ['one'] },
+  } })
+  const clock = page.getByRole('button', { name: 'Ir a un tiempo exacto' })
+  await clock.click()
+  await expect(clock).toHaveAttribute('aria-expanded', 'true')
+  await execute(page, 'update_scene', { scene: 'one', changes: { duration: null } })
+  await expect(clock).toHaveCount(0)
+  await execute(page, 'undo')
+  await expect(clock).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByLabel('Cabezal (ms)')).toBeHidden()
+})
