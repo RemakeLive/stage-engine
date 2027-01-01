@@ -13,6 +13,16 @@ export interface CompilerReply {
 
 /** Compiles in a worker created from `@remakelive/stage-engine/compiler/worker`. */
 export function createWorkerCompiler(worker: Worker): WorkerCompiler {
+  return workerClient(worker, false)
+}
+
+// Studio owns a validated, plain document. SDK callers may pass reactive
+// proxies or rely on JSON normalization, so keep the direct path internal.
+export function createStudioCompiler(worker: Worker): WorkerCompiler {
+  return workerClient(worker, true)
+}
+
+function workerClient(worker: Worker, plain: boolean): WorkerCompiler {
   const pending = new Map<number, { resolve: (bundle: StageBundle) => void; reject: (error: Error) => void }>()
   let last = 0
   let fatal: Error | undefined
@@ -35,8 +45,13 @@ export function createWorkerCompiler(worker: Worker): WorkerCompiler {
       return new Promise((resolve, reject) => {
         const id = ++last
         pending.set(id, { resolve, reject })
-        // A JSON copy also accepts reactive proxies, which cannot be cloned.
-        worker.postMessage(JSON.parse(JSON.stringify({ id, document, options })))
+        const request = { id, document, options }
+        try {
+          worker.postMessage(plain ? request : JSON.parse(JSON.stringify(request)))
+        } catch (failure) {
+          pending.delete(id)
+          reject(failure)
+        }
       })
     },
     dispose() {

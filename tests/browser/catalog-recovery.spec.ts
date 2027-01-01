@@ -169,3 +169,29 @@ test('optional tags combine with localized search and load only the selected exa
   await expect(page.frameLocator('.stage iframe').locator('h1')).toHaveText('OndaCorta')
   expect(downloads).toHaveLength(1)
 })
+
+test('Library and Project share discovery and open base rows while tours are pending', async ({ page }) => {
+  const index = JSON.parse(await readFile('.tmp/catalog/dist/api/v2/projects.json', 'utf8'))
+  const headers = { 'access-control-allow-origin': '*' }
+  let bases = 0, tours = 0
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/v2/projects.json', route => {
+    bases++
+    return route.fulfill({ headers, json: { ...index, tours: 'tours.json' } })
+  })
+  await page.route('**/api/v2/tours.json', async route => {
+    tours++
+    await pending
+    await route.fulfill({ headers, json: { version: 2, projects: [] } })
+  })
+  try {
+    await page.goto('/')
+    await page.getByRole('tab', { name: 'Biblioteca' }).click()
+    await page.getByRole('button', { name: 'Proyecto', exact: true }).click()
+    await expect(page.locator('.library .cards button').first()).toBeVisible()
+    await page.locator('[data-project="animation"]').click()
+    await expect(page.frameLocator('.stage iframe').locator('h1')).toHaveText('OndaCorta')
+    expect([bases, tours]).toEqual([1, 1])
+  } finally { release() }
+})

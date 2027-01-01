@@ -2,7 +2,8 @@
 import type { Json, Layer, SignalSample, StageDocument } from '../../src/index.ts'
 import { sameJson } from '../../src/core/data.ts'
 import { validateDocument } from '../../src/core/validate.ts'
-import { directory, loadEntry, transferBytes, validId, type Directory } from './project-api.ts'
+import { projectTask } from './project-task.ts'
+import { baseDirectory, extendDirectory, loadEntry, transferBytes, validId, type Directory } from './project-api.ts'
 
 export interface Block {
   title: string
@@ -53,27 +54,68 @@ export function readSource(input: unknown, expectedDuration?: number | null) {
 type Progress = (received: number, total: number) => void
 // Keep the metadata only for this page, not the component sources. A failed
 // download invalidates the directory so Retry can pick up a new revision.
-let current: Directory | undefined
-export async function discover(signal: AbortSignal) {
+function requestDirectory() {
+  const signal = AbortSignal.timeout(15000)
+  const base = baseDirectory(signal)
+  const complete = base.then(async index => {
+    try {
+      return await extendDirectory(index, signal)
+    } catch (failure) {
+      // Keep verified base rows usable if the optional endpoint stalls.
+      if (signal.aborted) return { ...index, partial: true as const }
+      throw failure
+    }
+  })
+  const request = { base, complete, ready: undefined as Directory | undefined }
+  const invalidate = () => { if (current === request) current = undefined }
+  void complete.then(index => {
+    request.ready = index
+    if (index.partial) invalidate()
+  }, invalidate)
+  return request
+}
+
+let current: ReturnType<typeof requestDirectory> | undefined
+
+// The manifest request belongs to this page. Each subscriber can leave
+// independently, including the menu that closes when a row is clicked.
+function subscribe<T>(promise: Promise<T>, signal: AbortSignal) {
   signal.throwIfAborted()
-  if (current) return current
-  const index = await directory(signal)
-  if (!index.partial) current = index
-  return index
+  return new Promise<T>((resolve, reject) => {
+    const cancel = () => reject(signal.reason)
+    signal.addEventListener('abort', cancel, { once: true })
+    void promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel))
+  })
+}
+
+export async function discover(signal: AbortSignal, publish?: (index: Directory) => void) {
+  signal.throwIfAborted()
+  const request = current ??= requestDirectory()
+  if (publish && !request.ready) publish(await subscribe(request.base, signal))
+  return subscribe(request.complete, signal)
 }
 function load(id: string, block: true, signal: AbortSignal, progress?: Progress): Promise<Block>
 function load(id: string, block: false, signal: AbortSignal, progress?: Progress): Promise<ExampleSource>
 async function load(id: string, block: boolean, signal: AbortSignal, progress?: Progress) {
-  const index = await discover(signal)
+  signal.throwIfAborted()
+  const request = current ??= requestDirectory()
+  const base = await subscribe(request.base, signal)
+  // Existing 3D IDs can acquire outdoor settings in the supplement. Never
+  // lose them because the user clicked while the manifest was in flight.
+  const available = block || base.projects.some(row => row.id === id && row.editor === 'stage-2d')
+  const index = request.ready ?? (available ? base : await subscribe(request.complete, signal))
   const item = block
     ? index.blocks.find((row) => row.id === id)
     : index.projects.find((row) => row.id === id || (row.editor === 'stage-3d' && row.tour?.id === id))
   if (!item) {
-    current = undefined
+    if (current === request) current = undefined
     throw Error('Unknown Stage catalog item')
   }
   try {
-    const { data, entry, revised } = await loadEntry(item, signal, (n, row) => progress?.(n, transferBytes(row)))
+    const { data, entry, revised } = await loadEntry(
+      item, signal, (n, row) => progress?.(n, transferBytes(row)),
+      (source, pending) => projectTask({ kind: 'parse', source }, pending),
+    )
     signal.throwIfAborted()
     let source: ExampleSource | Block
     if ('editor' in entry && entry.editor === 'stage-3d') {
@@ -87,17 +129,20 @@ async function load(id: string, block: boolean, signal: AbortSignal, progress?: 
       source = readBlock(data)
       check(sameJson(entry.signal as Json | undefined, source.signal))
     }
-    if (revised && current === index) current = revised.partial ? undefined : revised
+    if (revised && current === request) {
+      const ready = Promise.resolve(revised)
+      current = revised.partial ? undefined : { base: ready, complete: ready, ready: revised }
+    }
     return source
   } catch (error) {
-    if (current === index) current = undefined
+    if (current === request && !signal.aborted) current = undefined
     throw error
   }
 }
 export async function loadExample(name: string, signal: AbortSignal, progress?: Progress, allow3D = true) {
   check(validId(name))
   if (!allow3D || import.meta.env.VITE_STAGE_3D !== '1') {
-    const index = await discover(signal)
+    const index = await subscribe((current ??= requestDirectory()).base, signal)
     check(index.projects.some(item => item.id === name && item.editor === 'stage-2d'))
   }
   return load(name, false, signal, progress)

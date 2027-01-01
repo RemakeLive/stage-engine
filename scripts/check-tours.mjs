@@ -71,7 +71,7 @@ async function testTour(item, mobile, reload) {
     await page.goto(base)
     await button(page, 'Project').click()
     const rows = page.locator('#project-menu [data-project]')
-    await rows.first().waitFor()
+    await expect(rows).toHaveCount(ids.length)
     assert.deepEqual((await rows.evaluateAll(nodes => nodes.map(el => el.dataset.project))).sort(), ids)
     assert(await rows.evaluateAll(nodes => nodes.every(el => el.scrollWidth <= el.clientWidth)))
     assert.deepEqual(files, [])

@@ -1,7 +1,8 @@
+import { projectTask } from './project-task.ts'
 import { computed, reactive, readonly, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { objectSelection } from './pick.ts'
 import { previewEdit } from './preview-edits.ts'
-import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
+import { createStudioCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
 import { acceptSignalId } from '../../src/core/data.ts'
 import { type ContentSizes, layoutFor, layoutScene } from '../../src/core/layout.ts'
 import { DocumentError, validateDocument } from '../../src/core/validate.ts'
@@ -111,7 +112,7 @@ export function createStudio(inFrame = false) {
     if (compiler) return compiler
     if (inFrame) return compiler = createFrameCompiler()
     const worker = new Worker(new URL('../../src/compiler/worker.ts', import.meta.url), { type: 'module' })
-    const active = createWorkerCompiler(worker)
+    const active = createStudioCompiler(worker)
     worker.addEventListener('error', () => discard(active), { once: true })
     return compiler = active
   }
@@ -593,13 +594,12 @@ export function createStudio(inFrame = false) {
       return { matched }
     },
     async export_html() {
-      const { exportHtml } = await import('../../src/export.ts')
-      const html = exportHtml(bundle.value!, { keyboard: true, samples: samples.value })
-      const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
+      const blob = await projectTask({ kind: 'html', bundle: bundle.value!, samples: samples.value })
+      const url = URL.createObjectURL(blob)
       const file = `${(document.value.name ?? 'stage').toLowerCase().replace(/[^\p{L}\d]+/gu, '-')}.html`
       Object.assign(globalThis.document.createElement('a'), { href: url, download: file }).click()
       URL.revokeObjectURL(url)
-      return { file, bytes: new Blob([html]).size }
+      return { file, bytes: blob.size }
     },
   }
 

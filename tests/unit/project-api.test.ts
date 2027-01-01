@@ -295,6 +295,14 @@ test('verify selected shared model bytes before reconstructing the self-containe
   expect(await projectData(entry, signal, progress)).toEqual({ version: 2, models: [bytes.toString('base64')] })
   expect(request.mock.calls[1]?.[0]).toBe('https://remakelive.github.io/stage-assets/assets/new-asset.glb')
   expect(progress).toHaveBeenLastCalledWith(transferBytes(entry))
+  const second = pack({ ...model, file: 'same-content.glb' })
+  const repeat = vi.fn()
+  expect(await projectData(second.entry, signal, repeat)).toEqual({ version: 2, models: [bytes.toString('base64')] })
+  expect(second.request).toHaveBeenCalledTimes(1)
+  expect(repeat).toHaveBeenLastCalledWith(transferBytes(second.entry))
+  const changed = pack({ ...model, sha256: '0'.repeat(64) })
+  await expect(projectData(changed.entry, signal)).rejects.toThrow()
+  expect(changed.request).toHaveBeenCalledTimes(2)
   for (const patch of [{ file: 'https://other.example/asset.glb' }, { file: '../x.glb' }, { bytes: 5 }]) {
     const invalid = pack({ ...model, ...patch })
     await expect(projectData(invalid.entry, signal)).rejects.toThrow()
@@ -366,4 +374,30 @@ test('optional display hints are bounded independently of immutable file validat
     expect(parse({ dimensions: bad, tags: [tag] })).toEqual({ ...row, tags: [tag] })
   }
   expect(() => parse({ tags: [tag], file: 'unknown' })).toThrow()
+})
+
+test('verified model reuse is bounded and cancellation does not admit a failed fetch', async () => {
+  const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex')
+  const read = async (offset: number, abort?: AbortController) => {
+    const files = Array.from({ length: 16 }, (_, i) => Buffer.from('bounded-model-' + (offset + i)))
+    const models = files.map((data, i) => ({ file: 'model-' + i + '.glb', bytes: data.length, sha256: digest(data) }))
+    const json = JSON.stringify({ version: 2, models })
+    const bytes = gzipSync(json), sha256 = digest(bytes)
+    const entry: Project = { ...row, format: 'models-v2', assetBytes: files.reduce((n, file) => n + file.length, 0),
+      file: row.id + '-' + sha256 + '.bin', sha256, bytes: bytes.length, jsonBytes: json.length }
+    const request = vi.fn(async (url: string) => {
+      abort?.abort()
+      return response(files[Number(/model-(\d+)/.exec(url)![1])]!)
+    }).mockResolvedValueOnce(response(bytes))
+    vi.stubGlobal('fetch', request)
+    const job = projectData(entry, (abort ?? new AbortController()).signal)
+    if (abort) await expect(job).rejects.toMatchObject({ name: 'AbortError' })
+    else expect(await job).toEqual({ version: 2, models: files.map(file => file.toString('base64')) })
+    return request.mock.calls.length - 1
+  }
+  await read(0, new AbortController())
+  expect(await read(0)).toBe(16)
+  expect(await read(0)).toBe(0)
+  for (let i = 1; i <= 16; i++) await read(i * 16)
+  expect(await read(0)).toBe(16)
 })

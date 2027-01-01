@@ -129,3 +129,18 @@ test('sample controls survive unrelated signals and a JSON file round trip', asy
     await restored.close()
   }
 })
+
+test('Studio creates the offline HTML in a worker and reports the downloaded size', async ({ page }) => {
+  await open(page, 'animation')
+  await page.evaluate(() => {
+    const stringify = JSON.stringify
+    JSON.stringify = function (value, ...args: any[]) {
+      if (value?.bundle && value?.options) throw Error('Full export on the editor thread')
+      return stringify(value, ...args)
+    }
+  })
+  const [file, result] = await Promise.all([page.waitForEvent('download'), execute(page, 'export_html')])
+  const bytes = await readFile(await file.path())
+  expect(result.bytes).toBe(bytes.length)
+  expect(bytes.toString()).toContain('globalThis.stageExport=')
+})
