@@ -145,7 +145,8 @@ test('surface isolation, inverse-transpose plane normals and restoration on fail
     sun = new T.DirectionalLight(),
     fill = new T.HemisphereLight()
   scene.add(parent)
-  camera.position.y = 6
+  camera.position.set(0, 6, 8)
+  camera.lookAt(0, 0, 0)
   const render = vi.fn(() => {
     expect(lake.layers.mask).toBe(0)
     expect(dome.layers.mask).toBe(0)
@@ -177,6 +178,13 @@ test('surface isolation, inverse-transpose plane normals and restoration on fail
   expect(render).toHaveBeenCalledOnce()
   expect(lake.material).toBe(original)
   expect(dome.layers.mask).toBe(1)
+  // The root and boat are still in front of the camera. Only the bound
+  // primitive is outside the frustum, and its matrices have not been flushed.
+  lake.position.x = 1000
+  boat.position.x = -1000
+  draw()
+  expect(render).toHaveBeenCalledOnce()
+  lake.position.x = boat.position.x = 0
   root.rotation.x = -Math.atan(2)
   draw()
   expect(render).toHaveBeenCalledOnce()
