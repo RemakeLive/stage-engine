@@ -143,7 +143,9 @@ async function desktop() {
   await ready(page, 'sphere')
   await button(page, '2D').click()
   const playhead = await timeline(page).inputValue()
-  await button(page, '3D').click()
+  await expect(button(page, 'Edit objects in 3D')).toBeVisible()
+  await expect(page.locator('section.panel option[value="lowerThird"]')).toHaveCount(0)
+  await button(page, 'Edit objects in 3D').click()
   await ready(page, 'sphere')
   await expect(timeline(page)).toHaveValue(playhead)
   await page.evaluate(() => window.stageControl.execute('seek', { scene: 'main', time: 5000 }))
@@ -159,6 +161,9 @@ async function desktop() {
   assert.deepEqual(original.scenes[0].layers.map(l => l.component), ['Stage3D', 'lowerThird'])
   await expect(preview.locator('[aria-busy=false] canvas')).toBeVisible()
   await page.screenshot({ path: out + 'mixed.png' })
+  await page.locator('.timeline .layer-select').filter({ hasText: 'Title' }).click()
+  await expect(page.locator('section.panel option[value="lowerThird"]')).toHaveCount(1)
+  await expect(page.locator('section.panel option[value="Stage3D"]')).toHaveCount(0)
 
   // At scene time 1500 ms the layer clock reads 1000 ms. Its parent has
   // turned 90° about Y and doubled Z. Moving world X writes half to local Z.
