@@ -29,8 +29,13 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
   const start = computed(() => layer.value?.start ?? 0)
   const now = computed(() => state.value?.active.findLast(item => item.scene === selection.scene)?.time)
   const time = computed(() => Math.max(0, Math.round((now.value ?? 0) - start.value)))
-  const outside = computed(() => now.value === undefined || now.value < start.value ||
-    (layer.value?.end !== undefined && now.value >= layer.value.end && now.value !== scene.value?.duration))
+  // The exact closing frame belongs to the scene, but a trimmed layer's end
+  // stays exclusive even when the playhead reaches the end of the scene.
+  function inLayer(t: number) {
+    const end = layer.value?.end
+    return t >= start.value && (end === undefined || t < end || (t === end && end === scene.value?.duration))
+  }
+  const outside = computed(() => now.value === undefined || !inLayer(now.value))
   const isLocked = computed(() => !!key.value && locked.has(key.value))
   const playing = computed(() => !!state.value?.playing && !state.value.ended)
   const pending = ref(false)
@@ -45,7 +50,7 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
     const item = model.value.objects.find(o => o.id === id.value)
     return {
       name: item ? api.value.title(item, es.value) : es.value ? 'Cámara' : 'Camera',
-      times: api.value.marks(model.value, id.value).map(k => k.at + start.value),
+      times: api.value.marks(model.value, id.value).map(k => k.at + start.value).filter(inLayer),
     }
   })
   // Include every track, even when the cursor moves to another object or layer.

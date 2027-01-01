@@ -167,6 +167,7 @@ async function desktop() {
   fixture.scenes[0].duration = 4500
   const layer = sceneLayer(fixture)
   layer.start = 500
+  layer.end = 3500
   layer.props.shots = [{ at: 0, from: [0, 1, 6], to: [0, 1, 0], fov: 45 }]
   layer.props.objects = [
     { id: 'box', kind: 'box', position: [0, 0, 0], parent: 'group', color: '#e42526' },
@@ -178,6 +179,17 @@ async function desktop() {
   await open(page, fixture)
   await button(page, '3D').click()
   await ready(page)
+  // Do not write invisible keys after the clip, including on the scene's final frame.
+  for (const t of [3500, 4500]) {
+    await timeline(page).fill(String(t))
+    await expect(button(page, 'Go to start')).toBeVisible()
+    await expect(button(page, 'Add key')).toBeDisabled()
+    await surface.press('k')
+    assert.deepEqual(sceneLayer(await snapshot(page)).props.objects, layer.props.objects)
+  }
+  await button(page, 'Go to start').click()
+  await expect(timeline(page)).toHaveValue('500')
+  await timeline(page).fill('1500')
   await page.locator('[data-node="group"]').click()
   await expect(page.getByLabel('Rotation (°) Y', { exact: true })).toHaveValue('90')
   const { x, y, width, height } = await surface.boundingBox()
