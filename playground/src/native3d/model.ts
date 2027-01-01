@@ -40,7 +40,7 @@ export type Model = {
   atmosphere?: { outdoors?: Outdoors; [key: string]: unknown }
   atmosphereKeys?: { at: number }[]
 }
-export const maxObjects = 2048
+export { MAX_SCENE_OBJECTS as maxObjects } from '../../../extensions/stage-characters/src/object-budget.ts'
 export const maxActors = 32
 export const maxLights = 8
 export const maxKeys = 1024
@@ -290,7 +290,13 @@ export function toggleKey(model: Model, id: string, time: number): Model {
 
 export function descendants(model: Model, id: string) {
   const result = new Set<string>([id])
-  for (const key of result) for (const child of model.objects) if (child.parent === key) result.add(child.id)
+  const children = new Map<string, string[]>()
+  for (const item of model.objects) if (item.parent) {
+    const list = children.get(item.parent) ?? []
+    list.push(item.id)
+    children.set(item.parent, list)
+  }
+  for (const key of result) for (const child of children.get(key) ?? []) result.add(child)
   return result
 }
 
@@ -313,9 +319,11 @@ export function duplicate(model: Model, id: string): [Model, string] {
   const copies = model.objects.filter(o => branch.has(o.id))
   const ids = new Set([...model.objects, ...model.actors].map(o => o.id))
   const mapping = new Map<string, string>()
+  const counters = new Map<string, number>()
   for (const item of copies) {
-    let n = 2, next = item.kind + '-' + n
+    let n = counters.get(item.kind) ?? 2, next = item.kind + '-' + n
     while (ids.has(next)) next = item.kind + '-' + (++n)
+    counters.set(item.kind, n + 1)
     ids.add(next)
     mapping.set(item.id, next)
   }

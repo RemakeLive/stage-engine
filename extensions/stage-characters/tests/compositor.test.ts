@@ -46,3 +46,35 @@ test('validates a 1,723-object independent hierarchy and rejects cycles',()=>{
  expect(descendants(items,'o0').size).toBe(1723)
  items[0]!.parent='o1722';expect(()=>validateHierarchy(items)).toThrow()
 })
+
+test('primitive instances share geometry and immutable surfaces until the final owner leaves', () => {
+  const scene = new THREE.Scene()
+  const compositor = createCompositor(scene)
+  const first: SceneObject = { id: 'first', kind: 'box', position: [0, 0, 0] }
+  const second = { ...first, id: 'second' }
+  compositor.sync([first, second], 0)
+  const [a, b] = compositor.group.children as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[]
+  expect(a!.geometry).toBe(b!.geometry)
+  expect(a!.material).toBe(b!.material)
+  let geometryDisposed = 0, materialDisposed = 0
+  a!.geometry.addEventListener('dispose', () => geometryDisposed++)
+  a!.material.addEventListener('dispose', () => materialDisposed++)
+  compositor.sync([{ ...first, color: '#ffaa00', material: { opacity: .5 } }, second], 0)
+  expect(a!.material).not.toBe(b!.material)
+  expect(a!.material.transparent).toBe(true)
+  expect(b!.material.transparent).toBe(false)
+  compositor.sync([second], 0)
+  expect([geometryDisposed, materialDisposed]).toEqual([0, 0])
+  compositor.dispose()
+  expect([geometryDisposed, materialDisposed]).toEqual([1, 1])
+})
+
+test('large hierarchies are bounded in either traversal order', () => {
+  const items: SceneObject[] = Array.from({ length: 2049 }, (_, i) => ({
+    kind: 'group', id: String(i), position: [0, 0, 0], parent: i && i <= 32 ? String(i - 1) : undefined,
+  }))
+  validateHierarchy(items)
+  items[33]!.parent = '32'
+  expect(() => validateHierarchy(items)).toThrow('32 parent groups')
+  expect(() => validateHierarchy(items.reverse())).toThrow('32 parent groups')
+})

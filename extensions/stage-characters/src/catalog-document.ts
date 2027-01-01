@@ -1,3 +1,4 @@
+import { checkObjectBudget } from './object-budget.ts'
 import { resolveGrade } from './rig/grade.ts'
 
 const MiB = 1024 * 1024
@@ -56,10 +57,11 @@ export function catalogDocument(value: unknown, duration: number, title: string,
     typeof data.name === 'string' && Object.keys(data).every(key => fields.includes(key)) &&
     typeof data.background === 'string' && /^#[0-9a-f]{6}$/i.test(data.background) &&
     Array.isArray(raw?.actors) && !raw.actors.length &&
-    Array.isArray(raw.objects) && raw.objects.length && raw.objects.length <= 2048 &&
+    Array.isArray(raw.objects) && raw.objects.length &&
     Object.keys(raw).every(key =>
       ['actors', 'shots', 'objects', 'lighting', 'atmosphere', 'atmosphereKeys', 'captions'].includes(key)) &&
     [data.width, data.height].every(n => Number.isInteger(n) && Number(n) > 0 && Number(n) <= 4096))
+  checkObjectBudget(raw.objects)
   const props = {
     ...raw,
     objects: extended ? expand(raw.objects, data.models) : raw.objects,

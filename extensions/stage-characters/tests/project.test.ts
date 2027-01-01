@@ -98,3 +98,14 @@ test('map world drag offsets through nested groups without translating or normal
   expect(z).toBeCloseTo(0)
   expect(dragSpace(items, outer, 0)([6, 2, 4])).toEqual([6, 2, 4])
 })
+
+test('catalog and portable files share the large scene limit without increasing expensive object counts', () => {
+  const objects = Array.from({ length: 8192 }, (_, i) => ({ id: 'tile' + i, kind: 'box', position: [i, 0, 0] }))
+  const source = { ...data, props: { ...props, objects } }
+  const { document } = fromCatalog(source, 4000, 'Tiles')
+  expect(openProject(document).props.objects).toHaveLength(8192)
+  objects.push({ id: 'extra', kind: 'plane', position: [0, 0, 0] })
+  expect(() => fromCatalog(source, 4000, 'Tiles')).toThrow('8192')
+  const spheres = objects.slice(0, 2049).map(item => ({ ...item, kind: 'sphere' }))
+  expect(() => fromCatalog({ ...source, props: { ...props, objects: spheres } }, 4000, 'Tiles')).toThrow('2048')
+})

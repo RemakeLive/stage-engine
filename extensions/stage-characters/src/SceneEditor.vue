@@ -17,7 +17,8 @@ import { parsePrefab, instantiatePrefab } from './prefab.ts'
 import {importShaderPack} from './rig/shader-pack.ts'
 import {defaultTerrain,type TerrainOptions} from './rig/terrain.ts'
 import { sampleAtmosphere, type Atmosphere } from './rig/atmosphere.ts'
-import { validateBuilds, sampleObject, descendants, decodeGLB, encodeGLB, type TransformKey } from './rig/compositor.ts'
+import { ObjectBudgetError } from './object-budget.ts'
+import { validateHierarchy, validateBuilds, sampleObject, descendants, decodeGLB, encodeGLB, type TransformKey } from './rig/compositor.ts'
 import { presets } from './rig/presets.ts'
 import type { Vec3 } from './rig/pose.ts'
 import { locale, l, formatNumber, t, type Message } from './i18n.ts'
@@ -114,7 +115,11 @@ const marks = computed(() => selection.value.kind === 'camera' ? props.value.sho
 const objectKey = computed(() => selectedObject.value?.keys?.find(k=>k.at===time.value))
 const objectSample = computed(()=>selectedObject.value?sampleObject(selectedObject.value,time.value):undefined)
 const objectTree = computed(()=>{const out:Array<{item:SceneObject;depth:number}>=[];const children=new Map<string|undefined,SceneObject[]>();for(const item of objects.value){const list=children.get(item.parent)??[];list.push(item);children.set(item.parent,list)}const visit=(parent:string|undefined,depth:number)=>{for(const item of children.get(parent)??[]){out.push({item,depth});visit(item.id,depth+1)}};visit(undefined,0);return out})
-const parentChoices = computed(()=>selectedObject.value?objects.value.filter(x=>x.kind==='group'&&!descendants(objects.value,selectedObject.value!.id).has(x.id)):[])
+const parentChoices = computed(() => {
+  if (!selectedObject.value) return []
+  const branch = descendants(objects.value, selectedObject.value.id)
+  return objects.value.filter(item => item.kind === 'group' && !branch.has(item.id))
+})
 const full = (keys?: readonly { at: number }[]) =>
   !!keys && keys.length >= MAX_TRACK_KEYS && !keys.some(k => k.at === time.value)
 const transformFull = computed(() => full(actor.value ? actor.value.path : marks.value))
@@ -296,28 +301,35 @@ function addActor(kind: 'minecraft' | 'R15' | 'R6') {
   })
   select({ kind: 'actor', id }); menu.value = ''
 }
+function fitsHierarchy(next: SceneObject[]) {
+  try { validateHierarchy(next); return true }
+  catch (error) { status.value = String(error); return false }
+}
 function addObject(kind: SceneObject['kind']) {
   if (objects.value.length >= MAX_SCENE_OBJECTS) { status.value=l('Máximo de {count} objetos', 'Maximum {count} objects', { count: MAX_SCENE_OBJECTS }); return }
-  remember()
   const id = addId(kind)
-  objects.value.push({ id, kind, position: [0, kind === 'light' ? 5 : kind === 'group' ? 0 : .5, kind==='group'?0:4], color: kind === 'light' ? '#ffd9a2' : '#c18154', ...(kind === 'light' && { intensity: 12 }) })
+  const item: SceneObject = { id, kind, position: [0, kind === 'light' ? 5 : kind === 'group' ? 0 : .5, kind==='group'?0:4], color: kind === 'light' ? '#ffd9a2' : '#c18154', ...(kind === 'light' && { intensity: 12 }) }
+  if (!fitsHierarchy([...objects.value, item])) return
+  remember()
+  objects.value.push(item)
   select({ kind: 'object', id }); menu.value = ''
 }
 async function importModel(event:Event){
   const input=event.target as HTMLInputElement,file=input.files?.[0];input.value=''
-  if(!file||objects.value.length>=MAX_SCENE_OBJECTS)return
+  if(!file)return
   try {
     if(file.size>8*1024*1024)throw Error('GLB > 8 MiB')
     const glb=encodeGLB(await file.arrayBuffer()),id=addId('model')
     const candidate={id,name:file.name.slice(0,100),kind:'model' as const,position:[0,0,4] as Vec3,glb}
     if(new Blob([JSON.stringify(project.value.document,null,2),JSON.stringify(candidate,null,2)]).size>MAX_PROJECT_BYTES-4096)throw Error('Stage project exceeds 64 MiB')
+    validateHierarchy([...objects.value, candidate])
     remember();objects.value.push(candidate)
     select({kind:'object',id});menu.value=''
   } catch(error){status.value = l('No se pudo importar el modelo GLB.', 'Could not import the GLB model.') + '\n' + (error instanceof Error ? error.message : String(error))}
 }
 async function importVoxel(event:Event){
   const input=event.target as HTMLInputElement,file=input.files?.[0];input.value=''
-  if(!file||objects.value.length>=MAX_SCENE_OBJECTS)return
+  if(!file)return
   try{
     if(file.size>MAX_PROJECT_BYTES)throw Error('Voxel plan exceeds 64 MiB')
     const data=JSON.parse(await file.text()),plan=parseVoxelPlan(data)
@@ -328,6 +340,7 @@ async function importVoxel(event:Event){
       id, name:plan.name, kind:'model', position:[0,0,4], glb:data.glb,
       voxel:{plan,start:0,duration:Math.min(4000,duration.value)}
     }
+    validateHierarchy([...objects.value, candidate])
     validateBuilds([...objects.value,candidate])
     if(new Blob([JSON.stringify(project.value.document,null,2),JSON.stringify(candidate,null,2)]).size>MAX_PROJECT_BYTES-4096)throw Error('Stage project exceeds 64 MiB')
     remember()
@@ -346,27 +359,61 @@ async function importPrefab(event:Event){
     const occupied=new Set([...props.value.actors,...objects.value].map(x=>x.id))
     let index=1,root='structure-1',rows=instantiatePrefab(prefab,root,[0,0,4])
     while(rows.some(row=>occupied.has(row.id))){root='structure-'+(++index);rows=instantiatePrefab(prefab,root,[0,0,4])}
-    if(objects.value.length+rows.length>MAX_SCENE_OBJECTS)throw Error('Maximum 2,048 objects')
+    validateHierarchy([...objects.value, ...rows])
+    // Check expanded references before building an oversized serialized copy.
+    if (rows.reduce((bytes, row) => bytes + (row.glb?.length ?? 0), 0) > MAX_PROJECT_BYTES)
+      throw Error('Expanded prefab exceeds 64 MiB')
     if(new Blob([JSON.stringify(project.value.document,null,2),JSON.stringify(rows,null,2)]).size>MAX_PROJECT_BYTES-4096)throw Error('Stage project exceeds 64 MiB')
     remember();objects.value.push(...rows);select({kind:'object',id:root});menu.value=''
     status.value=l('Estructura importada y editable.','Editable structure imported.')
   }catch(error){status.value = l('No se pudo importar la estructura.', 'Could not import the structure.') + '\n' + (error instanceof Error ? error.message : String(error))}
 }
 function duplicateObject(){
-  if(!selectedObject.value||objects.value.length>=MAX_SCENE_OBJECTS)return
+  if(!selectedObject.value)return
   const selected=selectedObject.value, ids=descendants(objects.value,selected.id)
   const children=objects.value.filter(x=>ids.has(x.id))
-  if(objects.value.length+children.length>MAX_SCENE_OBJECTS)return
+  if (objects.value.length + children.length > MAX_SCENE_OBJECTS) {
+    status.value = l('Máximo de {count} objetos', 'Maximum {count} objects', { count: MAX_SCENE_OBJECTS })
+    return
+  }
   try { validateBuilds([...objects.value,...children]) }
   catch(error){ status.value=String(error); return }
   if(new Blob([JSON.stringify(project.value.document,null,2),JSON.stringify(children,null,2)]).size>MAX_PROJECT_BYTES-4096){status.value=l('El proyecto Stage supera los 64 MiB', 'Stage project exceeds 64 MiB');return}
+  const used = new Set([...props.value.actors, ...objects.value].map(row => row.id))
+  const counters = new Map<string, number>()
+  const idMap = new Map<string, string>()
+  for (const item of children) {
+    let index = counters.get(item.kind) ?? 1
+    while (used.has(item.kind + '-' + index)) index++
+    const id = item.kind + '-' + index
+    counters.set(item.kind, index + 1)
+    used.add(id)
+    idMap.set(item.id, id)
+  }
+  const copies = children.map(item => {
+    const copy: SceneObject = JSON.parse(JSON.stringify(item))
+    copy.id = idMap.get(item.id)!
+    if (item.parent) copy.parent = idMap.get(item.parent) ?? item.parent
+    return copy
+  })
+  if (!fitsHierarchy([...objects.value, ...copies])) return
   remember()
-  const idMap=new Map<string,string>()
-  for(const x of children){const id=addId(x.kind);idMap.set(x.id,id);objects.value.push({...JSON.parse(JSON.stringify(x)),id})}
-  for(const x of objects.value.filter(x=>[...idMap.values()].includes(x.id)))if(x.parent&&idMap.has(x.parent))x.parent=idMap.get(x.parent)
+  objects.value.push(...copies)
   const id=idMap.get(selected.id)!;select({kind:'object',id})
 }
-function setParent(event:Event){if(!selectedObject.value)return;remember();const value=(event.target as HTMLSelectElement).value;if(value)selectedObject.value.parent=value;else delete selectedObject.value.parent}
+function setParent(event: Event) {
+  const item = selectedObject.value
+  if (!item) return
+  const input = event.target as HTMLSelectElement
+  const next = { ...item, parent: input.value || undefined }
+  if (!fitsHierarchy(objects.value.map(row => row.id === item.id ? next : row))) {
+    input.value = item.parent ?? ''
+    return
+  }
+  remember()
+  if (input.value) item.parent = input.value
+  else delete item.parent
+}
 function keyObject(change: Partial<TransformKey> = {}){
   if(!selectedObject.value||!objectSample.value)return
   const item=selectedObject.value;item.keys??=[]
@@ -507,7 +554,7 @@ async function openFile(event: Event) {
   try {
     if (file.size > MAX_PROJECT_BYTES) throw new Error()
     load(JSON.parse(await file.text()), true)
-  } catch { status.value = l('El archivo no contiene una escena de Characters compatible.', 'The file does not contain a compatible Characters scene.') }
+  } catch (error) { status.value = error instanceof ObjectBudgetError ? error.message : l('El archivo no contiene una escena de Characters compatible.', 'The file does not contain a compatible Characters scene.') }
 }
 
 type Drag = { startX: number; startY: number; mode: Selection['kind']; id?: string; shot: ReturnType<typeof sampleShot>; path?: ReturnType<typeof sampleActorPath>; position?: Vec3; localOffset?: ReturnType<typeof dragSpace>; used: boolean }
