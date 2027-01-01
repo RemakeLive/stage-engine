@@ -4,27 +4,34 @@ type Props = NonNullable<Layer['props']>
 // Keep paths structured. A property name is always a literal own key.
 export type Change = { set: Json } | { fields: [string, Change | null][]; length?: number; from?: [number, number][] }
 
+function itemId(value: Json) {
+  if (value && typeof value === 'object' && !Array.isArray(value) && typeof value.id === 'string') return value.id
+}
+
 function diff(before: Json | undefined, after: Json): Change | undefined {
   if (before === after) return
   if (!before || !after || typeof before !== 'object' || typeof after !== 'object' ||
     Array.isArray(before) !== Array.isArray(after)) return { set: after }
   const fields: [string, Change | null][] = []
   const from: [number, number][] = []
-  const indices = Array.isArray(before) && Array.isArray(after) && before.length !== after.length
-    ? new Map(before.map((value, index) => [value, index])) : undefined
+  // The compiled player snapshot and the editor can have distinct object
+  // identities. An ID only proposes a base. Always diff its contents too.
+  const indices = new Map<string, number>()
+  if (Array.isArray(before)) before.forEach((value, i) => {
+    const id = itemId(value)
+    if (id !== undefined) indices.set(id, i)
+  })
   const old = before as Record<string, Json>
   for (const [key, value] of Object.entries(after)) {
-    // Inserts and removals can shift a long suffix of shared model objects.
-    const original = indices?.get(value)
-    if (original !== undefined && original !== Number(key)) {
-      from.push([Number(key), original])
-      continue
-    }
-    const change = diff(Object.hasOwn(old, key) ? old[key] : undefined, value)
+    const id = indices.size ? itemId(value) : undefined
+    const original = id === undefined ? undefined : indices.get(id)
+    if (original !== undefined && original !== Number(key)) from.push([Number(key), original])
+    const source = original === undefined ? key : String(original)
+    const change = diff(Object.hasOwn(old, source) ? old[source] : undefined, value)
     if (change) fields.push([key, change])
   }
   if (Array.isArray(after)) {
-    if (before.length !== after.length) return { fields, length: after.length, from }
+    if (from.length || before.length !== after.length) return { fields, length: after.length, from }
   } else {
     for (const key of Object.keys(before)) if (!Object.hasOwn(after, key)) fields.push([key, null])
   }
@@ -46,7 +53,7 @@ function apply(before: Json | undefined, change: Change): Json {
   for (const [key, edit] of change.fields) {
     if (edit === null) Reflect.deleteProperty(next, key)
     else Object.defineProperty(next, key, {
-      value: apply(Object.hasOwn(before, key) ? Reflect.get(before, key) : undefined, edit),
+      value: apply(Object.hasOwn(next, key) ? Reflect.get(next, key) : undefined, edit),
       writable: true, enumerable: true, configurable: true,
     })
   }

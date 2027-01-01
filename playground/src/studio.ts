@@ -330,13 +330,15 @@ export function createStudio(inFrame = false) {
     if (!player || !bundle.value || !loaded || loadFailed || failures.value.length) return false
     const source = findLayer(next, target)
     // Native inspector edits are immutable, including history replay.
-    const layer = target.kind === 'native' ? source : structuredClone(source)
+    const previous = findLayer({ ...bundle.value.document, components: next.components }, target)
+    // Geometry commands leave the frame's committed props base untouched.
+    const layer = target.kind === 'native' ? source : target.kind === 'placement'
+      ? { ...source, props: previous.props } : structuredClone(source)
     const scenes = bundle.value.document.scenes.map(scene => scene.id === target.scene ? {
       ...scene, layers: scene.layers.map(item => item.id === target.layer ? layer : item),
     } : scene)
     const result = { ...bundle.value, document: { ...bundle.value.document, scenes } }
     if (target.kind === 'native') {
-      const previous = findLayer({ ...bundle.value.document, components: next.components }, target)
       await player.updateProps(target.scene, target.layer, previous.props ?? {}, layer.props ?? {})
     } else if (target.kind === 'props') await player.setProps(target.scene, target.layer, layer.props ?? {})
     else {

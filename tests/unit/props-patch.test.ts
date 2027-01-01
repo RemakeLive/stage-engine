@@ -34,8 +34,9 @@ test('props-only validation rejects invalid data without inspecting unrelated do
 test('removing the first model preserves the surviving GLBs in both directions', () => {
   const models = ['A','B','C'].map(id => ({ id, glb:id.repeat(100000) }))
   const before = { objects: models }
-  const after = { objects: models.slice(1) }
-  for (const [from, to] of [[before, after], [after, before]] as const) {
+  const after = { objects: structuredClone(models.slice(1)) }
+  const moved = { objects: [{ ...models[2]!, name: "Edited" }, models[1]!] }
+  for (const [from, to] of [[before, after], [after, before], [after, moved], [moved, after]] as const) {
     const patch = propsPatch(from, to)
     expect(JSON.stringify(patch)).not.toMatch(/[BC]{100}/)
     expect(applyPropsPatch(from, patch)).toEqual(to)

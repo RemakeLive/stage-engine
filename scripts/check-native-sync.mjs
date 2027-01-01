@@ -106,6 +106,17 @@ try {
   }
   console.log('returns',JSON.stringify(times))
   assert.deepEqual(await readState(), initial)
+  if (!process.env.BASELINE) {
+    const {scene, layer} = initial.studio.selection
+    await page.evaluate(args => window.stageControl.execute('update_layer', args), {scene, layer, changes:{x:2}})
+    await reset()
+    await title.fill('After placement')
+    await title.press('Enter')
+    await expect.poll(() => page.evaluate(() => window.messages.filter(m=>m.bytes).map(m=>m.glb))).toEqual([0])
+    await button('Undo').click()
+    await expect(title).toHaveValue('New title ' + (loops-1))
+    await button('Undo').click()
+  }
   if (loops > 1) {
     await button('Undo').click()
     await expect(page.getByLabel('Position X',{exact:true})).toHaveValue(String(loops+10))
