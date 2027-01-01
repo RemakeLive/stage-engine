@@ -150,7 +150,7 @@ export function validateSceneProps(p: unknown, duration: number, nativeModel?: (
   validateBuilds(props.objects ?? [])
   for (const item of props.objects ?? []) if (item.kind === 'model') {
     if (nativeModel) nativeModel(item)
-    else decodeGLB(item.glb!, item.voxel?.plan, item.materialOverrides)
+    else decodeGLB(item.glb!, item.voxel?.plan, item.materialOverrides, item.animation)
   }
   return props
 }

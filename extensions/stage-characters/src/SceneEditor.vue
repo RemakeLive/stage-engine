@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import MaterialInspector from './MaterialInspector.vue'
+import ModelAnimationInspector from './ModelAnimationInspector.vue'
+import type { ModelAnimation } from './rig/model-animation.ts'
 import {validateTextureBudget,type MaterialOverrides} from './rig/model-materials.ts'
 import { MAX_TRACK_KEYS, MAX_PROJECT_BYTES, MAX_SCENE_OBJECTS, type AuthoringProject } from './scene-authoring.ts'
 import { openProject, standalone } from './project.ts'
@@ -113,6 +115,17 @@ const limit = (value: number, min: number, max: number) => Math.min(max, Math.ma
 
 let show: Awaited<ReturnType<typeof createShow>> | undefined
 const surface = computed(()=> !busy.value && selectedObject.value?.kind==='model' ? show?.modelMaterials(selectedObject.value.id) : undefined)
+const modelClips = computed(() => {
+  const item = selectedObject.value
+  if (!busy.value && item?.kind === 'model' && !item.voxel) return show?.modelAnimations(item.id)
+})
+function editAnimation(animation?: ModelAnimation) {
+  const item = selectedObject.value
+  if (!item || !modelClips.value?.length) return
+  remember()
+  if (animation) item.animation = animation
+  else delete item.animation
+}
 function editMaterials(value?:MaterialOverrides){
   const item=selectedObject.value
   if(item?.kind!=='model')return
@@ -637,6 +650,8 @@ function pointerUp(event: PointerEvent) {
         <label class="field">{{ l('Nombre','Name') }}<input :value="selectedObject.name ?? selectedObject.id" maxlength="100" @change="remember();selectedObject.name=($event.target as HTMLInputElement).value"></label>
         <label class="field">{{ l('Grupo padre','Parent group') }}<select :value="selectedObject.parent ?? ''" @change="setParent"><option value="">{{ l('Raíz','Root') }}</option><option v-for="item in parentChoices" :key="item.id" :value="item.id">{{ item.name ?? item.id }}</option></select></label>
         <div class="row-actions"><button @click="remember();selectedObject.visible=selectedObject.visible===false"><EyeOff v-if="selectedObject.visible===false"/><Eye v-else/>{{ l('Visibilidad','Visibility') }}</button><button @click="duplicateObject"><Copy/>{{ l('Duplicar','Duplicate') }}</button></div>
+        <ModelAnimationInspector v-if="modelClips?.length" :key="'animation-' + selectedObject.id"
+          :clips="modelClips" :animation="selectedObject.animation" :time="time" @change="editAnimation" />
         <MaterialInspector v-if="surface" :es="locale === 'es'" :key="selectedObject.id" :slots="surface.slots" :preview="surface.preview"
           :overrides="selectedObject.materialOverrides" @change="editMaterials" />
         <fieldset :disabled="transformFull" v-for="field in transforms" :key="field">
