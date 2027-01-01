@@ -69,7 +69,11 @@ function release(e: KeyboardEvent) {
 function hotkey(e: KeyboardEvent) {
   if (flying.value) {
     if (e.code === 'Escape') stopFlight()
-    else if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && flightKeys.has(e.code)) {
+    else if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return
+    else if (e.key.toUpperCase() === 'C') {
+      stopFlight()
+      viewport.value?.resetView()
+    } else if (flightKeys.has(e.code)) {
       if (!e.repeat) viewport.value?.flightKey(e.code, true)
     } else return
     e.preventDefault()
