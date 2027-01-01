@@ -1,7 +1,8 @@
+/// <reference types="vite/client" />
 import type { Json, Layer, SignalSample, StageDocument } from '../../src/index.ts'
 import { sameJson } from '../../src/core/data.ts'
 import { validateDocument } from '../../src/core/validate.ts'
-import { directory, loadEntry, validId, type Directory } from './project-api.ts'
+import { directory, loadEntry, transferBytes, validId, type Directory } from './project-api.ts'
 
 export interface Block {
   title: string
@@ -13,6 +14,7 @@ export interface Block {
 export interface ExampleSource {
   version: 1
   document: StageDocument
+  credits?: { characters: { url: string; license: string } }
   samples: SignalSample[]
   start?: StageDocument
 }
@@ -54,7 +56,10 @@ type Progress = (received: number, total: number) => void
 let current: Directory | undefined
 export async function discover(signal: AbortSignal) {
   signal.throwIfAborted()
-  return (current ??= await directory(signal))
+  if (current) return current
+  const index = await directory(signal)
+  if (!index.partial) current = index
+  return index
 }
 function load(id: string, block: true, signal: AbortSignal, progress?: Progress): Promise<Block>
 function load(id: string, block: false, signal: AbortSignal, progress?: Progress): Promise<ExampleSource>
@@ -62,29 +67,39 @@ async function load(id: string, block: boolean, signal: AbortSignal, progress?: 
   const index = await discover(signal)
   const item = block
     ? index.blocks.find((row) => row.id === id)
-    : index.projects.find((row) => row.editor === 'stage-2d' && row.id === id)
+    : index.projects.find((row) => row.id === id || (row.editor === 'stage-3d' && row.tour?.id === id))
   if (!item) {
     current = undefined
     throw Error('Unknown Stage catalog item')
   }
   try {
-    const { data, entry, revised } = await loadEntry(item, signal, (n, row) => progress?.(n, row.bytes))
+    const { data, entry, revised } = await loadEntry(item, signal, (n, row) => progress?.(n, transferBytes(row)))
     signal.throwIfAborted()
     let source: ExampleSource | Block
-    if ('editor' in entry) source = readSource(data, entry.duration)
+    if ('editor' in entry && entry.editor === 'stage-3d') {
+      check(import.meta.env.VITE_STAGE_3D === '1')
+      const [{ catalogProject }, { locale }] = await Promise.all([import('./native3d/bridge.ts'), import('./i18n.ts')])
+      const project = await catalogProject(data, entry, entry.title[locale.value])
+      signal.throwIfAborted()
+      source = { version: 1, ...project, samples: [] }
+    } else if ('editor' in entry) source = readSource(data, entry.duration)
     else {
       source = readBlock(data)
       check(sameJson(entry.signal as Json | undefined, source.signal))
     }
-    if (revised && current === index) current = revised
+    if (revised && current === index) current = revised.partial ? undefined : revised
     return source
   } catch (error) {
     if (current === index) current = undefined
     throw error
   }
 }
-export async function loadExample(name: string, signal: AbortSignal, progress?: Progress) {
+export async function loadExample(name: string, signal: AbortSignal, progress?: Progress, allow3D = true) {
   check(validId(name))
+  if (!allow3D || import.meta.env.VITE_STAGE_3D !== '1') {
+    const index = await discover(signal)
+    check(index.projects.some(item => item.id === name && item.editor === 'stage-2d'))
+  }
   return load(name, false, signal, progress)
 }
 export async function loadBlock(name: string, signal: AbortSignal, progress?: Progress) {

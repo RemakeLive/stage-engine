@@ -72,7 +72,7 @@ export function gizmoFrame(objects: SceneObject[], index: number, time: number) 
         const local = inverseRotation.clone().multiply(proxy.quaternion).normalize()
         next.rotation = continuousAngles(local, previous.rotation)
       } else {
-        next.scale = proxy.scale.toArray().map(n => MathUtils.clamp(n, .001, 1000)) as Vec3
+        next.scale = proxy.scale.toArray().map((n, i) => MathUtils.clamp(n, Math.min(.001, sample.scale[i]!), 1000)) as Vec3
       }
       const values = [...next.position, ...next.rotation, ...next.scale]
       if (values.every(n => Number.isFinite(n) && Math.abs(n) <= 1e6)) return next

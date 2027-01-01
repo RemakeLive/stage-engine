@@ -637,7 +637,7 @@ function pointerUp(event: PointerEvent) {
         <label class="field">{{ l('Nombre','Name') }}<input :value="selectedObject.name ?? selectedObject.id" maxlength="100" @change="remember();selectedObject.name=($event.target as HTMLInputElement).value"></label>
         <label class="field">{{ l('Grupo padre','Parent group') }}<select :value="selectedObject.parent ?? ''" @change="setParent"><option value="">{{ l('Raíz','Root') }}</option><option v-for="item in parentChoices" :key="item.id" :value="item.id">{{ item.name ?? item.id }}</option></select></label>
         <div class="row-actions"><button @click="remember();selectedObject.visible=selectedObject.visible===false"><EyeOff v-if="selectedObject.visible===false"/><Eye v-else/>{{ l('Visibilidad','Visibility') }}</button><button @click="duplicateObject"><Copy/>{{ l('Duplicar','Duplicate') }}</button></div>
-        <MaterialInspector v-if="surface" :key="selectedObject.id" :slots="surface.slots" :preview="surface.preview"
+        <MaterialInspector v-if="surface" :es="locale === 'es'" :key="selectedObject.id" :slots="surface.slots" :preview="surface.preview"
           :overrides="selectedObject.materialOverrides" @change="editMaterials" />
         <fieldset :disabled="transformFull" v-for="field in transforms" :key="field">
           <legend>{{ transformLabel(field) }}</legend>

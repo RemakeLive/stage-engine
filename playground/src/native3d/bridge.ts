@@ -1,7 +1,12 @@
 import type { Layer, StageDocument } from '../../../src/index.ts'
 import { free, findScene, editDocument } from '../../../src/control/commands.ts'
+import { validateDocument } from '../../../src/core/validate.ts'
+import { catalogDocument, checkCredits } from '../../../extensions/stage-characters/src/catalog-document.ts'
+import { trustedGrade } from '../../../extensions/stage-characters/src/rig/grade.ts'
 import source from '../../../extensions/stage-characters/src/Characters.vue?raw'
-import { initialModel, validateModel } from './model.ts'
+import type { Project } from '../project-api.ts'
+import { initialModel, validateModel, type Model } from './model.ts'
+import { runtime, validator } from './runtime.ts'
 
 // Isolate the WebGL surface during composition. Chromium can otherwise
 // mirror an opaque 2D sibling's occluded rectangle into the exported frame.
@@ -11,6 +16,46 @@ const adapter = source.replaceAll('\r\n', '\n') + '\n<style scoped>canvas { filt
 // import path, renderer, or editor script. User SFCs stay in the isolated player.
 export function nativeDocument(doc: StageDocument) {
   return doc.components.Stage3D?.source === adapter
+}
+
+// Imported Characters files retain their layer IDs, layout, key times and
+// credits. Only migrate the single, unmodified adapter we already ship.
+export async function importProject(input: unknown) {
+  const { credits, ...file } = input as Record<string, unknown>
+  const document = validateDocument(file)
+  const legacy = document.components.Characters?.source === source
+  if (!legacy && !nativeDocument(document)) throw Error('Unsupported 3D adapter')
+  if (legacy) {
+    const scene = document.scenes[0]
+    const layer = scene?.layers[0]
+    if (Object.keys(document.components).length !== 1 || document.components.Characters!.controls ||
+        document.scenes.length !== 1 || scene?.layers.length !== 1 || layer?.component !== 'Characters' ||
+        !scene.duration || document.variants || layer.variant) throw Error('Incompatible 3D scene')
+    const props = layer.props ?? {}
+    const normalized = {
+      background: document.background ?? '#cfe0ea', lighting: {}, objects: [], ...props,
+      shots: Array.isArray(props.shots)
+        ? props.shots.map(shot => ({ fov: 32, ...(shot as object) })) : props.shots,
+    }
+    const { validateNativeProps } = await runtime()
+    validateNativeProps(normalized, scene.duration)
+    document.components = { Stage3D: { source: adapter } }
+    scene.layers = [{ ...layer, component: 'Stage3D', props: normalized as Layer['props'] }]
+  }
+  return { document: validateDocument(document), credits: checkCredits(credits) }
+}
+
+export function catalogProject(input: unknown, entry: Project, title: string) {
+  return importProject(catalogDocument(input, entry.duration, title, source, entry.format, entry.credits))
+}
+
+export function readFileProject(input: StageDocument & { credits?: unknown }) {
+  if (input.components?.Characters?.source !== source) {
+    if (!input.credits) return
+    const { credits, ...file } = input
+    return { document: validateDocument(structuredClone(file)), credits: checkCredits(credits) }
+  }
+  return importProject(structuredClone(input))
 }
 
 export function insertLayer(doc: StageDocument, scene: string) {
@@ -24,16 +69,30 @@ export function insertLayer(doc: StageDocument, scene: string) {
 }
 
 // Trimming or moving a clip must not erase keys beyond its visible range.
-export function readModel(layer: Layer) {
+export function readModel(layer: Layer): Model {
   if (layer.variant !== undefined) throw Error('Stage 3D does not support variant overrides')
-  return validateModel(layer.props, 3_600_000)
+  if (!Array.isArray(layer.props?.objects) || !layer.props.lighting || !layer.props.background ||
+      !Array.isArray(layer.props.shots) || layer.props.shots.some(shot => !(shot && typeof shot === 'object' && 'fov' in shot))) {
+    throw Error('Invalid Stage 3D layer')
+  }
+  const validate = validator() ?? validateModel
+  return validate(layer.props, 3_600_000)
 }
 
-export function checkNativeLayers(doc: StageDocument) {
+export async function checkNativeLayers(doc: StageDocument) {
   if (!nativeDocument(doc)) return
   if (doc.components.Stage3D!.controls) throw Error('Stage 3D uses direct scene properties')
   for (const scene of doc.scenes) {
-    for (const layer of scene.layers) if (layer.component === 'Stage3D') readModel(layer)
+    for (const layer of scene.layers) {
+      if (layer.component !== 'Stage3D') continue
+      if (layer.props?.shaderPack !== undefined && !trustedGrade(layer.props.shaderPack)) {
+        throw Error('Invalid Stage 3D shader. Use the standalone Stage 3D editor for custom effects.')
+      }
+      if (!validator()) {
+        try { readModel(layer); continue } catch { await runtime() }
+      }
+      readModel(layer)
+    }
   }
 }
 

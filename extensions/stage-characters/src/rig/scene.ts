@@ -149,7 +149,13 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
     if (disposed) return
     disposed = true
     try { for (const release of owned.reverse()) release() }
-    finally { for (const { character } of cast) character.dispose(); world.dispose() }
+    finally {
+      for (const { character } of cast) character.dispose()
+      world.dispose()
+      // The player remounts a fresh canvas on prop edits. Don't let retired
+      // contexts evict the live Studio viewport, which reuses its own canvas.
+      if (!editorWorld) world.renderer.forceContextLoss()
+    }
   }
   try {
     const village = environment === 'village' ? createVillage(world.scene) : undefined

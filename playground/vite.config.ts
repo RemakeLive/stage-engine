@@ -27,7 +27,11 @@ export default defineConfig(({ command }) => ({
   }],
   worker: { format: 'es' },
   resolve: {
-    alias: command === 'build' ? { '@vizejs/wasm': path.resolve(import.meta.dirname, '../.tmp/vize/index.js') } : undefined,
+    // Reused extension panels must subscribe to the Studio Vue instance.
+    alias: {
+      vue: path.resolve(import.meta.dirname, '../node_modules/vue/dist/vue.runtime.esm-bundler.js'),
+      ...(command === 'build' && { '@vizejs/wasm': path.resolve(import.meta.dirname, '../.tmp/vize/index.js') }),
+    },
   },
   // Both packages locate their binary next to the module.
   optimizeDeps: { exclude: ['@vizejs/wasm', '@windrust/wasm'] },

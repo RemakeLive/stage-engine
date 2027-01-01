@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Check } from '@lucide/vue'
+import { computed, ref } from 'vue'
+import { Check, Search } from '@lucide/vue'
 import { t, locale } from './i18n.ts'
-import { thumbnail } from './project-api.ts'
+import { thumbnail, transferBytes } from './project-api.ts'
 import { useDirectory } from './use-directory.ts'
 import { embedded } from './embed.ts'
 
@@ -9,37 +10,46 @@ defineProps<{ current: string }>()
 defineEmits<{ open: [id: string] }>()
 const stage3d = import.meta.env.VITE_STAGE_3D === '1' && !embedded
 const { items, failed, refresh } = useDirectory()
+const query = ref('')
+const search = computed(() => locale.value === 'es' ? 'Buscar ejemplos' : 'Search examples')
+const normalize = (value: string) => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
+const projects = computed(() => {
+  const term = normalize(query.value.trim())
+  return items.value?.projects.filter(item => (stage3d || item.editor === 'stage-2d') &&
+    normalize([item.id, item.editor === 'stage-3d' && item.tour?.id, item.editor === 'stage-3d' && item.tour?.name, item.title.es, item.title.en, item.editor, item.description[locale.value]].join(' ')).includes(term)) ?? []
+})
 </script>
 
 <template>
   <button v-if="failed" @click="refresh">{{ locale === 'es' ? 'Catálogo no disponible · Reintentar' : 'Catalog unavailable · Retry' }}</button>
   <p v-else-if="!items" role="status">{{ locale === 'es' ? 'Buscando proyectos…' : 'Finding projects…' }}</p>
-  <template v-if="stage3d">
-    <h2><a href="./stage-3d/" target="_blank" rel="noopener">Stage 3D ↗</a> · {{ locale === 'es' ? 'Editar una copia en otra pestaña' : 'Edit a copy in a new tab' }}</h2>
-    <nav class="examples" aria-label="Stage 3D">
-      <a v-for="item in items?.projects.filter(row => row.editor === 'stage-3d')" :key="item.id" :href="'./stage-3d/?project=' + item.id" target="_blank" rel="noopener"
-        :title="item.description[locale]">
-        <img :src="thumbnail(item)" referrerpolicy="no-referrer" crossorigin="anonymous" alt="" width="96" height="54" loading="lazy">
-        <span>{{ item.title[locale] }}<small>{{ item.duration / 1000 }} s · {{ (item.bytes / 1048576).toFixed(1) }} MiB ↗</small></span>
-      </a>
-    </nav>
-  </template>
-  <template v-if="items">
-    <h2>{{ t('Ejemplos') }}</h2>
+  <template v-else>
+    <button v-if="stage3d && items.partial" @click="refresh">{{ locale === 'es' ? 'Faltan recorridos 3D · Reintentar' : 'Some 3D tours are unavailable · Retry' }}</button>
+    <header class="filter">
+      <h2>{{ t('Ejemplos') }} <span>{{ projects.length }}</span></h2>
+      <label><Search /><input type="search" :placeholder="search" :aria-label="search" v-model="query"></label>
+    </header>
     <nav :aria-label="t('Ejemplos')" class="examples">
-      <button v-for="item in items.projects.filter(row => row.editor === 'stage-2d')" :key="item.id"
+      <button v-for="item in projects" :key="item.id" :data-project="item.id"
         :title="item.description[locale]" :aria-current="item.id === current" @click="$emit('open', item.id)">
         <img :src="thumbnail(item)" referrerpolicy="no-referrer" crossorigin="anonymous" alt="" width="480" height="270" loading="lazy">
-        <span>{{ item.title[locale] }}<small>{{ item.category[locale] }}</small></span>
+        <span>{{ item.title[locale] }}<small v-if="item.editor === 'stage-2d'">{{ item.category[locale] }}</small>
+          <small v-else>Stage 3D · {{ item.duration / 1000 }} s · {{ (transferBytes(item) / 1048576).toFixed(1) }} MiB</small>
+        </span>
         <Check v-if="item.id === current" />
       </button>
     </nav>
+    <p v-if="!projects.length" role="status">{{ locale === 'es' ? 'Sin resultados' : 'No matching examples' }}</p>
   </template>
 </template>
 
 <style scoped>
-a { color: var(--accent-text) }
-nav a { display:flex; gap:10px; padding:6px 9px; align-items:center; text-decoration:none; border-radius:6px; color:var(--text); overflow-wrap:anywhere }
-nav a:hover, nav a:focus-visible { background:var(--hover) }
-nav img { aspect-ratio:16/9; object-fit:cover }
+.filter { position: sticky; top: -10px; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--panel); border-top: 1px solid var(--line); padding: 8px 9px; margin-top: 8px }
+.filter h2 { display: flex; gap: 6px; padding: 0; margin: 0; border: 0 }
+.filter span, .filter svg { color: var(--muted) }
+.filter label { position: relative; width: 52% }
+.filter svg { position: absolute; width: 14px; top: 50%; left: 10px; transform: translateY(-50%); pointer-events: none }
+.filter input { width: 100%; padding-left: 30px }
+.examples button { scroll-margin-top: 55px; min-width: 0; overflow-wrap: anywhere }
+.examples img { flex: none; aspect-ratio: 16 / 9; object-fit: cover }
 </style>

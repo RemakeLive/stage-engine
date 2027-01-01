@@ -1,6 +1,7 @@
 import { computed, defineAsyncComponent, inject, provide, ref, shallowRef, watch, type InjectionKey } from 'vue'
 import { locale } from '../i18n.ts'
 import type { Studio } from '../studio.ts'
+import type { Viewport } from './runtime.ts'
 import type { Model } from './model.ts'
 
 export const enabled = import.meta.env.VITE_STAGE_3D === '1'
@@ -9,6 +10,16 @@ export const enabled = import.meta.env.VITE_STAGE_3D === '1'
 // always come from Studio, including during undo/redo and external edits.
 function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help(): void; toggle(): void }) {
   const { document, selection, state, run, projectRevision, locked } = studio
+  // The inspector and viewport are siblings. Share only the current GPU
+  // readback, never a second scene document or a stale material instance.
+  const surface = shallowRef<Viewport>()
+  const materialsRevision = ref(0)
+  provide('nativeModelMaterials', (id: string) => {
+    void materialsRevision.value
+    return surface.value?.modelMaterials(id)
+  })
+  function mounted(viewport?: Viewport) { surface.value = viewport }
+  function materialsReady() { materialsRevision.value++ }
   const requested = ref(false)
   const entering = ref(false)
   const autoKey = ref(false)
@@ -73,8 +84,9 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
   const track = computed(() => {
     if (!model.value || !api.value || !selectedMarks.value || id.value === '@world') return
     const item = model.value.objects.find(o => o.id === id.value)
+    const actor = model.value.actors.find(o => o.id === id.value)
     return {
-      name: item ? api.value.title(item, es.value) : es.value ? 'Cámara' : 'Camera',
+      name: item ? api.value.title(item, es.value) : actor?.id ?? (es.value ? 'Cámara' : 'Camera'),
       times: selectedMarks.value.map(k => k.at + start.value).filter(inLayer),
       current: outside.value ? undefined : start.value + time.value,
     }
@@ -85,8 +97,10 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
     let end = 0
     for (const layer of scene.value.layers) {
       if (layer.component !== 'Stage3D' || layer.end !== undefined) continue
-      const { objects, shots } = api.value!.readModel(layer)
-      const last = Math.max(shots.at(-1)!.at, ...objects.map(o => o.keys?.at(-1)?.at ?? 0))
+      const { objects, shots, actors, captions, atmosphereKeys } = api.value!.readModel(layer)
+      const last = Math.max(shots.at(-1)!.at, ...objects.map(o => o.keys?.at(-1)?.at ?? 0),
+        ...actors.map(a => Math.max(a.path?.at(-1)?.at ?? 0, a.cues.at(-1)?.at ?? 0)),
+        captions?.at(-1)?.at ?? 0, atmosphereKeys?.at(-1)?.at ?? 0)
       end = Math.max(end, (layer.start ?? 0) + last)
     }
     return end
@@ -99,8 +113,8 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
   watch(projectRevision, () => { close(); id.value = '' })
   watch([key, model], ([next, data], [previous, prior]) => {
     if (!data) return close()
-    if (!prior || next !== previous || (id.value && id.value !== '@world' && !data.objects.some(o => o.id === id.value))) {
-      id.value = data.objects[0]?.id ?? ''
+    if (!prior || next !== previous || (id.value && id.value !== '@world' && ![...data.objects, ...data.actors].some(o => o.id === id.value))) {
+      id.value = data.objects[0]?.id ?? data.actors[0]?.id ?? ''
     }
   })
   watch(() => selection.motion, motion => { if (motion !== null) close() })
@@ -138,8 +152,8 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
     const before = document.value, target = key.value
     pending.value = true
     try {
-      const ok = await run('update_layer', {
-        scene: selection.scene, layer: selection.layer, changes: { props: next },
+      const ok = await run('edit_stage_3d', {
+        scene: selection.scene, layer: selection.layer, props: next,
       }, () => document.value === before && target === key.value && !isLocked.value)
       if (ok && key.value === target && selected !== undefined) select(selected)
     } finally { pending.value = false }
@@ -150,7 +164,7 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
     void run('seek', { scene: selection.scene, time: start.value + value }, rev)
   }
   return { active, installed, extent, es, entering, panel, track, ratio, autoKey, outside, isLocked, playing, layer, key, ui,
-    enter, close, edit, seek, select, report }
+    enter, close, edit, seek, select, report, mounted, materialsReady }
 }
 
 export const Workspace3D = enabled ? defineAsyncComponent(() => import('./Workspace.vue')) : undefined
