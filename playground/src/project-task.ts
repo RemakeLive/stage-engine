@@ -1,5 +1,6 @@
-import { processProject, type ProjectJob } from './project-io.ts'
+import { processProject, type Prepared, type ProjectJob } from './project-io.ts'
 
+export function projectTask(job: ProjectJob & { kind: 'native' }, signal: AbortSignal): Promise<Prepared>
 export function projectTask(job: ProjectJob & { kind: 'snapshot' }): Promise<string>
 export function projectTask(job: ProjectJob & { kind: 'html' | 'json' }): Promise<Blob>
 export function projectTask(job: ProjectJob & { kind: 'parse' }, signal?: AbortSignal): Promise<unknown>

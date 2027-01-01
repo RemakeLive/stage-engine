@@ -43,7 +43,9 @@ interface Runtime {
 // same-origin build artifact. JSON and catalog entries contain data only.
 let active: Runtime | undefined
 export async function runtime(): Promise<Runtime> {
-  const url = new URL('./stage-3d/studio-viewport.js', location.href)
+  // Project workers live in assets/ (src/ during development).
+  const base = typeof document === 'undefined' ? new URL('../', location.href) : location.href
+  const url = new URL('./stage-3d/studio-viewport.js', base)
   return active ??= await import(/* @vite-ignore */ url.href) as Runtime
 }
 

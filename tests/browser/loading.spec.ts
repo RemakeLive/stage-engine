@@ -82,3 +82,48 @@ test('compilation feedback is visible on mobile and clears on error', async ({ p
   await expect(page.getByRole('alert')).toBeInViewport()
   await expect(page.getByLabel('Código fuente')).toBeVisible()
 })
+
+test('cancel during compilation leaves the previous project installed', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Exportar HTML' })).toBeEnabled()
+  const title = page.getByLabel('Nombre del proyecto')
+  const original = await title.inputValue()
+  const release = await hold(page, '**/worker-*.js')
+  const compiling = page.waitForRequest('**/worker-*.js')
+  await page.getByRole('button', { name: 'Proyecto', exact: true }).click()
+  await page.getByRole('button', { name: /Tribuna Sur/ }).click()
+  await compiling
+  const cancel = page.locator('.catalog-transfer button')
+  await expect(page.locator('.catalog-transfer')).toContainText('Preparando proyecto…')
+  await cancel.click()
+  await expect(title).toBeEnabled({ timeout: 15000 })
+  release()
+  await expect(title).toHaveValue(original)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(cancel).toHaveCount(0)
+})
+
+test('a later file supersedes a stalled parse and malformed JSON keeps the last project', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Exportar HTML' })).toBeEnabled()
+  const upload = page.locator('input[accept*=json]')
+  const open = (name: string) => upload.setInputFiles({
+    name: name + '.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+      version: 1, name, width: 500, height: 500, components: {},
+      scenes: [{ id: 'main', start: 'load', layers: [] }],
+    })),
+  })
+  const release = await hold(page, '**/project-worker-*.js')
+  const requested = page.waitForRequest('**/project-worker-*.js')
+  await open('Superseded')
+  await requested
+  await expect(page.locator('.catalog-transfer button')).toBeVisible()
+  await open('Latest')
+  const title = page.getByLabel('Nombre del proyecto')
+  await expect(title).toHaveValue('Latest')
+  release()
+  await upload.setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{') })
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(title).toHaveValue('Latest')
+  await expect(title).toBeEnabled()
+})

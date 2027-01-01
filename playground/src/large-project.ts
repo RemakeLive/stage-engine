@@ -37,9 +37,33 @@ async function transaction<T>(mode: IDBTransactionMode, start: (store: IDBObject
   })
 }
 
+export const inlineLimit = 4 * 1024 * 1024
+
+// LAN previews can lack randomUUID even for small, inline-only projects.
+function snapshotKey() {
+  return prefix + (crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join('-'))
+}
+
+// A worker can commit just before navigation without delivering its reply.
+// Give unclaimed keys the same bounded lifetime as abandoned tab copies.
+export function reserveSnapshot() {
+  const key = snapshotKey()
+  try { localStorage.setItem(marker + key, String(Date.now() + away)) } catch { /* Best effort cleanup. */ }
+  return key
+}
+
+export function releaseSnapshot(key: string) {
+  try { localStorage.removeItem(marker + key) } catch { /* Lease expires automatically. */ }
+}
+
+export async function persistSnapshot(key: string, json: string) {
+  await transaction('readwrite', store => store.add(json, key))
+  return key
+}
+
 export async function writeLarge(json: string, previous?: string | null) {
-  const key = prefix + crypto.randomUUID()
-  const writing = transaction('readwrite', store => store.add(json, key))
+  const key = snapshotKey()
+  const writing = persistSnapshot(key, json)
   // Keep the previous revision for the same conflict check as a normal save.
   // If the old inline snapshot does not fit, prefer a tab-local recovery.
   try { sessionStorage.setItem(journal, JSON.stringify({ key, previous })) } catch {

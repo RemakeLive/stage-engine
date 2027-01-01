@@ -43,6 +43,15 @@ const source = (origins?: string[]) => `<!doctype html><meta charset="utf-8"><me
  * so `vw` and `vh` always refer to the canvas.
  */
 export async function createPlayer(container: HTMLElement, bundle: StageBundle, options: IsolatedOptions = {}): Promise<IsolatedPlayer> {
+  return isolatedPlayer(container, bundle, options, false)
+}
+
+// Only Studio supplies owned plain bundles. SDK callers can use reactive proxies.
+export function createStudioPlayer(container: HTMLElement, bundle: StageBundle, options: IsolatedOptions) {
+  return isolatedPlayer(container, bundle, options, true)
+}
+
+async function isolatedPlayer(container: HTMLElement, bundle: StageBundle, options: IsolatedOptions, plain: boolean): Promise<IsolatedPlayer> {
   const { origins, title = bundle.document.name ?? 'Stage', fit = 'contain', onError, ...rest } = options
   const events = new Events()
   const mixer = audioMixer(events, options.audioOrigins)
@@ -127,11 +136,10 @@ export async function createPlayer(container: HTMLElement, bundle: StageBundle, 
         else reject(new Error(error))
       }
       frame.resize(next.document.width, next.document.height)
-      // A JSON copy also accepts reactive proxies, which cannot be cloned.
       mixer.load(next)
       const scenes = next.document.scenes.map(({ audio, ...scene }) => scene)
       const visual = { ...next, document: { ...next.document, scenes } }
-      post({ kind: 'load', revision, hidden, bundle: JSON.parse(JSON.stringify(visual)), options: { ...rest, autoplay: state.playing, rate: state.rate }, then })
+      post({ kind: 'load', revision, hidden, bundle: plain ? visual : JSON.parse(JSON.stringify(visual)), options: { ...rest, autoplay: state.playing, rate: state.rate }, then })
     })
   }
 

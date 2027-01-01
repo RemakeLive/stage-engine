@@ -7,7 +7,8 @@ import { acceptSignalId } from '../../src/core/data.ts'
 import { type ContentSizes, layoutFor, layoutScene } from '../../src/core/layout.ts'
 import { DocumentError, validateDocument } from '../../src/core/validate.ts'
 import { matchesSignal, sceneSteps, type Json, type Layer, type SceneInput, type SignalSample, type StageBundle, type StageDocument, type StageState } from '../../src/index.ts'
-import { createPlayer, type IsolatedPlayer, type Placement, type PlaybackRange } from '../../src/player/index.ts'
+import { createStudioPlayer } from '../../src/player/isolated.ts'
+import type { IsolatedPlayer, Placement, PlaybackRange } from '../../src/player/index.ts'
 import { layerControls } from '../../src/control/commands.ts'
 import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, restoreStyles, shortenStyles } from './commands.ts'
 import { discover, loadBlock, loadExample, type ExampleSource } from './examples.ts'
@@ -95,17 +96,23 @@ export function createStudio(inFrame = false) {
   let opening: Precompiled | undefined
   const transfer = shallowRef<number>()
   let request: AbortController | undefined
-  async function download<T>(fetchItem: (signal: AbortSignal, progress: (bytes: number, total: number) => void) => Promise<T>) {
+  let preparing: AbortSignal | undefined
+  function finishDownload() {
+    request = undefined
+    preparing = undefined
+    transfer.value = undefined
+  }
+  async function download<T>(fetchItem: (signal: AbortSignal, progress: (bytes: number, total: number) => void) => Promise<T>, openingProject = false) {
     const job = request = new AbortController()
     const signal = AbortSignal.any([job.signal, AbortSignal.timeout(90000)])
+    if (openingProject) preparing = signal
     transfer.value = 0
     try {
       const result = await fetchItem(signal, (bytes, total) => { transfer.value = Math.floor(bytes * 100 / total) })
-      signal.throwIfAborted()
+      if (request === job) signal.throwIfAborted()
       return result
     } finally {
-      request = undefined
-      transfer.value = undefined
+      finishDownload()
     }
   }
   function getCompiler(): WorkerCompiler {
@@ -240,10 +247,24 @@ export function createStudio(inFrame = false) {
       const { components, theme, ...scene } = validateDocument(next)
       return snapshotBundle({ ...artifacts, version: 1, document: structuredClone(scene) })
     }
+    const signal = preparing
     if (warming) await warming
+    signal?.throwIfAborted()
     const active = getCompiler()
     const { default: anime } = await import('../../node_modules/animejs/dist/bundles/anime.esm.min.js?raw')
-    return active.compile(next, { modules: { animejs: anime, ...await native?.playerModules() } })
+    const modules = { animejs: anime, ...await native?.playerModules(signal) }
+    signal?.throwIfAborted()
+    // Studio serializes commands, so only this open can own the compiler.
+    const cancel = () => discard(active)
+    signal?.addEventListener('abort', cancel, { once: true })
+    try {
+      return await active.compile(next, { modules })
+    } catch (error) {
+      signal?.throwIfAborted()
+      throw error
+    } finally {
+      signal?.removeEventListener('abort', cancel)
+    }
   }
 
   async function show(next: StageDocument, keepPosition: boolean, edit?: Edit) {
@@ -258,6 +279,10 @@ export function createStudio(inFrame = false) {
   async function preview(next: StageDocument, keepPosition: boolean, edit?: Edit) {
     const sources = sourceKey(next)
     const result = await compile(next, sources)
+    // Installing the iframe is the first externally visible mutation. After
+    // this boundary finish the switch atomically, even if another is queued.
+    preparing?.throwIfAborted()
+    finishDownload()
     const position = keepPosition && bundle.value && state.value && readPosition(bundle.value.document, state.value, inputs)
     const range = keepPosition && playbackRange.value
     const restoredRange = range && range.end <= (previewDuration(result.document) ?? 0) ? range : null
@@ -270,7 +295,7 @@ export function createStudio(inFrame = false) {
     }
     failures.value = []
     if (!player) {
-      player = await createPlayer(container, result, { trackSceneInputs: true })
+      player = await createStudioPlayer(container, result, { trackSceneInputs: true })
       player.on('sceneInputs', value => {
         inputs = value
         for (const item of inputs) opened.set(item.scene, item.data)
@@ -499,16 +524,20 @@ export function createStudio(inFrame = false) {
     get_state: summary,
     list_catalog: async () => structuredClone(await discover(AbortSignal.timeout(10000))),
     async load_example({ name }) {
-      const example = await download((signal, progress) => loadExample(name, signal, progress, !inFrame))
-      await commit({
-        document: example.document,
-        credits: example.credits,
-        replaceProject: true,
-        example: name,
-        samples: normalizeSamples(example.samples),
-      })
-      // Reuse only locally compiled output for literal edits of this example.
-      opening = { original: example.document, artifacts: loaded! }
+      await download(async (signal, progress) => {
+        const example = await loadExample(name, signal, progress, !inFrame)
+        signal.throwIfAborted()
+        transfer.value = 100
+        await commit({
+          document: example.document,
+          credits: example.credits,
+          replaceProject: true,
+          example: name,
+          samples: normalizeSamples(example.samples),
+        })
+        // Reuse only locally compiled output for literal edits of this example.
+        opening = { original: example.document, artifacts: loaded! }
+      }, true)
     },
     undo: () => travel(past, future, 'No hay cambios que deshacer'),
     redo: () => travel(future, past, 'No hay cambios que rehacer'),
@@ -612,6 +641,23 @@ export function createStudio(inFrame = false) {
   }
 
   async function perform(name: string, args: Args, source: LogEntry['source']) {
+    // Queue file reading with the switch, so a late File read cannot
+    // overwrite a subsequent load. Never accept a File via the control API.
+    if (source === 'user' && name === 'open_file') {
+      await download(async signal => {
+        const data = await projectTask({ kind: 'parse', source: args.file }, signal) as StageDocument & { credits?: unknown }
+        transfer.value = 100
+        const incoming = !inFrame && import.meta.env.VITE_STAGE_3D === '1' &&
+          (data?.components?.Stage3D || data?.components?.Characters || data?.credits)
+          ? await projectTask({ kind: 'native', data }, signal) : undefined
+        if (incoming) (await import('./native3d/bridge.ts')).acceptPrepared(incoming.document)
+        signal.throwIfAborted()
+        const next = incoming?.document ?? editDocument(document.value, 'set_document', { document: data })
+        await commit({ document: next, credits: incoming?.credits, replaceProject: true, samples: normalizeSamples(next.samples) },
+          { name: 'set_document', args: { document: next } })
+      }, true)
+      return { ok: true }
+    }
     // Private UI action. Compose two validated edits in one queue item, with
     // one undo entry and no intermediate project/selection reset.
     if (source === 'user' && name === 'add_stage_3d' && !inFrame && import.meta.env.VITE_STAGE_3D === '1') {
@@ -631,7 +677,7 @@ export function createStudio(inFrame = false) {
       const scenes = doc.scenes.map(s => s.id !== args.scene ? s : {
         ...s, layers: s.layers.map(row => row === layer ? replacement : row),
       })
-      native.validateInspectorEdit(replacement)
+      await native.validateInspectorEdit(replacement)
       await commit({ document: { ...doc, scenes }, live: { scene: args.scene, layer: args.layer, kind: 'native' } })
       return { ok: true }
     }
@@ -669,6 +715,7 @@ export function createStudio(inFrame = false) {
   function execute(name: string, args: Args = {}, source: LogEntry['source'] = 'program', guard?: EditGuard): Promise<unknown> {
     const summary = name === 'edit_stage_3d' || (name === 'update_layer' && args.changes?.props)
       ? { scene: args.scene, layer: args.layer }
+      : name === 'open_file' ? { file: args.file?.name }
       : name === 'set_document' ? { document: args.document?.name } : args
     const entry = reactive<LogEntry>({ id: ++count, source, name, args: summary, done: false })
     const record = () => {
@@ -678,7 +725,9 @@ export function createStudio(inFrame = false) {
     }
     if (guard === undefined) record()
     // Disable edits as soon as a switch is queued, including time spent behind other commands.
-    const openingProject = ['load_example', 'new_document', 'set_document', 'add_block'].includes(name)
+    const switching = ['load_example', 'open_file', 'new_document', 'set_document'].includes(name)
+    if (switching && source === 'user' && preparing) request?.abort()
+    const openingProject = switching || name === 'add_block'
     // Authoring tools sample the acknowledged player clock. A seek is pending
     // from the input event until the isolated player has flushed its new state.
     if (name === 'seek') pendingSeeks.value++
