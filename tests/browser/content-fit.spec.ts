@@ -103,6 +103,31 @@ test('overlapping instances reflow independently after changing a format-specifi
   await expect(siblings).toHaveCount(2)
   await expect(siblings.first()).toHaveCSS('top', '46px')
   await expect(siblings.last()).toHaveCSS('top', '76px')
+  // The same layer sits below two titles with different measured heights.
+  await call(page, 'select', { scene: 'main', layer: 'cta' })
+  const handle = page.locator('.canvas .box.chosen span')
+  await handle.hover()
+  const rect = (await handle.boundingBox())!
+  await page.mouse.down()
+  await page.mouse.move(rect.x + 100, rect.y + 80)
+  await expect(siblings.last()).not.toHaveCSS('top', '76px')
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(siblings.last()).toHaveCSS('top', '76px')
+  await expect(siblings.first()).toHaveCSS('top', '46px')
+  // Reversing the drag to its exact origin also leaves no commit to trigger a reflow.
+  const x = rect.x + rect.width / 2
+  const y = rect.y + rect.height / 2
+  await page.keyboard.down('Alt')
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 50, y + 50)
+  await expect(siblings.last()).not.toHaveCSS('top', '76px')
+  await page.mouse.move(x, y)
+  await page.mouse.up()
+  await page.keyboard.up('Alt')
+  await expect(siblings.first()).toHaveCSS('top', '46px')
+  await expect(siblings.last()).toHaveCSS('top', '76px')
   await call(page, 'update_layer', { scene: 'main', layer: 'title', changes: { width: 50 } })
   const last = frame.locator('[data-layer=title]').last()
   await expect(last).toHaveCSS('width', '50px')
