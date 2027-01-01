@@ -14,6 +14,7 @@ const duration = computed(() => previewDuration(studio.document.value))
 const start = ref(0)
 const end = ref<number>()
 const rangeMenu = ref<HTMLDetailsElement>()
+const destination = ref<HTMLInputElement>()
 const endTime = computed(() => Math.min(end.value ?? Infinity, duration.value ?? 0))
 watch(projectRevision, () => {
   start.value = 0
@@ -42,13 +43,32 @@ function toggleRange() {
   void run('set_playback_range', playbackRange.value ? {} : { start: start.value, end: endTime.value }, projectRevision.value)
 }
 
-function stepFrame(direction: -1 | 1) {
-  const frame = displayedTime.value * 60 / 1000
-  const next = direction === 1 ? Math.floor(frame + 1e-6) + 1 : Math.ceil(frame - 1e-6) - 1
-  const time = Math.min(duration.value ?? 0, Math.max(0, next * 1000 / 60))
+function jumpTo(time: number) {
+  // Queue both commands together against the same project, like frame stepping.
   const project = projectRevision.value
   void run('pause', {}, project)
   void run('seek', { time }, project)
+}
+
+function resetDestination() {
+  const input = destination.value
+  if (!input) return
+  input.value = ''
+  // Snapshot the opening position without replacing a value being typed.
+  input.placeholder = String(Math.round(displayedTime.value))
+}
+
+function goToPlayhead() {
+  const time = destination.value?.valueAsNumber
+  if (time === undefined || !Number.isFinite(time) || time < 0 || !duration.value || time > duration.value) return
+  jumpTo(time)
+  closeRange()
+}
+
+function stepFrame(direction: -1 | 1) {
+  const frame = displayedTime.value * 60 / 1000
+  const next = direction === 1 ? Math.floor(frame + 1e-6) + 1 : Math.ceil(frame - 1e-6) - 1
+  jumpTo(Math.min(duration.value ?? 0, Math.max(0, next * 1000 / 60)))
 }
 
 function closeRange() {
@@ -100,8 +120,14 @@ const seconds = (time: number) => `${(time / 1000).toFixed(1)} s`
     </div>
     <span v-if="!state.duration" class="grow" />
     <details v-if="duration && duration >= 1" ref="rangeMenu" class="preview-range" @keydown.esc.stop="closeRange">
-      <summary :aria-label="t('Tramo de reproducción')" :title="t('Tramo de reproducción')" :class="{ enabled: playbackRange }"><Brackets /></summary>
+      <summary @click="resetDestination" :aria-label="t('Tramo de reproducción')" :title="t('Tramo de reproducción')" :class="{ enabled: playbackRange }"><Brackets /></summary>
       <div class="range-fields">
+        <form class="jump" @submit.prevent="goToPlayhead">
+          <label>{{ t('Cabezal (ms)') }}
+            <input ref="destination" type="number" min="0" :max="duration" step="any" required>
+          </label>
+          <button type="submit">{{ t('Pausar e ir') }}</button>
+        </form>
         <label>{{ t('Inicio (ms)') }} <input type="number" min="0" :max="endTime - 1" :value="start" @change="setPoint('start', ($event.target as HTMLInputElement).valueAsNumber, $event.target as HTMLInputElement)"></label>
         <button type="button" @click="setPoint('start', Math.floor(displayedTime))">{{ t('Inicio en el cabezal') }}</button>
         <label>{{ t('Fin (ms)') }} <input type="number" :min="start + 1" :max="duration" :value="endTime" @change="setPoint('end', ($event.target as HTMLInputElement).valueAsNumber, $event.target as HTMLInputElement)"></label>
@@ -127,6 +153,8 @@ const seconds = (time: number) => `${(time / 1000).toFixed(1)} s`
   right: 6px;
   z-index: 10;
   min-width: max-content;
+  max-height: min(46dvh, 340px);
+  overflow: auto;
   display: grid;
   grid-template-columns: max-content max-content;
   align-items: end;
@@ -137,8 +165,9 @@ const seconds = (time: number) => `${(time / 1000).toFixed(1)} s`
   background: var(--panel);
   box-shadow: 0 4px 14px #0005;
 }
+.jump { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: end }
 .range-fields label { display: grid; gap: 4px }
-.range-fields input { width: 8ch; margin: 0 }
+.range-fields input { width: 12ch; margin: 0 }
 .range-toggle { grid-column: 1 / -1 }
 .range-toggle[aria-pressed=true] { color: var(--accent-text); background: var(--raised) }
 </style>

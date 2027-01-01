@@ -21,7 +21,7 @@ async function tracePresentation() {
   const session = await browser.newBrowserCDPSession()
   const events = []
   const names = new Set([
-    'stage-pointer', 'stage-ready', 'PipelineReporter', 'SendBeginMainFrameToCommit',
+    'stage-pointer', 'stage-ready', 'stage-release', 'PipelineReporter', 'SendBeginMainFrameToCommit',
     'SubmitCompositorFrameToPresentationCompositorFrame',
   ])
   session.on('Tracing.dataCollected', ({ value }) => {
@@ -39,13 +39,17 @@ async function tracePresentation() {
     const frames = []
     const active = new Map()
     const pointers = []
+    const releases = []
+    const reporters = []
     const ready = []
     for (const event of events.sort((a, b) => a.ts - b.ts)) {
       if (event.name === 'stage-pointer') pointers.push(event.ts)
       if (event.name === 'stage-ready') ready.push(event)
+      if (event.name === 'stage-release') releases.push(event.ts)
       if (!event.id2) continue
       const key = `${event.pid}:${event.tid}:${event.id2.local}`
       if (event.name === 'PipelineReporter' && event.ph === 'b') {
+        reporters.push(event)
         if (event.args.frame_reporter?.state === 'STATE_PRESENTED_ALL') active.set(key, { pid: event.pid })
         continue
       }
@@ -62,7 +66,17 @@ async function tracePresentation() {
     }
     const times = []
     let move = 0, call = 0
-    for (const trial of trials) {
+    assert.equal(releases.length, trials.length, 'Incomplete release trace')
+    for (const [i, trial] of trials.entries()) {
+      // Count only renderer pipeline reports started during input. A missed
+      // host rAF slot is not equivalent to a compositor-dropped frame.
+      const pid = ready[call]?.pid
+      trial.framesByState = {}
+      for (const report of reporters) {
+        if (report.pid !== pid || report.ts < pointers[move] || report.ts > releases[i]) continue
+        const state = report.args.frame_reporter?.state ?? 'UNKNOWN'
+        trial.framesByState[state] = (trial.framesByState[state] ?? 0) + 1
+      }
       if (trial.calls === trial.moves) {
         for (let i = 0; i < trial.calls; i++) {
           const mark = ready[call + i]
@@ -121,7 +135,10 @@ try {
           window.trace.moves.push(performance.timeOrigin + e.timeStamp)
         }
       }, true)
-      document.addEventListener('pointerup', () => { window.trace.up = time() }, true)
+      document.addEventListener('pointerup', e => {
+        window.trace.up = time()
+        performance.mark('stage-release', { startTime: e.timeStamp })
+      }, true)
       window.addEventListener('message', ({ source, data }) => {
         if (source !== document.querySelector('.stage iframe')?.contentWindow) return
         const trace = window.trace
@@ -220,6 +237,12 @@ try {
     if (samples.length) stats.allPaintMs = { ...summarize(samples), samples: samples.length }
     const presentation = await stopTrace(trials)
     assert.ok(presentation.length, 'No presented frames matched')
+    stats.framesByState = {}
+    for (const trial of trials) {
+      for (const [state, count] of Object.entries(trial.framesByState)) {
+        stats.framesByState[state] = (stats.framesByState[state] ?? 0) + count
+      }
+    }
     stats.presentationMs = {
       ...summarize([...presentation]),
       samples: presentation.length, expected: trials.length * 8,

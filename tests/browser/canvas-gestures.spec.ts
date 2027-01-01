@@ -161,7 +161,7 @@ test('raw input previews before pointermove and ignores a delayed older sample',
   expect(await position(page)).toEqual({ x: 100, y: 105 })
 })
 
-test('Escape cancels a held drag and leaves the project history unchanged', async ({ page }) => {
+for (const interrupt of ['Escape', 'Window blur']) test(interrupt + ' cancels a held drag and leaves the project history unchanged', async ({ page }) => {
   const point = await points(page)
   const layer = page.frameLocator('.stage iframe').locator('[data-layer=box]')
   const measure = page.locator('.canvas .measure')
@@ -171,7 +171,8 @@ test('Escape cancels a held drag and leaves the project history unchanged', asyn
   await page.mouse.move(...point(270, 185))
   await expect(measure).toBeVisible()
   await expect(layer).not.toHaveCSS('left', '100px')
-  await page.keyboard.press('Escape')
+  if (interrupt === 'Escape') await page.keyboard.press('Escape')
+  else await page.evaluate(() => window.dispatchEvent(new FocusEvent('blur')))
   await expect(measure).toHaveCount(0)
   await expect(layer).toHaveCSS('left', '100px')
   await page.mouse.move(...point(300, 205))

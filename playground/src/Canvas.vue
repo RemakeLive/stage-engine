@@ -267,6 +267,7 @@ async function capture(
     cancel()
   }
   function release() {
+    window.removeEventListener('blur', cancel)
     target.removeEventListener('pointerrawupdate', onMove)
     target.removeEventListener('pointermove', onMove)
     target.removeEventListener('pointerup', onUp)
@@ -308,6 +309,7 @@ async function capture(
   target.addEventListener('pointerup', onUp)
   target.addEventListener('pointercancel', onCancel)
   target.addEventListener('lostpointercapture', onCancel)
+  window.addEventListener('blur', cancel)
   window.addEventListener('keydown', onKey, true)
   gesture = await prepare(valid, project)
   if (!valid()) return
