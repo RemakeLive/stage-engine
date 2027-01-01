@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, cp, rm } from 'node:fs/promises'
 
-const revision = 'b0652430f581c9341cd7e166b99aa5849108a801'
+const revision = 'eb5089e53e64f4d4d629103dedb010f1a846976c'
 await mkdir('.tmp', { recursive: true })
 const cwd = await mkdtemp('.tmp/stage-assets-')
 const run = (cmd, ...args) => execFileSync(cmd, args, { cwd, stdio: 'inherit' })

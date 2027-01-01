@@ -64,3 +64,28 @@ test('a draft reopens on its exact source revision without consulting the publis
   expect(requests).toEqual([])
   expect(await page.evaluate(() => localStorage.getItem('stage-engine:document'))).toBeNull()
 })
+
+test('retrying a failed switch protects code typed in the retained project', async ({ page }) => {
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  await page.getByRole('tab', { name: 'Código' }).click()
+  await page.getByLabel('Archivo', { exact: true }).selectOption('station')
+  await page.route('**/api/v2/overlay-*.bin', (route) => route.abort(), { times: 1 })
+  await page.getByRole('button', { name: 'Proyecto', exact: true }).click()
+  await page.getByRole('button', { name: /Tribuna Sur/ }).click()
+  const retry = page.getByRole('button', { name: 'Reintentar' })
+  await expect(retry).toBeVisible()
+  const field = page.getByLabel('Código fuente')
+  await field.fill('<template>Keep this draft</template>')
+  let prompt = ''
+  page.once('dialog', async (dialog) => {
+    prompt = dialog.message()
+    await dialog.dismiss()
+  })
+  await retry.click()
+  expect(prompt).toContain('sin aplicar')
+  await expect(field).toHaveValue('<template>Keep this draft</template>')
+  page.once('dialog', (dialog) => dialog.accept())
+  await retry.click()
+  await expect(page.locator('input.name')).toHaveValue('Tribuna Sur')
+})

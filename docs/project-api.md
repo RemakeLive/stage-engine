@@ -4,7 +4,7 @@
 
 ## Try a project
 
-Open the [playground](https://remakelive.github.io/stage-engine/). A fresh session starts with a blank project. The editor fetches metadata and previews as you browse. Selecting an item downloads its source or scene data.
+Open the [playground](https://remakelive.github.io/stage-engine/). A fresh session starts with a blank project. Choose **Browse examples** to open the project menu. The editor fetches metadata and previews as you browse. Selecting an item downloads its source or scene data.
 
 | Where | What opens | Try it |
 | --- | --- | --- |
@@ -24,11 +24,11 @@ For a standalone player, choose **Export HTML** and wait for the download before
 
 ## Publish a new example
 
-The [Stage Assets publisher](https://github.com/RemakeLive/stage-assets/blob/b0652430f581c9341cd7e166b99aa5849108a801/docs/project-api.md) owns the sources, previews and [version 2 index](https://remakelive.github.io/stage-assets/api/v2/projects.json). A compatible addition needs only a publisher update.
+The [Stage Assets publisher](https://github.com/RemakeLive/stage-assets/blob/eb5089e53e64f4d4d629103dedb010f1a846976c/docs/project-api.md) owns the sources, previews and [version 2 index](https://remakelive.github.io/stage-assets/api/v2/projects.json). A compatible addition needs only a publisher update.
 
-1. In Stage Assets, follow an existing [project or block](https://github.com/RemakeLive/stage-assets/tree/b0652430f581c9341cd7e166b99aa5849108a801/examples). Choose a stable ID. Preserve it on later edits so saved links still work. Add English and Spanish labels, a thumbnail and the required license notices.
-2. For a Vue project, add `examples/<id>/document.ts`, `examples/previews/<id>.jpg` and an entry in the [publisher catalog](https://github.com/RemakeLive/stage-assets/blob/b0652430f581c9341cd7e166b99aa5849108a801/examples/catalog.mjs). Supply English and Spanish categories and descriptions. The [thumbnail helper](https://github.com/RemakeLive/stage-assets/blob/b0652430f581c9341cd7e166b99aa5849108a801/docs/project-api.md#refresh-thumbnails) can render the JPEG using a local Stage Engine build.
-3. Review Vue source, dependencies, embedded media and sample signal data. Run `node scripts/example-api.mjs --inspect` in Stage Assets to see the SHA-256 digests of the decoded payloads. Update only the reviewed entries in [`examples/reviewed.json`](https://github.com/RemakeLive/stage-assets/blob/b0652430f581c9341cd7e166b99aa5849108a801/examples/reviewed.json). Test the generated files against the editor as described below.
+1. In Stage Assets, follow an existing [project or block](https://github.com/RemakeLive/stage-assets/tree/eb5089e53e64f4d4d629103dedb010f1a846976c/examples). Choose a stable ID. Preserve it on later edits so saved links still work. Add English and Spanish labels, a thumbnail and the required license notices.
+2. For a Vue project, add `examples/<id>/document.ts`, `examples/previews/<id>.jpg` and an entry in the [publisher catalog](https://github.com/RemakeLive/stage-assets/blob/eb5089e53e64f4d4d629103dedb010f1a846976c/examples/catalog.mjs). Supply English and Spanish categories and descriptions. The [thumbnail helper](https://github.com/RemakeLive/stage-assets/blob/eb5089e53e64f4d4d629103dedb010f1a846976c/docs/project-api.md#refresh-thumbnails) can render the JPEG using a local Stage Engine build.
+3. Review Vue source, dependencies, embedded media and sample signal data. Run `node scripts/example-api.mjs --inspect` in Stage Assets to see the SHA-256 digests of the decoded payloads. Update only the reviewed entries in [`examples/reviewed.json`](https://github.com/RemakeLive/stage-assets/blob/eb5089e53e64f4d4d629103dedb010f1a846976c/examples/reviewed.json). Test the generated files against the editor as described below.
 4. After Stage Assets publishes and caches refresh, find the new entry in the menu. Share a Vue project as `/stage-engine/#<id>` or a Stage 3D project as `/stage-engine/stage-3d/?project=<id>`.
 
 From a Stage Assets checkout, build both API versions with Node 24 and Bun 1.4.4.

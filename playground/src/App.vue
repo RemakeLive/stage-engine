@@ -50,6 +50,10 @@ const menu = ref(false)
 const help = ref<HTMLDialogElement>()
 const projectButton = ref<HTMLButtonElement>()
 const { currentExample } = studio
+function browseExamples() {
+  menu.value = true
+  projectButton.value?.focus()
+}
 function closeProject() {
   if (!menu.value) return
   menu.value = false
@@ -134,6 +138,11 @@ function openLibrary() {
 }
 async function example(name: string) {
   closeProject()
+  if (hasDrafts.value) {
+    // Embedded editors run in an opaque frame without permission for modal dialogs.
+    if (embedded) return say('Aplica o descarta tus cambios de código antes de abrir un ejemplo.')
+    if (!window.confirm(t('¿Descartar los cambios de código sin aplicar y abrir el ejemplo?'))) return
+  }
   retry.value = ''
   if (!await run('load_example', { name })) {
     if (error.value) retry.value = name
@@ -395,8 +404,8 @@ onBeforeUnmount(() => {
     <header class="top">
       <h1><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 8h20v5H2zM6 14.5h24v5H6zM2 21h14v5H2z" /></svg><span>Stage Engine</span></h1>
       <div class="project" @focusout="onProjectBlur">
-        <button ref="projectButton" :aria-expanded="menu" aria-controls="project-menu" :aria-label="t('Proyecto')" @click="menu = !menu"><FolderOpen /><span>{{ t('Proyecto') }}</span><ChevronDown /></button>
-        <div v-if="menu" id="project-menu" class="menu">
+        <button ref="projectButton" :disabled="loadingProject" :aria-expanded="menu" aria-controls="project-menu" :aria-label="t('Proyecto')" @click="menu = !menu"><FolderOpen /><span>{{ t('Proyecto') }}</span><ChevronDown /></button>
+        <div v-if="menu" :inert="loadingProject" id="project-menu" class="menu">
           <div class="file-actions">
             <button @click="create"><FilePlus2 />{{ t('Documento nuevo') }}</button>
             <button @click="upload!.click()"><FolderOpen />{{ t('Abrir un archivo JSON') }}</button>
@@ -432,8 +441,8 @@ onBeforeUnmount(() => {
     </aside>
 
     <main id="canvas-panel" :aria-busy="loadingProject || busy">
-      <Canvas :inert="loadingProject" v-model:wide="wide" :studio="studio" @library="openLibrary" />
-      <p v-if="error || failures.length" role="alert"><span>{{ [error, ...failures].filter(Boolean).join('\n') }}</span><button v-if="retry && error" @click="example(retry)">{{ locale === 'es' ? 'Reintentar' : 'Retry' }}</button><button class="icon" :aria-label="t('Cerrar el aviso')" @click="error = ''; failures = []"><X /></button></p>
+      <Canvas :inert="loadingProject" v-model:wide="wide" :studio="studio" :show-examples="showExamples" @examples="browseExamples" @library="openLibrary" />
+      <p v-if="error || failures.length" role="alert"><span>{{ [error, ...failures].filter(Boolean).join('\n') }}</span><button v-if="retry && error" :disabled="loadingProject" @click="example(retry)">{{ locale === 'es' ? 'Reintentar' : 'Retry' }}</button><button class="icon" :aria-label="t('Cerrar el aviso')" @click="error = ''; failures = []"><X /></button></p>
     </main>
     <div v-if="studio.transfer.value !== undefined" class="catalog-transfer">
       <progress :value="studio.transfer.value" max="100" :aria-label="t('Cargando proyecto…')" />

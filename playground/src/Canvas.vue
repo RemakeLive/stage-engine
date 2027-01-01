@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { t, type Message } from './i18n.ts'
-import { ChevronDown, Grid3X3, Hand, Ratio, Magnet, Maximize, Minimize, Minus, Plus, ScanLine } from '@lucide/vue'
+import { FolderOpen, ChevronDown, Grid3X3, Hand, Ratio, Magnet, Maximize, Minimize, Minus, Plus, ScanLine } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { Layer } from '../../src/index.ts'
 import { pick, type Hit } from './pick.ts'
 import { labelOf } from './colors.ts'
 import type { Studio } from './studio.ts'
 
-const { studio } = defineProps<{ studio: Studio }>()
-const emit = defineEmits<{ library: [] }>()
+const { studio, showExamples } = defineProps<{ studio: Studio; showExamples: boolean }>()
+const emit = defineEmits<{ library: []; examples: [] }>()
 const { layout: document, selection, run, state, locked, place, bundle, loading, projectRevision } = studio
 const area = ref<HTMLElement>()
 const viewport = ref<HTMLElement>()
@@ -481,7 +481,11 @@ const handles: Array<[string, number, number]> = [['nw', -1, -1], ['n', 0, -1], 
       <div class="canvas" :class="[document.background ? '' : backdrop, { moving: moved }]" :style="{ width: `${document.width * scale}px`, height: `${document.height * scale}px` }" @pointerdown.self="run('select', { scene: selection.scene })">
         <div ref="stage" class="stage" :class="{ movable: hover || moved }" @pointerdown="drag($event)" @pointermove="inspect" @pointerleave="clearHover" />
         <div v-if="grid" class="gridlines" /><div v-if="safe" class="safe" />
-        <div v-if="bundle && scene && !scene.layers.length" class="empty"><p>{{ t('Escena vacía') }}</p><button @click="emit('library')"><Plus />{{ t('Añadir un bloque') }}</button></div>
+        <div v-if="bundle && scene && !scene.layers.length" class="empty">
+          <p>{{ t('Escena vacía') }}</p>
+          <button v-if="showExamples" @click="emit('examples')"><FolderOpen />{{ t('Explorar ejemplos') }}</button>
+          <button @click="emit('library')"><Plus />{{ t('Añadir un bloque') }}</button>
+        </div>
         <template v-if="scene && (!state?.playing || selection.layer)">
           <div v-for="item in boxes" :key="item.layer.id" class="box" :class="{ chosen: item.chosen, locked: item.locked }" :aria-label="item.chosen ? t('Mover la capa') : undefined" :style="styleOf(item)">
             <span @pointerdown="drag($event, item.layer)">{{ item.layer.name ?? item.layer.id }}</span>

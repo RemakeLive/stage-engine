@@ -34,7 +34,9 @@ test('an empty first launch needs no catalog or compiler; saved Vue reopens inde
   await page.waitForFunction(() => 'stageControl' in window)
   expect(requests).toEqual([])
   expect(binaries).toEqual([])
-  await page.goto('/#animation')
+  await page.getByRole('button', { name: 'Explorar ejemplos' }).press('Enter')
+  await expect(page.getByRole('button', { name: 'Proyecto', exact: true })).toBeFocused()
+  await page.getByRole('button', { name: /Onda Corta/ }).click()
   await expect(stage(page).locator('h1')).toHaveText('OndaCorta')
   await page.waitForFunction(() => 'stageControl' in window)
   await page.evaluate(async () => {

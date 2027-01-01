@@ -30,6 +30,7 @@ test('a failed project switch clears progress and keeps the previous project', a
   await page.getByRole('button', { name: /Yoru/ }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Cargando proyecto…' })).toBeVisible()
   await expect(exportButton).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Proyecto', exact: true })).toBeDisabled()
   await expect(page.getByLabel('Nombre del proyecto')).toBeDisabled()
   await expect(page.locator('.side .panel')).toHaveAttribute('inert', '')
   // The tab strip is navigation, not a document edit.
