@@ -46,7 +46,7 @@ export async function importProject(input: unknown) {
 }
 
 export function catalogProject(input: unknown, entry: Project, title: string) {
-  return importProject(catalogDocument(input, entry.duration, title, source, entry.format, entry.credits))
+  return importProject(catalogDocument(input, entry.duration, title, source, entry.format, entry.credits, entry.layerName))
 }
 
 export function readFileProject(input: StageDocument & { credits?: unknown }) {

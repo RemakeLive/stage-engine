@@ -31,13 +31,20 @@ async function transaction<T>(mode: IDBTransactionMode, start: (store: IDBObject
     tx.onabort = () => reject(tx.error)
     const request = start(tx.objectStore(table))
     tx.oncomplete = () => resolve(request.result)
+    // On pagehide Chromium can tear down the page before dispatching the
+    // request's success event. Request commit while the page is still alive.
+    if (mode === 'readwrite') tx.commit?.()
   })
 }
 
-export async function writeLarge(json: string) {
+export async function writeLarge(json: string, previous?: string | null) {
   const key = prefix + crypto.randomUUID()
   const writing = transaction('readwrite', store => store.add(json, key))
-  try { sessionStorage.setItem(journal, key) } catch { /* Commit still works when session storage is blocked. */ }
+  // Keep the previous revision for the same conflict check as a normal save.
+  // If the old inline snapshot does not fit, prefer a tab-local recovery.
+  try { sessionStorage.setItem(journal, JSON.stringify({ key, previous })) } catch {
+    try { sessionStorage.setItem(journal, key) } catch { /* Session storage is blocked. */ }
+  }
   await writing
   return key
 }
@@ -53,14 +60,24 @@ export async function readSnapshot(value: string) {
   return json
 }
 
-// Recover a write that committed while the old page was unloading. Keep it
-// tab-local until a deliberate save to avoid overwriting a concurrent tab.
-export async function recoverWrite() {
+// A page can unload after its transaction commits but before oncomplete
+// updates the pointer. Never replace a newer revision saved by another tab.
+export async function recoverWrite(storage: string) {
   try {
-    const key = sessionStorage.getItem(journal)
-    if (key?.startsWith(prefix)) {
+    const pending = sessionStorage.getItem(journal)
+    if (!pending) return
+    const { key, previous } = pending.startsWith(prefix) ? { key: pending } : JSON.parse(pending)
+    if (typeof key === 'string' && key.startsWith(prefix)) {
       const json = await readSnapshot(key)
-      sessionStorage.setItem('stage-engine:document', key)
+      const shared = localStorage.getItem(storage)
+      const tab = sessionStorage.getItem(storage)
+      if (tab === null && (previous === shared || key === shared)) {
+        localStorage.setItem(storage, key)
+        if (shared !== key) discardSnapshot(shared)
+      } else {
+        sessionStorage.setItem(storage, key)
+        if (tab !== key && tab !== shared) discardSnapshot(tab)
+      }
       committed()
       return json
     }

@@ -5,8 +5,8 @@ import { authoringProject } from './scene-authoring.ts'
 
 import { catalogDocument } from './catalog-document.ts'
 
-export function fromCatalog(value: unknown, duration: number, title: string, format?: 'models-v2', credits?: unknown) {
-  return openProject(catalogDocument(value, duration, title, adapter, format, credits))
+export function fromCatalog(value: unknown, duration: number, title: string, format?: 'models-v2', credits?: unknown, layerName?: string) {
+  return openProject(catalogDocument(value, duration, title, adapter, format, credits, layerName))
 }
 
 // Legacy Stage Assets downloads carry attribution outside the core schema.

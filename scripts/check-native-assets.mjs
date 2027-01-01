@@ -6,19 +6,31 @@ import { pathToFileURL } from 'node:url'
 import { chromium, expect as check } from '@playwright/test'
 import { preview } from 'vite'
 
-// Two triangles share a material name but have separate slots.
+// Duplicate material and clip names force the editor to preserve slot and
+// animation indices. Clip 0 slides sideways, clip 1 lifts the same card.
 function card(uri) {
   const bin = Buffer.from(new Float32Array([
     -1, 0, 0, 1, 0, 0, 1, 2, 0,
     -1, 0, 0, 1, 2, 0, -1, 2, 0,
+    0, 2,
+    0, 0, 0, 1, 0, 0,
+    0, 0, 0, 0, 1.5, 0,
   ]).buffer)
   const data = JSON.stringify({
-    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name: 'Card' }],
     meshes: [{ primitives: [0, 1].map(material => ({ material, attributes: { POSITION: material } })) }],
     materials: [0, 1].map(() => ({ name: 'Paper', doubleSided: true, pbrMetallicRoughness: { metallicFactor: 0 } })),
     buffers: [{ byteLength: bin.length, uri }], bufferViews: [{ buffer: 0, byteLength: bin.length }],
-    accessors: [0, 36].map(byteOffset => ({
-      bufferView: 0, byteOffset, count: 3, componentType: 5126, type: 'VEC3', min: [-1, 0, 0], max: [1, 2, 0],
+    accessors: [
+      ...[0, 36].map(byteOffset => ({
+        bufferView: 0, byteOffset, count: 3, componentType: 5126, type: 'VEC3', min: [-1, 0, 0], max: [1, 2, 0],
+      })),
+      { bufferView: 0, byteOffset: 72, count: 2, componentType: 5126, type: 'SCALAR', min: [0], max: [2] },
+      ...[80, 104].map(byteOffset => ({ bufferView: 0, byteOffset, count: 2, componentType: 5126, type: 'VEC3' })),
+    ],
+    animations: [3, 4].map(output => ({
+      name: 'Paper', samplers: [{ input: 2, output }],
+      channels: [{ sampler: 0, target: { node: 0, path: 'translation' } }],
     })),
   })
   const json = Buffer.from(data.padEnd(Math.ceil(data.length / 4) * 4))
@@ -50,11 +62,12 @@ try {
   await studio()
   await page.close()
   await offline()
+  await largeProjectReload()
   page = await studioPage(true)
   await mobile()
   await page.close()
   assert.deepEqual(errors, [])
-  console.log('Native GLB, materials, actors, keys, mobile and offline export passed')
+  console.log('Native GLB clips, materials, actors, keys, mobile and offline export passed')
 } catch (error) {
   if (page && !page.isClosed()) {
     await page.screenshot({ path: out + 'failure.png' })
@@ -79,6 +92,46 @@ async function studioPage(mobile) {
   await tab.goto(base)
   await tab.waitForFunction(() => !!window.stageControl)
   return tab
+}
+
+// Locate the red triangle in normalized viewport pixels. The minimum area
+// excludes the red gizmo handle when the model itself is absent.
+function cardRow(canvas) {
+  return canvas.evaluate(surface => {
+    const ctx = document.createElement('canvas').getContext('2d')
+    ctx.drawImage(surface, 0, 0, 256, 144)
+    const pixels = ctx.getImageData(128, 0, 128, 144).data
+    let total = 0, count = 0
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] > 100 && pixels[i + 1] < 20 && pixels[i + 2] < 20) {
+        total += Math.floor(i / (4 * 128))
+        count++
+      }
+    }
+    return count > 60 ? total / count : Infinity
+  })
+}
+
+async function animateModel({ field, input, button, timeline, props }) {
+  const clip = field('GLB clip')
+  await expect(clip.locator('option')).toHaveCount(3)
+  await expect(clip).toHaveValue('')
+  const height = () => cardRow(page.locator('canvas.native-surface'))
+  await expect.poll(height).toBeLessThan(144)
+  const rest = await height()
+  await clip.selectOption('1')
+  await input('Rate (×)', 1.5)
+  await input('Phase (ms)', 125)
+  await timeline.fill('750')
+  await expect.poll(height).toBeLessThan(rest - 10)
+  // Reversing at 750 ms keeps the local pose at 1250 ms by rebasing phase.
+  await button('Reverse').click()
+  const reversed = { clip: 1, enabled: true, loop: true, rate: -1.5, phaseMs: 2375 }
+  await expect.poll(async () => (await props()).objects[1].animation).toEqual(reversed)
+  await page.screenshot({ path: out + 'animation.png' })
+  await timeline.fill('0')
+  await expect(timeline).toHaveValue('0')
+  return reversed
 }
 
 async function studio() {
@@ -128,12 +181,15 @@ async function studio() {
   await expect.poll(async () => (await props()).objects[1].materialOverrides?.slots)
     .toEqual({ 'material:1': { color: '#ff0000', roughness: .35 } })
   await page.screenshot({ path: out + 'materials.png' })
+  const animation = await animateModel({ field, input, button, timeline, props })
   await button('Duplicate object').click()
   await selection('model-2')
+  await field('GLB clip').selectOption('0')
   await material.selectOption('material:1')
   await input('Roughness', .8)
   const models = (await props()).objects.filter(o => o.kind === 'model')
   assert.deepEqual(models.map(o => o.materialOverrides.slots['material:1'].roughness), [.35, .8])
+  assert.deepEqual(models.map(o => o.animation), [animation, { clip: 0, enabled: true, loop: true, rate: 1, phaseMs: 0 }])
   assert(models.every(o => o.glb === bytes.toString('base64')))
   await page.locator('.item').filter({ has: page.locator('[data-node="model-2"]') }).getByLabel(/^Hide /).click()
   await expect.poll(async () => (await props()).objects.at(-1).visible).toBe(false)
@@ -198,6 +254,13 @@ async function studio() {
   await page.locator('[data-node="model"]').click()
   await material.selectOption('material:1')
   await expect(field('Base color')).toHaveValue('#ff0000')
+  await expect(field('GLB clip')).toHaveValue('1')
+  await expect(field('Phase (ms)')).toHaveValue(String(animation.phaseMs))
+  await expect(field('Rate (×)')).toHaveValue(String(animation.rate))
+  await button('Reset to bind pose').click()
+  await expect.poll(async () => (await props()).objects[1].animation).toBeUndefined()
+  await button('Undo').click()
+  await expect.poll(snapshot).toEqual(saved)
   await download('Export HTML', 'scene.html')
 }
 
@@ -208,24 +271,20 @@ async function offline() {
   exported.on('request', r => { if (/^https?:/.test(r.url())) requests.push(r.url()) })
   await exported.goto(pathToFileURL(out + 'scene.html').href)
   await exported.waitForFunction(() => !!window.stage)
-  await exported.evaluate(async () => {
-    window.stage.pause()
-    window.stage.seek(1500)
-    await window.stage.whenRendered()
-  })
   await expect(exported.locator('iframe')).toHaveAttribute('sandbox', 'allow-scripts')
-  const red = await exported.frameLocator('iframe').locator('canvas').evaluate(surface => {
-    const ctx = document.createElement('canvas').getContext('2d')
-    ctx.drawImage(surface, 0, 0, 256, 144)
-    const pixels = ctx.getImageData(128, 0, 128, 144).data
-    let count = 0
-    for (let i = 0; i < pixels.length; i += 4) {
-      if (pixels[i] > 100 && pixels[i + 1] < 20 && pixels[i + 2] < 20) count++
-    }
-    return count
-  })
+  async function seek(time) {
+    await exported.evaluate(async t => {
+      window.stage.pause()
+      window.stage.seek(t)
+      await window.stage.whenRendered()
+    }, time)
+    const row = await cardRow(exported.frameLocator('iframe').locator('canvas'))
+    assert(Number.isFinite(row), 'Expected the red GLB triangle in the exported frame')
+    return row
+  }
+  const lifted = await seek(750)
+  assert(await seek(1500) > lifted + 10, 'Reversed clip must lower the card as the scene advances')
   await exported.screenshot({ path: out + 'offline.png' })
-  assert(red > 60, 'Expected the red GLB triangle on the right')
   assert.deepEqual(requests, [])
   await exported.close()
 }
@@ -254,7 +313,7 @@ async function mobile() {
     ...actor, look: { ...actor.look, rig: 'R15' }, cues: [{ at: 0, play: 'Saludo' }, actor.cues[1]],
   })
   await page.getByText('Apariencia', { exact: true }).tap()
-  const shape = page.getByLabel('Complexión', { exact: true })
+  const shape = page.getByRole('combobox', { name: 'Complexión' })
   await expect(shape).toHaveValue('slender')
   await shape.selectOption('tall')
   await page.getByLabel('Camiseta', { exact: true }).fill('#928aba')
@@ -266,4 +325,29 @@ async function mobile() {
   await page.screenshot({ path: out + 'mobile.png' })
   await panel('Lienzo').tap()
   await expect(page.locator('.native-workspace')).toHaveAttribute('data-selection', 'actor')
+}
+
+async function largeProjectReload() {
+  const tab = await studioPage(false)
+  try {
+    // Cross the large snapshot threshold without a remote project or a GPU.
+    await tab.evaluate(() => window.stageControl.execute('set_document', { document: {
+      version: 1, name: 'Previous revision', width: 500, height: 300, components: {},
+      styles: '/*' + 'x'.repeat(5.5 * 1024 * 1024) + '*/',
+      scenes: [{ id: 'main', start: 'load', layers: [] }],
+    } }))
+    await tab.waitForFunction(() => localStorage.getItem('stage-engine:document')?.startsWith('stage:idb:'))
+    await tab.evaluate(() => window.stageControl.execute('update_document', { changes: { name: 'Latest revision' } }))
+    // Reload before the debounce timer fires, with no await between the edit
+    // acknowledgement and navigation. A second reload checks pointer recovery.
+    for (let i = 0; i < 2; i++) {
+      await tab.reload()
+      await tab.waitForFunction(() => !!window.stageControl)
+      const name = await tab.evaluate(async () => (await window.stageControl.execute('get_document')).name)
+      assert.equal(name, 'Latest revision')
+      assert.equal(await tab.evaluate(() => sessionStorage.getItem('stage-engine:document')), null)
+    }
+  } finally {
+    await tab.close()
+  }
 }

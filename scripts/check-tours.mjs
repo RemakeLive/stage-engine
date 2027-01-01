@@ -128,6 +128,7 @@ async function testTour(item, mobile, reload) {
       expected.objects[0].name = edit
       for (const shot of expected.shots) shot.fov ??= 32
       assert.deepEqual(saved.credits, original.credits)
+      assert.equal(saved.scenes[0].layers[0].name, original.scenes[0].layers[0].name)
       assert.deepEqual(Object.keys(props).sort(), Object.keys(expected).sort())
       for (const field of Object.keys(expected)) {
         assert.equal(JSON.stringify(props[field]) === JSON.stringify(expected[field]) ||

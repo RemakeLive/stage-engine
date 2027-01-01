@@ -38,6 +38,7 @@ interface ViewportCallbacks {
 export interface NativeViewport {
   update(props: AuthoringProps, time: number, id: string | undefined, options: ViewportOptions): void
   modelMaterials(id: string): ReturnType<Show['modelMaterials']>
+  modelAnimations(id: string): ReturnType<Show['modelAnimations']>
   resetView(): void
   frame(): void
   cancel(): void
@@ -51,7 +52,7 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
   try { world = createWorld(canvas) }
   catch (error) {
     callbacks.error(error instanceof Error ? error.message : 'WebGL 2 unavailable')
-    return { update() {}, modelMaterials() { return undefined }, resetView() {}, frame() {}, cancel() {}, dispose() {} }
+    return { update() {}, modelMaterials() { return undefined }, modelAnimations() { return undefined }, resetView() {}, frame() {}, cancel() {}, dispose() {} }
   }
   let { camera, renderer } = world
   let scene: ReturnType<typeof liveScene>
@@ -321,6 +322,7 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
   return {
     update, frame, cancel,
     modelMaterials(id) { return show?.modelMaterials(id) },
+    modelAnimations(id) { return show?.modelAnimations(id) },
     resetView() { cancel(); setFreeView(false) },
     dispose() {
       if (disposed) return

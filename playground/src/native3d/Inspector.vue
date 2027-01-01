@@ -4,8 +4,10 @@ import { ChevronDown, ChevronLeft, ChevronRight, Copy, DiamondMinus, DiamondPlus
 import { actorPose, camera, descendants, duplicate, editable, marks, maxActors, maxLights, maxObjects,
   pose, replace, setShot, title, toggleKey, transform,
   type Item, type Key, type Model, type Particle, type Shot, type Transform, type Vec3 } from './model.ts'
+import type { ModelClip } from '../../../extensions/stage-characters/src/rig/animation-data.ts'
 import type { Materials } from './runtime.ts'
 import ActorOptions from './ActorOptions.vue'
+const ModelAnimationInspector = defineAsyncComponent(() => import('../../../extensions/stage-characters/src/ModelAnimationInspector.vue'))
 const MaterialInspector = defineAsyncComponent(() => import('../../../extensions/stage-characters/src/MaterialInspector.vue'))
 
 const props = defineProps<{ model: Model; id: string; time: number; autoKey: boolean; es: boolean; disabled: boolean }>()
@@ -14,6 +16,8 @@ const l = (es: string, en: string) => props.es ? es : en
 const item = computed(() => props.model.objects.find(o => o.id === props.id))
 const actor = computed(() => props.model.actors.find(a => a.id === props.id))
 const modelMaterials = inject<(id: string) => Materials | undefined>('nativeModelMaterials')
+const modelClips = inject<(id: string) => ModelClip[] | undefined>('nativeModelClips')
+const clips = computed(() => item.value?.kind === 'model' ? modelClips?.(item.value.id) : undefined)
 const surface = computed(() => item.value?.kind === 'model' ? modelMaterials?.(item.value.id) : undefined)
 const children = computed(() => descendants(props.model, props.id))
 const groups = computed(() => props.model.objects.filter(o => o.kind === 'group' && !children.value.has(o.id)))
@@ -71,6 +75,7 @@ function patch(changes: Partial<Item>) {
   const updated = { ...item.value!, ...changes }
   if (!updated.parent) delete updated.parent
   if (!updated.name) delete updated.name
+  if (!updated.animation) delete updated.animation
   if (!updated.materialOverrides) delete updated.materialOverrides
   emit('edit', replace(props.model, updated))
 }
@@ -194,6 +199,8 @@ function onEnter(event: KeyboardEvent) {
     <ActorOptions v-if="actor" :model="model" :actor="actor" :time="time" :disabled="disabled" :es="es"
       @edit="emit('edit', $event)" @error="emit('error', $event)" />
     <fieldset v-else-if="item?.kind === 'model'" :disabled="disabled">
+      <ModelAnimationInspector v-if="clips?.length" :key="'clip-' + item.id" :clips="clips" :es="es"
+        :animation="item.animation" :time="time" @change="patch({ animation: $event })" />
       <MaterialInspector v-if="surface" :key="item.id" :slots="surface.slots" :preview="surface.preview"
         :es="es" :overrides="item.materialOverrides" @change="patch({ materialOverrides: $event })" />
       <p v-else class="hint">{{ l('Cargando materiales…', 'Loading materials…') }}</p>

@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { locale } from './i18n.ts'
-import { MAX_MODEL_PHASE_MS, modelTimeMs, type ModelAnimation, type ModelClip } from './rig/model-animation.ts'
+import { MAX_MODEL_PHASE_MS, modelTimeMs, type ModelAnimation, type ModelClip } from './rig/animation-data.ts'
 
-const props = defineProps<{ clips: readonly ModelClip[]; animation?: ModelAnimation; time: number }>()
+const props = defineProps<{ es: boolean; clips: readonly ModelClip[]; animation?: ModelAnimation; time: number }>()
 const emit = defineEmits<{ change: [value: ModelAnimation | undefined] }>()
-const l = (es: string, en: string) => (locale.value === 'es' ? es : en)
+const l = (es: string, en: string) => (props.es ? es : en)
 const clip = computed(() => props.clips.find(c => c.index === props.animation?.clip))
 const phaseWarning = ref(false)
 let resumeRate = 1

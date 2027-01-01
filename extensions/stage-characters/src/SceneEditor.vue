@@ -650,7 +650,7 @@ function pointerUp(event: PointerEvent) {
         <label class="field">{{ l('Nombre','Name') }}<input :value="selectedObject.name ?? selectedObject.id" maxlength="100" @change="remember();selectedObject.name=($event.target as HTMLInputElement).value"></label>
         <label class="field">{{ l('Grupo padre','Parent group') }}<select :value="selectedObject.parent ?? ''" @change="setParent"><option value="">{{ l('Raíz','Root') }}</option><option v-for="item in parentChoices" :key="item.id" :value="item.id">{{ item.name ?? item.id }}</option></select></label>
         <div class="row-actions"><button @click="remember();selectedObject.visible=selectedObject.visible===false"><EyeOff v-if="selectedObject.visible===false"/><Eye v-else/>{{ l('Visibilidad','Visibility') }}</button><button @click="duplicateObject"><Copy/>{{ l('Duplicar','Duplicate') }}</button></div>
-        <ModelAnimationInspector v-if="modelClips?.length" :key="'animation-' + selectedObject.id"
+        <ModelAnimationInspector v-if="modelClips?.length" :es="locale === 'es'" :key="'animation-' + selectedObject.id"
           :clips="modelClips" :animation="selectedObject.animation" :time="time" @change="editAnimation" />
         <MaterialInspector v-if="surface" :es="locale === 'es'" :key="selectedObject.id" :slots="surface.slots" :preview="surface.preview"
           :overrides="selectedObject.materialOverrides" @change="editMaterials" />

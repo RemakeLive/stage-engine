@@ -1,3 +1,4 @@
+import { modelClips, validateModelAnimation, type AnimationSource } from './rig/model-animation.ts'
 import { decodeGLB, encodeGLB, type SceneObject } from './rig/compositor.ts'
 import { materialSlots, validateOverrides, type MaterialOverrides } from './rig/model-materials.ts'
 
@@ -115,7 +116,7 @@ function inspect(data: ArrayBuffer) {
     }
   }
   return {
-    pixels, samples, nodes: nodes.length, slots: materialSlots(gltf),
+    pixels, samples, nodes: nodes.length, slots: materialSlots(gltf), clips: modelClips(gltf as AnimationSource),
     names: new Set(gltf.materials?.map(m => m.name)),
   }
 }
@@ -178,6 +179,10 @@ export function assetBudget() {
       const encoded = item.glb!
       const cached = assets.get(encoded)?.value
       const info: Info = typeof cached === 'object' ? cached : inspect(decodeGLB(encoded))
+      if (item.animation !== undefined) {
+        check(!item.voxel)
+        validateModelAnimation(item.animation, info.clips)
+      }
       pixels += info.pixels
       samples += info.samples
       nodes += info.nodes

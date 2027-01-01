@@ -618,7 +618,7 @@ export function createStudio(inFrame = false) {
         ...s, layers: s.layers.map(row => row === layer ? replacement : row),
       })
       const next = validateDocument({ ...doc, scenes })
-      native.readModel(replacement)
+      await native.checkNativeLayers(next)
       await commit({ document: next, live: { scene: args.scene, layer: args.layer, kind: 'props' } })
       return { ok: true }
     }

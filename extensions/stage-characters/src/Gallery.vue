@@ -47,7 +47,7 @@ async function start(id: string | null) {
     ])
     signal.throwIfAborted()
     if (!('editor' in entry) || entry.editor !== 'stage-3d') throw Error()
-    const project = reader.fromCatalog(data, entry.duration, entry.title[locale.value], entry.format, entry.credits)
+    const project = reader.fromCatalog(data, entry.duration, entry.title[locale.value], entry.format, entry.credits, entry.layerName)
     signal.throwIfAborted()
     editor.value = component.default
     active.value = project

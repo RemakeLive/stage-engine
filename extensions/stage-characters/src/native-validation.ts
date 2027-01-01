@@ -109,8 +109,8 @@ export function validateNativeProps(value: unknown, duration: number) {
   const objects = new Map(props.objects?.map(o => [o.id, o]))
   for (const item of objects.values()) {
     fields(item, ['kind', 'id', 'name', 'position', 'parent', 'rotation', 'scale', 'visible', 'color', 'intensity',
-      'keys', 'particle', 'material', 'glb', 'materialOverrides', 'voxel'])
-    check(item.id !== '@world' && item.parent !== '' && (item.kind === 'model' || item.glb === undefined))
+      'keys', 'particle', 'material', 'glb', 'materialOverrides', 'voxel', 'animation'])
+    check(item.id !== '@world' && item.parent !== '' && (item.kind === 'model' || (item.glb === undefined && item.animation === undefined)))
     if (item.kind === 'light') check(++lights <= 8)
     if (item.particle !== undefined) {
       check(item.kind === 'particles')

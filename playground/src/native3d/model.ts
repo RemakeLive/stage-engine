@@ -1,3 +1,4 @@
+import type { ModelAnimation } from '../../../extensions/stage-characters/src/rig/animation-data.ts'
 import type { MaterialOverrides } from '../../../extensions/stage-characters/src/rig/material-data.ts'
 
 // Data only. The optional runtime validates advanced layers. Studio never
@@ -13,7 +14,7 @@ export type Item = {
   id: string; kind: Kind; name?: string; parent?: string; visible?: boolean
   position: Vec3; rotation?: Vec3; scale?: Vec3; keys?: Key[]
   color?: string; intensity?: number; particle?: Particle
-  glb?: string; materialOverrides?: MaterialOverrides
+  glb?: string; materialOverrides?: MaterialOverrides; animation?: ModelAnimation
   material?: { roughness?: number; metalness?: number; opacity?: number; emissive?: string; emissiveIntensity?: number }
 }
 export type ActorPose = { at: number; x: number; y?: number; z?: number; yaw?: number }

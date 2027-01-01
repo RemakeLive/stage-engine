@@ -45,7 +45,7 @@ export function checkCredits(value: unknown) {
 // Both entry points consume the same data envelope. The trusted adapter comes
 // from the application. No component, URL, module or shader is taken from it.
 export function catalogDocument(value: unknown, duration: number, title: string, adapter: string,
-  format?: 'models-v2', credits?: unknown) {
+  format?: 'models-v2', credits?: unknown, layerName?: string) {
   const data = value as Record<string, unknown>
   const raw = data?.props as Record<string, unknown>
   const extended = format === 'models-v2'
@@ -78,7 +78,7 @@ export function catalogDocument(value: unknown, duration: number, title: string,
     components: { Characters: { source: adapter } },
     scenes: [{
       id: 'main', start: 'load', loop: true, duration,
-      layers: [{ id: 'characters', component: 'Characters', props }],
+      layers: [{ id: 'characters', component: 'Characters', ...(layerName && { name: layerName }), props }],
     }],
   }
 }

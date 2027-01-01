@@ -18,6 +18,10 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
     void materialsRevision.value
     return surface.value?.modelMaterials(id)
   })
+  provide('nativeModelClips', (id: string) => {
+    void materialsRevision.value
+    return surface.value?.modelAnimations(id)
+  })
   function mounted(viewport?: Viewport) { surface.value = viewport }
   function materialsReady() { materialsRevision.value++ }
   const requested = ref(false)

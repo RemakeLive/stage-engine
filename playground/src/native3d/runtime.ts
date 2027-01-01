@@ -1,3 +1,4 @@
+import type { ModelClip } from '../../../extensions/stage-characters/src/rig/animation-data.ts'
 import type { MaterialId, ModelMaterial } from '../../../extensions/stage-characters/src/rig/material-data.ts'
 import type { Model, Transform } from './model.ts'
 
@@ -14,6 +15,7 @@ export interface Viewport {
     transformable: boolean
   }): void
   modelMaterials(id: string): Materials | undefined
+  modelAnimations(id: string): ModelClip[] | undefined
   resetView(): void
   frame(): void
   cancel(): void

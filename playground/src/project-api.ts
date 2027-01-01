@@ -20,6 +20,7 @@ export interface Project extends FileEntry {
   readonly credits?: unknown
   readonly tour?: { id: string; name: string }
   readonly assetBytes?: number
+  readonly layerName?: string
   readonly description: Labels
   readonly duration: number
 }
@@ -69,6 +70,7 @@ function validate(item: Entry, block = !('editor' in item)) {
   check(!('format' in item) || models)
   if ('editor' in item && item.editor === 'stage-3d') {
     check(models ? item.assetBytes === 0 || size(item.assetBytes!, 32 * MiB) : item.assetBytes === undefined)
+    if (item.layerName !== undefined) check(typeof item.layerName === 'string' && item.layerName.length <= 160)
     if (item.tour !== undefined) check(validId(item.tour?.id) && typeof item.tour.name === 'string' &&
       item.tour.name.length && item.tour.name.length <= 160)
   }

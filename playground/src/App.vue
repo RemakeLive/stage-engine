@@ -237,7 +237,9 @@ async function store(project: StageDocument, source: StageDocument) {
   let snapshot: string | null = null
   try {
     const json = JSON.stringify(project)
-    snapshot = json.length > 4 * 1024 * 1024 ? await writeLarge(json) : json
+    snapshot = json.length > 4 * 1024 * 1024
+      ? await writeLarge(json, saveConflict.value ? undefined : savedSnapshot)
+      : json
     if (revision !== saveRevision) return discardSnapshot(snapshot)
     const shared = localStorage.getItem(storage)
     // A stale tab can keep editing and recovering its own copy without replacing the shared one.
@@ -250,6 +252,7 @@ async function store(project: StageDocument, source: StageDocument) {
         saveConflict.value = 'saved'
       } catch {
         discardSnapshot(snapshot)
+        committed()
         saveConflict.value = 'failed'
       }
       return
@@ -400,7 +403,7 @@ onMounted(async () => {
   addEventListener('storage', onStorage)
   globalThis.document.addEventListener('visibilitychange', onVisibility)
   if (nativeEnabled) void prepareStorage().catch(() => {})
-  const interrupted = await recoverWrite()
+  const interrupted = await recoverWrite(storage)
   savedSnapshot = storedValue(storage)
   let stored: StageDocument | undefined
   let tabSnapshot: string | null = null
