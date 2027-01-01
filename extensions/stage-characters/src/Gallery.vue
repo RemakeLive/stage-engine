@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
-import { catalog, projectData, thumbnail, validId, type Project } from '../../../playground/src/project-api.ts'
+import { catalog, loadEntry, thumbnail, validId, type Project } from '../../../playground/src/project-api.ts'
 import { locale, setLocale } from './i18n.ts'
 import type { AuthoringProject } from './scene-authoring.ts'
 import type Editor from './SceneEditor.vue'
@@ -37,12 +37,17 @@ async function start(id: string | null) {
     const item = list.find(row => row.id === id)
     if (!item) throw Error()
     selected.value = item
-    const [data, reader, component] = await Promise.all([
-      projectData(item, signal, n => { if (current === job) received.value = n }),
+    const [{data, entry}, reader, component] = await Promise.all([
+      loadEntry(item, signal, (n, row) => {
+        if (current !== job || !('editor' in row) || row.editor !== 'stage-3d') return
+        selected.value = row
+        received.value = n
+      }),
       import('./project.ts'), import('./SceneEditor.vue'),
     ])
     signal.throwIfAborted()
-    const project = reader.fromCatalog(data, item.duration, item.title[locale.value])
+    if (!('editor' in entry) || entry.editor !== 'stage-3d') throw Error()
+    const project = reader.fromCatalog(data, entry.duration, entry.title[locale.value])
     signal.throwIfAborted()
     editor.value = component.default
     active.value = project

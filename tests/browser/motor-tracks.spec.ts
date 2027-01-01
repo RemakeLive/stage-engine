@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './catalog.ts'
 import type { StageDocument } from '../../src/index.ts'
 
 const call = (page: Page, name: string, args = {}) =>
@@ -44,7 +44,7 @@ test('the casing departure can move without shifting assembly, the camera or the
   await call(page, 'pause')
   expect((await call(page, 'get_state')).state.time).toBeLessThan(3300)
   expect(await doc()).toEqual(changed)
-  expect(wasm).toEqual([])
+  expect(wasm).toHaveLength(2)
 })
 
 test('all thirty vane offsets follow their actual first, last and center stagger', async ({ page }) => {

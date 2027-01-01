@@ -30,7 +30,7 @@ The optional [TikTools adapter](https://github.com/RemakeLive/stage-engine/blob/
 
 When the host already provides a project picker, use `index.html?embed=1&examples=0`
 to hide the example gallery in the Project menu. File actions and shortcuts remain
-available. The standalone editor always includes the gallery.
+available. The standalone editor always includes the gallery. An `example` in a host message is a [catalog ID](./project-api.md) and needs network access. Omit both `example` and `document` to start blank. An unknown ID produces an error on the private port.
 
 Run `node scripts/pack-studio.mjs` to build the static studio archive for a web host.
 Serve its contents together, with anonymous CORS for modules, fonts and WebAssembly.

@@ -9,6 +9,7 @@ import { gzipSync } from 'node:zlib'
 import assert from 'node:assert/strict'
 
 const remote = 'https://remakelive.github.io/stage-assets/api/v1/'
+const indexUrl = 'https://remakelive.github.io/stage-assets/api/v2/projects.json'
 const folder = process.argv[2]
 const out = 'test-results/scene-editor/'
 mkdirSync(out, { recursive: true })
@@ -49,7 +50,7 @@ function fixtures() {
     const file = id + '-' + sha256 + '.bin',
       thumbnail = id + '.webp'
     files.set(file, bytes)
-    files.set(thumbnail, readFileSync('playground/public/thumbnails/block-alert.jpg'))
+    files.set(thumbnail, readFileSync('playground/public/stage.svg'))
     const title = { en: 'Example ' + i, es: 'Ejemplo ' + i }
     return {
       id,
@@ -73,6 +74,7 @@ function read(file) {
   return folder ? readFileSync(folder + '/' + file) : files.get(file)
 }
 const { projects } = JSON.parse(read('projects.json'))
+const directory = JSON.stringify({ version: 2, projects, blocks: [] })
 assert(projects.length >= 2)
 const server = await preview({
   configFile: false,
@@ -96,9 +98,9 @@ async function recovery() {
   const page = await browser.newPage({ locale: 'en-US' })
   const item = projects[0]
   let blocked = true
+  await page.route(indexUrl, (r) => (blocked ? r.abort() : r.fulfill({ body: directory, headers })))
   await page.route(remote + '**', async (r) => {
     const file = r.request().url().slice(remote.length)
-    if (file === 'projects.json' && blocked) return r.abort()
     if (file.endsWith('.bin')) return r.fulfill({ body: Buffer.alloc(item.bytes), headers })
     await r.fulfill({ body: read(file), headers })
   })
@@ -140,6 +142,7 @@ async function exercise({ id, file: binary, bytes, duration, title }, es) {
   const errors = [],
     downloads = []
   ctx.on('page', (p) => p.on('pageerror', (err) => errors.push(err.message)))
+  await ctx.route(indexUrl, (r) => r.fulfill({ body: directory, headers }))
   await ctx.route(remote + '**', async (r) => {
     const file = r.request().url().slice(remote.length)
     if (file.endsWith('.bin')) downloads.push(file)
@@ -150,17 +153,20 @@ async function exercise({ id, file: binary, bytes, duration, title }, es) {
       contentType: file.endsWith('webp')
         ? folder
           ? 'image/webp'
-          : 'image/jpeg'
+          : 'image/svg+xml'
         : 'application/octet-stream',
     })
   })
   const home = await ctx.newPage()
-  await home.goto(es ? base : base + '#engine')
+  await home.goto(base)
   const titleField = home.locator('input.name:enabled')
   await titleField.waitFor({ state: 'attached' })
   if (!es) {
     await titleField.fill('Preserve this edit')
     await titleField.press('Tab')
+    await home.waitForFunction(
+      () => JSON.parse(localStorage.getItem('stage-engine:document'))?.name === 'Preserve this edit',
+    )
   }
   const original = await titleField.inputValue()
   await home.getByRole('button', { name: label('Project', 'Proyecto'), exact: true }).click()

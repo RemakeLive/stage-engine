@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test'
+import { createHash } from 'node:crypto'
+import { expect, test } from './catalog.ts'
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 
@@ -18,8 +19,8 @@ test('Yoru downloads reproduce the Vue edits and play in a standalone export', a
   const initial = await download('Starting JSON')
   const start = JSON.parse(await readFile(initial, 'utf8'))
   const final = JSON.parse(await readFile(await download('Final JSON'), 'utf8'))
-  const project = await readFile('examples/yoru/Yoru-Final.stage.json', 'utf8')
-  expect(final).toEqual(JSON.parse(project))
+  // Canonical Final JSON from the pre-migration editor.
+  expect(createHash('sha256').update(JSON.stringify(final)).digest('hex')).toBe('aa8f3b2e803ef51cc60788d8381b204542cb6912810573c5f6de3a070f1ae362')
   expect(final.styles.match(/SIL OPEN FONT LICENSE Version 1.1/g)).toHaveLength(2)
   expect(final.styles.match(/data:font\/woff2;base64,/g)).toHaveLength(2)
   for (const [before, after] of [

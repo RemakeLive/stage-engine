@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './catalog.ts'
 import { pathToFileURL } from 'node:url'
 import type { StagePlayer } from '../../src/player/index.ts'
 
@@ -53,7 +53,7 @@ test('the original studio opens the motor on demand and exports a standalone ani
   await page.getByRole('button', { name: 'Exportar HTML' }).click()
   const file = info.outputPath('engine.html')
   await (await download).saveAs(file)
-  expect(wasm).toEqual([])
+  expect(wasm).toHaveLength(2)
   await page.context().setOffline(true)
   await page.goto(pathToFileURL(file).href)
   await page.waitForFunction(() => 'stage' in window)
@@ -109,13 +109,14 @@ async function pauseStudio(page: Page, time: number) {
   await expect(page.frameLocator('iframe').locator('[data-layer=motor] canvas')).toBeVisible()
 }
 
-test('the first scoped CSS edit of Motor.vue applies and reloads without downloading WASM', async ({ page }) => {
+test('the first scoped CSS edit of Motor.vue applies without a second compiler and survives reload', async ({ page }) => {
   const compilerRequests: string[] = []
   page.on('request', request => {
     if (/\.wasm$|\/anime\.esm/.test(new URL(request.url()).pathname)) compilerRequests.push(request.url())
   })
   await page.setViewportSize({ width: 1440, height: 900 })
   await pauseStudio(page, 2700)
+  compilerRequests.length = 0
   await page.getByRole('tab', { name: 'Código' }).click()
   await page.getByLabel('Archivo', { exact: true }).selectOption('Motor')
   const input = page.getByLabel('Código fuente')
@@ -126,9 +127,10 @@ test('the first scoped CSS edit of Motor.vue applies and reloads without downloa
   const canvas = page.frameLocator('.stage iframe').locator('[data-layer=motor] canvas')
   await expect.poll(() => canvas.evaluate(element => parseFloat(getComputedStyle(element).width))).toBeCloseTo(978 * .95, 0)
   await page.waitForFunction(() => localStorage.getItem('stage-engine:document')?.includes('width: 95%;'))
+  expect(compilerRequests).toEqual([])
   await page.reload()
   await expect.poll(() => canvas.evaluate(element => parseFloat(getComputedStyle(element).width))).toBeCloseTo(978 * .95, 0)
-  expect(compilerRequests).toEqual([])
+  expect(compilerRequests.filter(url => url.endsWith('.wasm'))).toHaveLength(2)
 })
 
 test('the paused motor is selectable through its painted pixels, including after context recovery', async ({ page }) => {

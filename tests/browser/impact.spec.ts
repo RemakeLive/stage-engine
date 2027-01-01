@@ -1,6 +1,5 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './catalog.ts'
 import { pathToFileURL } from 'node:url'
-import { simulate } from '../../examples/impact/physics.ts'
 
 test('Resonancia follows the score in the editor and offline after seeking', async ({ page }, info) => {
   test.setTimeout(60000)
@@ -28,7 +27,7 @@ test('Resonancia follows the score in the editor and offline after seeking', asy
   await page.getByLabel('Pausar', { exact:true }).click()
   await expect.poll(tracks).toBe(0)
   const canvas = page.frameLocator('iframe').locator('canvas')
-  const { hits } = simulate()
+  // Expected cumulative hits from the original simulation at the frame boundaries.
   await page.evaluate(() => (window as any).stageControl.execute('seek', { time:3000 }))
   await expect(canvas).toHaveAttribute('data-impacts', '22')
   const download = page.waitForEvent('download')
@@ -41,9 +40,9 @@ test('Resonancia follows the score in the editor and offline after seeking', asy
   await expect.poll(tracks).toBe(3)
   await page.evaluate(() => (window as any).stage.pause())
   await expect.poll(tracks).toBe(0)
-  for (const time of [0,387,388,3000,17999,3000,0]) {
+  for (const [time,hits] of [[0,0],[387,0],[388,1],[3000,22],[17999,162],[3000,22],[0,0]] as const) {
     await page.evaluate(t => (window as any).stage.seek(t), time)
-    await expect(canvas).toHaveAttribute('data-impacts', String(hits.filter(h=>h.time<=time).length))
+    await expect(canvas).toHaveAttribute('data-impacts', String(hits))
   }
   expect(errors).toEqual([])
 })

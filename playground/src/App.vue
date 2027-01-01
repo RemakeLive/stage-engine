@@ -2,7 +2,7 @@
 import { t, locale, setLocale, type Locale, type Message } from './i18n.ts'
 import { ChevronDown, Clock3, Download, FilePlus2, FolderOpen, Keyboard, Layers, LibraryBig, Moon, AudioLines, Volume2, VolumeX, Redo2, Save, SlidersHorizontal, Sun, Undo2, X, Zap, Eye } from '@lucide/vue'
 import { ChevronUp, Check, Pencil, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from '@lucide/vue'
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
 import type { StageDocument } from '../../src/index.ts'
 import { bindKeyboard, type StagePlayer } from '../../src/player/index.ts'
 import Control from './Control.vue'
@@ -10,8 +10,9 @@ import { connectControl } from './control.ts'
 import Canvas from './Canvas.vue'
 import { enabled as nativeEnabled, useWorkspace, Tree3D, Inspector3D } from './native3d/useWorkspace.ts'
 import Code from './Code.vue'
-import { recoverDrafts, saveDrafts, type Draft } from './drafts.ts'
-import { examples } from './examples.ts'
+import { pendingExample, recoverDrafts, saveDrafts, type Draft } from './drafts.ts'
+import ProjectLinks from './ProjectLinks.vue'
+import { validId } from './project-api.ts'
 import Inspector from './Inspector.vue'
 import Library from './Library.vue'
 import LoadingStatus from './LoadingStatus.vue'
@@ -57,10 +58,13 @@ const hasDrafts = computed(() => drafts.size > 0)
 watch(studio.projectRevision, () => drafts.clear(), { flush: 'sync' })
 const connected = ref(false)
 const menu = ref(false)
-const ProjectLinks = import.meta.env.VITE_STAGE_3D === '1' ? defineAsyncComponent(() => import('./ProjectLinks.vue')) : undefined
 const help = ref<HTMLDialogElement>()
 const projectButton = ref<HTMLButtonElement>()
 const { currentExample } = studio
+function browseExamples() {
+  menu.value = true
+  projectButton.value?.focus()
+}
 function closeProject() {
   if (!menu.value) return
   menu.value = false
@@ -96,7 +100,9 @@ const light = ref(storedValue('stage-engine:theme') === 'light')
 const upload = ref<HTMLInputElement>()
 const readingFile = ref(false)
 const loadingProject = computed(() => studio.loading.value || readingFile.value)
-const exampleCategories = { engine: 'Escena 3D', impact: 'Física 3D', music: 'Audiovisual', animation: 'Animación', overlay: 'Overlay', presentation: 'Presentación', webgl: 'Escena 3D', yoru: 'Escena 3D', nadir: 'Overlay' } as const satisfies Record<keyof typeof examples, Message>
+const retry = ref('')
+let initialized = false
+watch([error, studio.projectRevision], () => { retry.value = '' }, { flush: 'sync' })
 const tabs = [['design', 'Diseño'], ['motion', 'Movimiento'], ['code', 'Código'], ['control', 'Control']] as const
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
 const inSequence = computed(() => !!document.value.sequence?.scenes.includes(selection.scene))
@@ -143,8 +149,17 @@ function openLibrary() {
 }
 async function example(name: string) {
   closeProject()
-  if (!await run('load_example', { name })) return
-  bottom.value = (name === 'webgl' || name === 'impact' || name === 'music') ? 'audio' : 'time'
+  if (hasDrafts.value) {
+    // Embedded editors run in an opaque frame without permission for modal dialogs.
+    if (embedded) return say('Aplica o descarta tus cambios de código antes de abrir un ejemplo.')
+    if (!window.confirm(t('¿Descartar los cambios de código sin aplicar y abrir el ejemplo?'))) return
+  }
+  retry.value = ''
+  if (!await run('load_example', { name })) {
+    if (error.value) retry.value = name
+    return
+  }
+  bottom.value = document.value.scenes.some(scene => scene.audio?.length) ? 'audio' : 'time'
   mobile.value = 'main'
 }
 async function create() {
@@ -188,14 +203,14 @@ async function exportHtml() {
 function flushSave() { if (pendingSave) store(pendingSave.file, pendingSave.source) }
 function onPageHide() {
   flushSave()
-  if (embedded) return
+  if (embedded || !initialized) return
   const project = studio.projectFile()
   // Typing a draft alone schedules no autosave. If another tab has since saved,
   // preserve this tab's applied document too, so reload can recover its drafts.
   if (hasDrafts.value && !currentExample.value && !saveConflict.value && storedValue(storage) !== savedSnapshot) {
     store(project, document.value)
   }
-  saveDrafts(project, file.value, drafts)
+  saveDrafts(project, file.value, drafts, currentExample.value)
 }
 function store(project: StageDocument, source: StageDocument) {
   clearTimeout(timer)
@@ -360,9 +375,19 @@ onMounted(async () => {
   try { tabSnapshot = sessionStorage.getItem(storage) } catch { /* The shared autosave is still available. */ }
   if (tabSnapshot) saveConflict.value = 'saved'
   try { stored = JSON.parse(tabSnapshot ?? savedSnapshot ?? 'null') } catch { say('No se pudo leer el proyecto guardado.') }
-  if (Object.hasOwn(examples, name)) await example(name)
-  else if (stored && await run('set_document', { document: stored })) saved.value = !tabSnapshot && storedValue(storage) === savedSnapshot
-  else await example('animation')
+  if (validId(name)) {
+    const draft = pendingExample(name)
+    if (draft && await run('set_document', { document: draft })) currentExample.value = name
+    else await example(name)
+  }
+  if (!bundle.value) {
+    const message = error.value
+    if (stored && await run('set_document', { document: stored })) saved.value = !tabSnapshot && storedValue(storage) === savedSnapshot
+    else await run('new_document')
+    if (message) { error.value = message; retry.value = name }
+    if (name) history.replaceState(null, '', location.pathname + location.search)
+  }
+  initialized = true
   const recovered = recoverDrafts(studio.projectFile(), drafts)
   if (recovered) {
     file.value = recovered
@@ -399,25 +424,15 @@ onBeforeUnmount(() => {
     <header class="top">
       <h1><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 8h20v5H2zM6 14.5h24v5H6zM2 21h14v5H2z" /></svg><span>Stage Engine</span></h1>
       <div class="project" @focusout="onProjectBlur">
-        <button ref="projectButton" :aria-expanded="menu" aria-controls="project-menu" :aria-label="t('Proyecto')" @click="menu = !menu"><FolderOpen /><span>{{ t('Proyecto') }}</span><ChevronDown /></button>
-        <div v-if="menu" id="project-menu" class="menu">
+        <button ref="projectButton" :disabled="loadingProject" :aria-expanded="menu" aria-controls="project-menu" :aria-label="t('Proyecto')" @click="menu = !menu"><FolderOpen /><span>{{ t('Proyecto') }}</span><ChevronDown /></button>
+        <div v-if="menu" :inert="loadingProject" id="project-menu" class="menu">
           <div class="file-actions">
             <button @click="create"><FilePlus2 />{{ t('Documento nuevo') }}</button>
             <button @click="upload!.click()"><FolderOpen />{{ t('Abrir un archivo JSON') }}</button>
             <button @click="save"><Save />{{ t('Guardar como JSON') }}</button>
             <button @click="closeProject(); help?.showModal()"><Keyboard />{{ t('Atajos de teclado') }}</button>
           </div>
-          <template v-if="showExamples">
-            <ProjectLinks v-if="ProjectLinks && !embedded" />
-            <h2>{{ t('Ejemplos') }}</h2>
-            <nav :aria-label="t('Ejemplos')" class="examples">
-              <button v-for="(item, id) in examples" :key="id" :aria-current="id === currentExample" @click="example(String(id))">
-                <img :src="`./thumbnails/example-${id}.jpg`" alt="" width="480" height="270">
-                <span>{{ 'title' in item ? item.title : item.document.name }}<small>{{ t(exampleCategories[id as keyof typeof exampleCategories]) }}</small></span>
-                <Check v-if="id === currentExample" />
-              </button>
-            </nav>
-          </template>
+          <ProjectLinks v-if="showExamples" :current="currentExample" @open="example" />
         </div>
         <input ref="upload" type="file" accept=".json,application/json" :aria-label="t('Abrir un documento')" hidden @change="openFile">
       </div>
@@ -448,9 +463,13 @@ onBeforeUnmount(() => {
     </aside>
 
     <main id="canvas-panel" :aria-busy="loadingProject || busy">
-      <Canvas :inert="loadingProject" v-model:wide="wide" :studio="studio" @library="openLibrary" />
-      <p v-if="error || failures.length" role="alert"><span>{{ [error, ...failures].filter(Boolean).join('\n') }}</span><button class="icon" :aria-label="t('Cerrar el aviso')" @click="error = ''; failures = []"><X /></button></p>
+      <Canvas :inert="loadingProject" v-model:wide="wide" :studio="studio" :show-examples="showExamples" @examples="browseExamples" @library="openLibrary" />
+      <p v-if="error || failures.length" role="alert"><span>{{ [error, ...failures].filter(Boolean).join('\n') }}</span><button v-if="retry && error" :disabled="loadingProject" @click="example(retry)">{{ locale === 'es' ? 'Reintentar' : 'Retry' }}</button><button class="icon" :aria-label="t('Cerrar el aviso')" @click="error = ''; failures = []"><X /></button></p>
     </main>
+    <div v-if="studio.transfer.value !== undefined" class="catalog-transfer">
+      <progress :value="studio.transfer.value" max="100" :aria-label="t('Cargando proyecto…')" />
+      <button @click="studio.cancelDownload">{{ locale === 'es' ? 'Cancelar' : 'Cancel' }}</button>
+    </div>
     <LoadingStatus :project="loadingProject" :compiling="busy" :initial="!bundle" />
 
     <section class="dock" :inert="loadingProject">

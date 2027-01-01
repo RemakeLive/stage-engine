@@ -1,28 +1,70 @@
-# Stage 3D project API
+# Project gallery and catalog API
+
+<a name="stage-3d-project-api"></a>
 
 ## Try a project
 
-On sites with Stage 3D enabled, open **Project → Stage 3D**. Select [Costa](https://remakelive.github.io/stage-engine/stage-3d/?project=costa), [Hanami](https://remakelive.github.io/stage-engine/stage-3d/?project=hanami) or [Hanami Pond](https://remakelive.github.io/stage-engine/stage-3d/?project=hanami-pond) to open an editable copy in a new tab. The existing 2D project stays open.
+Open the [playground](https://remakelive.github.io/stage-engine/). A fresh session starts with a blank project. Choose **Browse examples** to open the project menu. The editor fetches metadata and previews as you browse. Selecting an item downloads its source or scene data.
 
-1. Choose **Play** or scrub the timeline. Pause and select an object in the scene tree. Toggle its visibility or drag it in the viewport. Use **Undo** to compare.
-2. Choose **Export Stage** for an editable JSON file. Return to [Stage 3D](https://remakelive.github.io/stage-engine/stage-3d/) and choose **Open a saved project** to reopen it. Changes live in memory until you save.
-3. Choose **Export HTML** for an offline player. Wait for the download before disconnecting. Playback and editing require a WebGL 2 browser.
+| Where | What opens | Try it |
+| --- | --- | --- |
+| **Project → Examples** | A Vue project in the current editor | [Engine build](https://remakelive.github.io/stage-engine/#engine) · [Onda Corta](https://remakelive.github.io/stage-engine/#animation) · [More walkthroughs](./examples.md) |
+| **Library** | A reusable block for the current project | Add a [scoreboard or a signal-driven alert](./examples.md#reusable-blocks) |
+| **Project → Stage 3D** on enabled sites | A separate tab with a copy of the selected 3D project | [Costa](https://remakelive.github.io/stage-engine/stage-3d/?project=costa) · [Hanami](https://remakelive.github.io/stage-engine/stage-3d/?project=hanami) · [Hanami Pond](https://remakelive.github.io/stage-engine/stage-3d/?project=hanami-pond) |
 
-If a transfer fails, use **Retry** or open a previously saved file. A clean first visit requires the editor and catalog online. For a local build, see below or use the [full experimental toolset](./characters.md#build-the-3d-editor).
+**Vue projects.** Save your work before switching. Choose **Play** or scrub the timeline. Open **Code**, edit a component and choose **Apply**. To keep the Vue source, use **Project → Save as JSON**. Reopen the file with **Project → Open a JSON file**.
 
-To change an imported model’s finish, see [Edit GLB materials](./model-materials.md).
+**Stage 3D.** Use a WebGL 2 browser. Choose **Play**, pause and select an object in the scene tree. Drag it in the viewport or [edit its materials](./model-materials.md). Use **Undo** to compare. Choose **Export Stage** to save. Return to [Stage 3D](https://remakelive.github.io/stage-engine/stage-3d/) and choose **Open a saved project** to reopen the file.
+
+## Offline use
+
+Opening an example for the first time needs the editor and publisher online. The Vue editor can reuse the index for the current page. Reload to pick up newly published entries. If a rollout removes a file while the editor is open, Stage revalidates the index on HTTP 404. It tries the replacement once only if the same ID and editor now reference a different file. Cancellation and integrity failures stop the load. Choose **Cancel** during a download to stop it. If the catalog is unavailable, choose **Retry** when the connection returns or open a saved JSON file in a working editor. Adding a new block still needs the catalog. The [motor player](https://remakelive.github.io/stage-engine/engine.html) and [Yoru downloads](https://remakelive.github.io/stage-engine/yoru.html) keep their original URLs and load their projects online.
+
+For a standalone player, choose **Export HTML** and wait for the download before disconnecting. The [offline export guide](./export.md#check-html-offline) explains how to verify embedded media. Save the JSON separately for future edits.
 
 ## Publish a new example
 
-The gallery discovers projects through the [Stage Assets API v1 contract](https://github.com/RemakeLive/stage-assets/blob/65bbd32e6eba102cf5c5a1bd3ca15090c8248ae7/docs/project-api.md). Add a stable ID, bilingual labels, a WebP thumbnail and a reviewed scene to the **publisher**. Run its documented build and test commands. Once its Pages output updates and caches refresh, compatible projects appear without an editor rebuild. Share a link using `stage-3d/?project=<id>`. Keep the ID when changing the scene.
+The [Stage Assets publisher](https://github.com/RemakeLive/stage-assets/blob/eb5089e53e64f4d4d629103dedb010f1a846976c/docs/project-api.md) owns the sources, previews and [version 2 index](https://remakelive.github.io/stage-assets/api/v2/projects.json). A compatible addition needs only a publisher update.
 
-The typed client in `playground/src/project-api.ts` reads `https://remakelive.github.io/stage-assets/api/v1/projects.json` when the menu opens. Only thumbnails and metadata are needed for discovery. A deep link repeats discovery in the new tab, then downloads one content-addressed binary. A project ID cannot select an origin or a script. The client requires exact sibling filenames, refuses redirects on data requests, checks both byte counts and verifies SHA-256 before decompressing. HTTPS identifies the trusted publisher. A hash from that publisher alone cannot authenticate it.
+1. In Stage Assets, follow an existing [project or block](https://github.com/RemakeLive/stage-assets/tree/eb5089e53e64f4d4d629103dedb010f1a846976c/examples). Choose a stable ID. Preserve it on later edits so saved links still work. Add English and Spanish labels, a thumbnail and the required license notices.
+2. For a Vue project, add `examples/<id>/document.ts`, `examples/previews/<id>.jpg` and an entry in the [publisher catalog](https://github.com/RemakeLive/stage-assets/blob/eb5089e53e64f4d4d629103dedb010f1a846976c/examples/catalog.mjs). Supply English and Spanish categories and descriptions. The [thumbnail helper](https://github.com/RemakeLive/stage-assets/blob/eb5089e53e64f4d4d629103dedb010f1a846976c/docs/project-api.md#refresh-thumbnails) can render the JPEG using a local Stage Engine build.
+3. Review Vue source, dependencies, embedded media and sample signal data. Run `node scripts/example-api.mjs --inspect` in Stage Assets to see the SHA-256 digests of the decoded payloads. Update only the reviewed entries in [`examples/reviewed.json`](https://github.com/RemakeLive/stage-assets/blob/eb5089e53e64f4d4d629103dedb010f1a846976c/examples/reviewed.json). Test the generated files against the editor as described below.
+4. After Stage Assets publishes and caches refresh, find the new entry in the menu. Share a Vue project as `/stage-engine/#<id>` or a Stage 3D project as `/stage-engine/stage-3d/?project=<id>`.
 
-V1 supports a single looping Characters layer with embedded objects and camera shots. Use an integer duration from 16 to 3,600,000 milliseconds and at most 1,024 keys on each track. The declared background sets the scene color unless atmosphere settings override it. The editor validates scene data and supplies its own Vue adapter and player. The catalog accepts no custom components, actors or shaders. The file picker accepts compatible saved projects with the matching adapter. The annual garden and the rig authoring app remain separate tools.
+From a Stage Assets checkout, build both API versions with Node 24 and Bun 1.4.4.
+
+```sh
+bun ci
+bun run test
+bun run build
+bun run build:api
+```
+
+For a Vue-only test catalog, run `bun ci` and `bun run build:2d` instead. This build omits the Stage 3D entries.
+
+## How the editor loads projects
+
+Run `await stageControl.execute("list_catalog")` in the playground console to inspect the same metadata used by the menus. The [CLI](./cli.md#control-a-local-editor) can also query the open editor.
+
+The [typed editor client](https://github.com/RemakeLive/stage-engine/blob/main/playground/src/project-api.ts) reads `/stage-assets/api/v2/projects.json` from the fixed HTTPS publisher. The index has `version: 2`, a `projects` list and a `blocks` list. The editor chooses the allowed file path from the item type. A URL fragment, query string or host message can select an ID. It cannot supply a publisher, bundle or module URL.
+
+| Entry | Download | Contents after decompression |
+| --- | --- | --- |
+| `stage-2d` | `api/v2/<id>-<sha256>.bin` | Version 1 object with `document` including Vue source, `samples` for signals and an optional `start` document |
+| Block | `api/v2/block-<id>-<sha256>.bin` | Version 1 object with a `block` containing Vue source, styles, layer settings and optional signal data |
+| `stage-3d` | `api/v1/<id>-<sha256>.bin` | Version 1 scene data with the original WebP preview served separately |
+
+The index allows 64 KiB, up to 64 projects and up to 64 blocks. A project can use up to 12 MiB compressed and 32 MiB decoded. A block can use up to 1 MiB compressed and 2 MiB decoded.
+
+The client checks the metadata and exact filenames. It requests data without credentials, refuses redirects, checks the compressed length and SHA-256 before decompressing, then checks the decoded size and validates the content. The digest detects mismatched bytes. Trust in the index comes from the configured publisher and its review process.
+
+**Vue projects and blocks contain code.** Only reviewed first-party examples belong in the catalog. Stage compiles Vue locally and runs the preview in the [isolated player](./components.md#native-apis), a sandboxed iframe with an opaque origin. Catalog audio must be embedded because the host decodes it outside the iframe. Do not evaluate downloaded source in the host or give it access to host credentials. The `stage-2d` editor supports timelines, overlays, presentations and Vue components that draw WebGL scenes such as Yoru.
+
+**Stage 3D projects contain scene data.** The editor supplies its own Characters adapter and player. The format supports one looping layer with embedded objects and camera shots. It excludes custom components, actors and shaders. Use an integer duration from 16 to 3,600,000 milliseconds and at most 1,024 keys per track. The background sets the scene color unless atmosphere settings override it. The [annual garden](./hanami.md) and [rig authoring app](./characters.md) are separate tools.
 
 ## Build and check the site
 
-Use Node 22 and Bun 1.4.4 at the repository root. The optional editor has its own lockfile and compiler step. The root package, ordinary playground build and existing nine examples work independently.
+Use Node 22 or later and Bun 1.4.4 at the Stage Engine repository root. The core library and ordinary editor build independently of the catalog and the optional 3D extension. To include Stage 3D, install and build it separately.
 
 ```sh
 bun ci
@@ -34,6 +76,13 @@ bun x --no-install playwright install --only-shell chromium
 node scripts/check-3d.mjs
 ```
 
-The smoke test serves the assembled site at `/stage-engine/`. Chromium receives simulated cross-origin responses for two new IDs, so CI is independent of the published catalog. To exercise real generated files before either deployment, run `node scripts/check-3d.mjs ../stage-assets/dist/api/v1` after building the publisher alongside this checkout. Inspect screenshots, edited files and offline players under `test-results/scene-editor/`.
+The smoke test serves the assembled site at `/stage-engine/`. Chromium receives simulated cross-origin responses for two new IDs. To test generated files before publication, build the publisher alongside this checkout.
 
-For interactive use after the publisher is available, run `node node_modules/vite/bin/vite.js preview --outDir dist-playground --base /stage-engine/ --host 127.0.0.1 --port 4190 --strictPort` and visit `http://127.0.0.1:4190/stage-engine/`.
+```sh
+node scripts/check-catalog.mjs ../stage-assets/dist/api
+node scripts/check-3d.mjs ../stage-assets/dist/api/v1
+```
+
+Inspect the saved JSON, standalone HTML and screenshots in `test-results/catalog/` and `test-results/scene-editor/`.
+
+For interactive use after publication, run `node node_modules/vite/bin/vite.js preview --outDir dist-playground --base /stage-engine/ --host 127.0.0.1 --port 4190 --strictPort` and visit `http://127.0.0.1:4190/stage-engine/`.

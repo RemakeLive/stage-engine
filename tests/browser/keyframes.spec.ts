@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './catalog.ts'
 import type { StageDocument } from '../../src/index.ts'
 
 const title = { scene: 'name', layer: 'title' }

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './catalog.ts'
 
 test('Yoru keeps the selected layer and its source together across panels', async ({ page }) => {
   test.setTimeout(60_000)

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, trackCompiler, type Page } from './catalog.ts'
 
 // Hold a real request so slow loads are deterministic even on a cached build.
 async function hold(page: Page, pattern: string, fail = false) {
@@ -22,14 +22,15 @@ test('startup feedback offers a retry if the entry module fails', async ({ page 
 })
 
 test('a failed project switch clears progress and keeps the previous project', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/#animation')
   const exportButton = page.getByRole('button', { name: 'Exportar HTML' })
   await expect(exportButton).toBeEnabled()
-  const release = await hold(page, '**/assets/document-*.js', true)
+  const release = await hold(page, '**/api/v2/yoru-*.bin', true)
   await page.getByRole('button', { name: 'Proyecto', exact: true }).click()
   await page.getByRole('button', { name: /Yoru/ }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Cargando proyecto…' })).toBeVisible()
   await expect(exportButton).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Proyecto', exact: true })).toBeDisabled()
   await expect(page.getByLabel('Nombre del proyecto')).toBeDisabled()
   await expect(page.locator('.side .panel')).toHaveAttribute('inert', '')
   // The tab strip is navigation, not a document edit.
@@ -41,6 +42,7 @@ test('a failed project switch clears progress and keeps the previous project', a
   await expect(page.getByText('Cargando proyecto…')).toHaveCount(0)
   await expect(page.getByLabel('Nombre del proyecto')).toHaveValue(/Onda Corta/)
   await expect(page.getByLabel('Nombre del proyecto')).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Proyecto', exact: true })).toBeEnabled()
   await expect(page.locator('.side .panel')).not.toHaveAttribute('inert')
   await expect(exportButton).toBeEnabled()
 })
@@ -63,8 +65,10 @@ test('a fatal compiler load error allows a second attempt without reloading', as
 
 test('compilation feedback is visible on mobile and clears on error', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 650 })
-  await page.goto('/')
+  await trackCompiler(page)
+  await page.goto('/#animation')
   await expect(page.getByRole('button', { name: 'Exportar HTML' })).toBeEnabled()
+  await page.evaluate(() => (window as any).compilerWorker.dispatchEvent(new Event('error')))
   const release = await hold(page, '**/worker-*.js')
   await page.getByRole('button', { name: 'Editar', exact: true }).click()
   await page.getByRole('tab', { name: 'Código' }).click()

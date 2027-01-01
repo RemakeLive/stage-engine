@@ -8,12 +8,15 @@ In a [source checkout](./start.md#run-from-source), run `bun run build` and star
 
 ```sh
 node dist/cli.js commands
+node dist/cli.js call list_catalog
 node dist/cli.js call seek '{"time":2700}'
 node dist/cli.js call get_document '{"sources":true}' > motor.json
 node dist/cli.js build motor.json motor.html
 ```
 
 `stage-engine commands` currently prints descriptions in Spanish. The CLI has no locale option, and the editor’s **Language / Idioma** selector leaves these descriptions unchanged.
+
+Use `list_catalog` to discover the current [project and block IDs](./project-api.md) and their metadata before calling `load_example` or `add_block`. These calls use the Stage Assets publisher.
 
 The local server has no authentication. Keep it on a trusted local interface. The most recently connected editor tab receives commands.
 

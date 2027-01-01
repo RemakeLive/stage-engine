@@ -1,7 +1,6 @@
 import { computed, reactive, readonly, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { objectSelection } from './pick.ts'
 import { previewEdit } from './preview-edits.ts'
-import animation from '../../examples/animation/document.ts'
 import { createWorkerCompiler, type WorkerCompiler } from '../../src/compiler/client.ts'
 import { acceptSignalId } from '../../src/core/data.ts'
 import { type ContentSizes, layoutFor, layoutScene } from '../../src/core/layout.ts'
@@ -10,8 +9,7 @@ import { matchesSignal, sceneSteps, type Json, type Layer, type SceneInput, type
 import { createPlayer, type IsolatedPlayer, type Placement, type PlaybackRange } from '../../src/player/index.ts'
 import { layerControls } from '../../src/control/commands.ts'
 import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, restoreStyles, shortenStyles } from './commands.ts'
-import { blocks, type BlockName } from '../../examples/blocks/index.ts'
-import { loadExample } from './examples.ts'
+import { discover, loadBlock, loadExample } from './examples.ts'
 import { isTimeline, positionCalls, readPosition, restTime, seekScene, previewDuration } from './position.ts'
 
 export interface LogEntry {
@@ -64,8 +62,6 @@ const sourceKey = (doc: StageDocument) => JSON.stringify([doc.components, doc.th
 // a matching name but a completely different script or theme.
 type Preview = Pick<StageBundle, 'components' | 'modules'>
 type Precompiled = { original: StageDocument; artifacts: Preview }
-let opening: Precompiled | undefined
-let enginePreview: Precompiled | undefined
 
 function precompiledComponent(preview: Precompiled | undefined, id: string, source: string) {
   if (!preview || !Object.hasOwn(preview.original.components, id)) return
@@ -95,6 +91,22 @@ function createFrameCompiler(): WorkerCompiler {
 
 export function createStudio(inFrame = false) {
   let compiler: WorkerCompiler | undefined
+  let opening: Precompiled | undefined
+  const transfer = shallowRef<number>()
+  let request: AbortController | undefined
+  async function download<T>(fetchItem: (signal: AbortSignal, progress: (bytes: number, total: number) => void) => Promise<T>) {
+    const job = request = new AbortController()
+    const signal = AbortSignal.any([job.signal, AbortSignal.timeout(90000)])
+    transfer.value = 0
+    try {
+      const result = await fetchItem(signal, (bytes, total) => { transfer.value = Math.floor(bytes * 100 / total) })
+      signal.throwIfAborted()
+      return result
+    } finally {
+      request = undefined
+      transfer.value = undefined
+    }
+  }
   function getCompiler(): WorkerCompiler {
     if (compiler) return compiler
     if (inFrame) return compiler = createFrameCompiler()
@@ -217,22 +229,8 @@ export function createStudio(inFrame = false) {
     native?.checkNativeLayers(next)
     // Layout, timing and props affect the document, not the generated component code.
     const cached = loaded && sources === loadedSources ? loaded : undefined
-    if (import.meta.env.PROD && !opening && Object.keys(animation.components).every(id => Object.hasOwn(next.components, id))) {
-      opening = { original: animation, artifacts: (await import('./animation.generated.ts')).default }
-    }
-    let artifacts = cached ?? editedPreview(opening, next) ?? editedPreview(enginePreview, next)
-    if (!artifacts && !enginePreview && import.meta.env.PROD && Object.hasOwn(next.components, 'Motor')) {
-      const { default: original } = await import('../../examples/engine/document.ts')
-      const motor = original.components.Motor.source
-      const style = '<style scoped>'
-      const start = motor.lastIndexOf(style)
-      const source = next.components.Motor!.source
-      const compatible = source === motor || (start >= 0 && source.startsWith(motor.slice(0, start + style.length)))
-      if (compatible && next.theme === (original as StageDocument).theme && Object.keys(next.components).length === 1) {
-        enginePreview = { original, artifacts: (await import('./engine.generated.ts')).default }
-        artifacts = editedPreview(enginePreview, next)
-      }
-    }
+    const empty = !Object.keys(next.components).length && !next.theme
+    const artifacts = cached ?? editedPreview(opening, next) ?? (empty ? { components: {}, modules: {} } : undefined)
     if (artifacts) {
       const { components, theme, ...scene } = validateDocument(next)
       return snapshotBundle({ ...artifacts, version: 1, document: structuredClone(scene) })
@@ -480,14 +478,17 @@ export function createStudio(inFrame = false) {
       return structuredClone(layerControls(document.value, args, sampleFor(args.scene)))
     },
     get_state: summary,
+    list_catalog: async () => structuredClone(await discover(AbortSignal.timeout(10000))),
     async load_example({ name }) {
-      const example = await loadExample(name)
+      const example = await download((signal, progress) => loadExample(name, signal, progress))
       await commit({
         document: example.document,
         replaceProject: true,
         example: name,
         samples: normalizeSamples(example.samples),
       })
+      // Reuse only locally compiled output for literal edits of this example.
+      opening = { original: example.document, artifacts: loaded! }
     },
     undo: () => travel(past, future, 'No hay cambios que deshacer'),
     redo: () => travel(future, past, 'No hay cambios que rehacer'),
@@ -611,7 +612,8 @@ export function createStudio(inFrame = false) {
       return { ok: true, ...(result as object | undefined), state: state.value, failures: failures.value }
     }
     const before = document.value
-    const next = editDocument(before, name, name === 'add_block' ? { ...args, design: blocks[args.block as BlockName] } : args, measured(args.scene))
+    const design = name === 'add_block' ? await download((signal, progress) => loadBlock(args.block, signal, progress)) : undefined
+    const next = editDocument(before, name, design ? { ...args, design } : args, measured(args.scene))
     const applyingDraft = isDocumentDraft(name, args, before)
     if (applyingDraft && next.styles) next.styles = restoreStyles(next.styles, before.styles)
     const replacing = name === 'new_document' || (name === 'set_document' && !applyingDraft)
@@ -621,7 +623,7 @@ export function createStudio(inFrame = false) {
       ...(replacing && { replaceProject: true }),
       samples: replacing || changesSamples ? normalizeSamples(next.samples) : undefined,
     }, { name, args })
-    const signal = name === 'add_block' && args.scene === undefined ? blocks[args.block as BlockName].signal : undefined
+    const signal = args.scene === undefined ? design?.signal : undefined
     if (signal && !samples.value.some(sample => sample.signal === signal.name)) samples.value = [...samples.value, { signal: signal.name, data: signal.data }]
     return { ok: true, state: state.value, failures: failures.value }
   }
@@ -636,7 +638,7 @@ export function createStudio(inFrame = false) {
     }
     if (guard === undefined) record()
     // Disable edits as soon as a switch is queued, including time spent behind other commands.
-    const openingProject = ['load_example', 'new_document', 'set_document'].includes(name)
+    const openingProject = ['load_example', 'new_document', 'set_document', 'add_block'].includes(name)
     if (openingProject) {
       pendingLoads++
       loading.value = true
@@ -663,6 +665,9 @@ export function createStudio(inFrame = false) {
       if (source === 'user' && result !== skipped) error.value = ''
       return result
     }, failure => {
+      // The JSON bridge must reject canceled loads so a batch cannot continue
+      // against the previous document. The editor can quietly dismiss its own UI.
+      if (source === 'user' && failure instanceof DOMException && failure.name === 'AbortError') return skipped
       entry.error = failure instanceof Error ? failure.message : String(failure)
       if (source === 'user') {
         error.value = entry.error
@@ -679,9 +684,9 @@ export function createStudio(inFrame = false) {
   const run = (name: string, args: Args = {}, guard?: EditGuard) =>
     execute(name, args, 'user', guard).then(result => result !== skipped, () => false)
   return {
-    audioEnabled, volume,
+    audioEnabled, volume, transfer, cancelDownload: () => request?.abort(),
     prepareCompiler(id: string, source: string) {
-      if (precompiledComponent(opening, id, source) || precompiledComponent(enginePreview, id, source)) return
+      if (precompiledComponent(opening, id, source)) return
       if (!compiler) warming = warmup()
     },
     async enableAudio() {
@@ -747,6 +752,7 @@ export function createStudio(inFrame = false) {
       return { bundle: bundle.value!, position: readPosition(bundle.value!.document, state.value!, inputs), samples: Object.fromEntries(document.value.scenes.map(scene => [scene.id, sampleFor(scene.id)])) }
     },
     dispose() {
+      request?.abort()
       player?.dispose()
       compiler?.dispose()
     },

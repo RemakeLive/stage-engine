@@ -10,8 +10,11 @@ bun run dev            # playground at http://localhost:4180
 bun run typecheck
 bun run test
 bun run build && bun run test:package
+bun run setup:catalog-tests
 bun run test:browser
 ```
+
+The browser and handbook checks use the pinned Stage Assets examples. Run `bun run setup:catalog-tests` online to prepare test data in `.tmp/catalog`. The editor build does not include those files. For a new project, follow [Publish a new example](./project-api.md#publish-a-new-example).
 
 ## Build the handbook
 
@@ -26,7 +29,15 @@ bun run preview
 
 Open the printed URL with the path `/stage-engine/docs/`. Pages serves the handbook there after a main deployment. Use `bun run dev` inside `docs/` for live editing. The README links directly to Markdown so the reference also works from a source checkout.
 
-To test the combined site, return to the repository root after the docs build. Run `bun ci`, `bun x --no-install playwright install --only-shell chromium`, `bun run build:playground`, then `node scripts/assemble-docs.mjs --check`. Always assemble last because the playground build clears its output.
+To test the combined site, return to the repository root after the docs build. Assemble the docs last because the playground build clears its output.
+
+```sh
+bun ci
+bun run setup:catalog-tests
+bun x --no-install playwright install --only-shell chromium
+bun run build:playground
+node scripts/assemble-docs.mjs --check
+```
 
 ## Claim an issue
 

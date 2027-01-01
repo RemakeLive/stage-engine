@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './catalog.ts'
 import { readFile } from 'node:fs/promises'
 
 test.beforeEach(async ({ page }) => {
@@ -339,6 +339,7 @@ test('a pending template and CLI style edits round-trip without overwriting unre
   await expect(source).toHaveValue(second.replace('91px', '96px'))
   await expect(radio).toHaveCSS('top', '96px')
   await expect(radio).toContainText('Final FM')
+  expect(wasm).toEqual([])
   await page.reload()
   await expect(radio).toHaveCSS('top', '96px')
   await expect(radio).toContainText('Final FM')
@@ -351,5 +352,5 @@ test('a pending template and CLI style edits round-trip without overwriting unre
   const offline = page.frameLocator('iframe').locator('[data-layer=title] header')
   await expect(offline).toContainText('Final FM')
   await expect(offline).toHaveCSS('top', '96px')
-  expect(wasm).toEqual([])
+  expect(wasm).toHaveLength(2)
 })
