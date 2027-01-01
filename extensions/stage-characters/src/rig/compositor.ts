@@ -1,4 +1,5 @@
 import { bindMaterials, materialSlots, validateOverrides, validateTextureBudget, type MaterialOverrides } from './model-materials.ts'
+import { bindModelAnimations, modelClips, validateModelAnimation, type AnimationSource, type ModelAnimation } from './model-animation.ts'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { Vec3 } from './pose.ts'
@@ -12,6 +13,7 @@ export interface SceneObject {
   id: string; name?: string; kind: ObjectKind; parent?: string
   position: Vec3; scale?: Vec3; rotation?: Vec3; color?: string; intensity?: number; visible?: boolean
   materialOverrides?: MaterialOverrides
+  animation?: ModelAnimation
   voxel?:VoxelBuild; keys?: TransformKey[]; material?: SurfaceMaterial; glb?: string; particle?: {count:number; speed:number; spread:number; size:number}
 }
 export const objectKinds: ObjectKind[] = ['group','box','sphere','cylinder','cone','plane','torus','light','model','particles']
@@ -56,18 +58,27 @@ export function descendants(objects: SceneObject[],id:string):Set<string>{
   return result
 }
 
+type ModelSource = AnimationSource & Parameters<typeof materialSlots>[0] & {
+  buffers?: { uri?: string }[]
+  images?: { uri?: string }[]
+  extensionsRequired?: string[]
+}
 /** GLB-only offline contract. External buffers and image URIs are disallowed. */
-export function validateGLB(bytes:ArrayBuffer,plan?:VoxelPlan,overrides?:MaterialOverrides) {
+export function validateGLB(bytes:ArrayBuffer,plan?:VoxelPlan,overrides?:MaterialOverrides,animation?:ModelAnimation) {
   if(bytes.byteLength<20 || bytes.byteLength>8*1024*1024)throw Error('GLB must be under 8 MiB')
   const view=new DataView(bytes)
   if(view.getUint32(0,true)!==0x46546c67 || view.getUint32(4,true)!==2 || view.getUint32(8,true)!==bytes.byteLength)throw Error('Expected a GLB 2.0 file')
   const len=view.getUint32(12,true)
   if(view.getUint32(16,true)!==0x4e4f534a || len>bytes.byteLength-20)throw Error('Malformed GLB JSON')
-  const gltf=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,len))) as {materials?:Array<{name?:string}>;buffers?:Array<{uri?:string}>;images?:Array<{uri?:string}>;extensionsRequired?:string[]}
+  const gltf=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,len))) as ModelSource
   for(const row of gltf.buffers??[])if(row.uri!==undefined)throw Error('GLB must be self-contained, with embedded BIN buffers')
   for(const row of gltf.images??[])if(row.uri!==undefined&&!/^data:image\/(png|jpeg|webp);base64,/i.test(row.uri))throw Error('GLB must be self-contained')
   if(gltf.extensionsRequired?.some(x=>['KHR_draco_mesh_compression','KHR_texture_basisu','EXT_meshopt_compression'].includes(x)))throw Error('Compressed GLB requires a decoder; export a standard GLB')
   if(overrides!==undefined)validateOverrides(overrides,materialSlots(gltf))
+  if(animation!==undefined){
+    if(plan)throw Error('Voxel builds cannot play model animations')
+    validateModelAnimation(animation,modelClips(gltf))
+  }
   if(plan){
     const names=new Set(gltf.materials?.map(m=>m.name))
     for(const key of new Set(plan.pieces.map(piece=>piece.material))){
@@ -76,18 +87,20 @@ export function validateGLB(bytes:ArrayBuffer,plan?:VoxelPlan,overrides?:Materia
   }
   return bytes
 }
-export function decodeGLB(encoded:string,plan?:VoxelPlan,overrides?:MaterialOverrides) {
+export function decodeGLB(encoded:string,plan?:VoxelPlan,overrides?:MaterialOverrides,animation?:ModelAnimation) {
   if(encoded.length>12*1024*1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded))throw Error('Invalid GLB data')
   const text=atob(encoded)
   const bytes = new Uint8Array(text.length)
   for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i)
-  return validateGLB(bytes.buffer, plan, overrides)
+  return validateGLB(bytes.buffer, plan, overrides, animation)
 }
-export function listModelMaterials(encoded:string) {
+function modelJson(encoded:string) {
   const bytes=decodeGLB(encoded)
   const length=new DataView(bytes).getUint32(12,true)
-  return materialSlots(JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,length))))
+  return JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,length)))
 }
+export function listModelMaterials(encoded:string) {return materialSlots(modelJson(encoded))}
+export function listModelAnimations(encoded:string) {return modelClips(modelJson(encoded))}
 export function encodeGLB(bytes:ArrayBuffer) {
   validateGLB(bytes)
   const array=new Uint8Array(bytes);let result=''
@@ -97,12 +110,14 @@ export function encodeGLB(bytes:ArrayBuffer) {
 
 function disposeMeshTree(root:THREE.Object3D) {
   const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>(),textures=new Set<THREE.Texture>()
+  const skeletons=new Set<THREE.Skeleton>()
   root.traverse(child=>{
+    if(child instanceof THREE.SkinnedMesh && child.skeleton)skeletons.add(child.skeleton)
     if(child instanceof THREE.Mesh || child instanceof THREE.Points){if(child instanceof THREE.InstancedMesh)child.dispose();geometries.add(child.geometry);for(const mat of Array.isArray(child.material)?child.material:[child.material])materials.add(mat)}
     if(child instanceof THREE.Light)child.dispose()
   })
   for(const material of materials){for(const value of Object.values(material))if(value instanceof THREE.Texture)textures.add(value);material.dispose()}
-  textures.forEach(texture=>texture.dispose());geometries.forEach(geometry=>geometry.dispose())
+  textures.forEach(texture=>texture.dispose());geometries.forEach(geometry=>geometry.dispose());skeletons.forEach(skeleton=>skeleton.dispose())
 }
 function geometry(kind:ObjectKind):THREE.BufferGeometry{
   switch(kind){
@@ -126,11 +141,17 @@ function particleNode(){
   })
   const points=new THREE.Points(g,m);points.frustumCulled=false;return points
 }
+function validatePlayback(item:SceneObject, clips?:ReturnType<typeof modelClips>){
+  if(item.animation===undefined)return
+  if(item.kind!=='model'||item.voxel!==undefined)throw Error('Model animation requires a GLB without a voxel build')
+  validateModelAnimation(item.animation,clips)
+}
 // Validate before model loading in both the editor and standalone renderer.
 export function validateBuilds(items:SceneObject[]){
  validateTextureBudget(items)
  let total=0
  for(const item of items){
+  validatePlayback(item)
   if(item.voxel===undefined) continue
   if(item.kind!=='model')throw Error('Voxel build requires model')
   const {plan}=validateVoxelBuild(item.voxel)
@@ -138,11 +159,11 @@ export function validateBuilds(items:SceneObject[]){
   if(total>MAX_VOXEL_PIECES)throw Error('Scene exceeds voxel piece limit')
  }
 }
-interface Entry {materials?:ReturnType<typeof bindMaterials>;plan?:VoxelPlan;kind:ObjectKind; node:THREE.Object3D; glb?:string; reveal?:ReturnType<typeof createVoxelReveal>}
+interface Entry {motion?:ReturnType<typeof bindModelAnimations>;materials?:ReturnType<typeof bindMaterials>;plan?:VoxelPlan;kind:ObjectKind; node:THREE.Object3D; glb?:string; reveal?:ReturnType<typeof createVoxelReveal>}
 export function createCompositor(scene:THREE.Scene){
   const group=new THREE.Group();scene.add(group)
   const entries=new Map<string,Entry>();let disposed=false,revision=0
-  const release=(entry:Entry)=>{entry.node.removeFromParent();entry.materials?.reset();disposeMeshTree(entry.node)}
+  const release=(entry:Entry)=>{entry.node.removeFromParent();entry.motion?.dispose();entry.materials?.reset();disposeMeshTree(entry.node)}
   async function loadModels(items:SceneObject[]){
     if(disposed)throw Error('Compositor closed')
     validateHierarchy(items)
@@ -156,7 +177,7 @@ export function createCompositor(scene:THREE.Scene){
         const loader=new GLTFLoader(manager).register(parser=>{parser.textureLoader=new THREE.TextureLoader(manager);return {name:'stage-embedded-textures'}})
         const {glb,id}=item
         const plan:VoxelPlan|undefined=item.voxel ? JSON.parse(JSON.stringify(item.voxel.plan)) : undefined
-        const gltf=await loader.parseAsync(decodeGLB(glb),'')
+        const gltf=await loader.parseAsync(decodeGLB(glb,undefined,undefined,item.animation),'')
         if(disposed || current!==revision || id!==item.id || glb!==item.glb || !sameVoxelPlan(plan,item.voxel?.plan)){
           disposeMeshTree(gltf.scene);throw Error('Model load superseded')
         }
@@ -169,9 +190,11 @@ export function createCompositor(scene:THREE.Scene){
             gltf.scene.visible=false
             node.add(reveal.object)
           }
+          const motion=plan?undefined:bindModelAnimations(gltf)
+          validatePlayback(item,motion?.clips??[])
           const materials=bindMaterials(node,gltf)
           materials.update(item.materialOverrides)
-          pending.set(id,{kind:'model',node,glb,reveal,plan,materials})
+          pending.set(id,{kind:'model',node,glb,reveal,plan,materials,motion})
         }catch(error){disposeMeshTree(node);throw error}
       }
     }catch(error){pending.forEach(release);throw error}
@@ -185,7 +208,9 @@ export function createCompositor(scene:THREE.Scene){
   function sync(items:SceneObject[],time:number){
     validateHierarchy(items)
     if(disposed)throw Error('Compositor closed')
+    if(!Number.isFinite(time))throw Error('Invalid model animation time')
     for(const item of items){
+      if(item.animation!==undefined)validatePlayback(item,entries.get(item.id)?.motion?.clips??[])
       if(item.voxel!==undefined && (item.kind!=='model'||!item.voxel?.plan))throw Error('Invalid voxel model')
       if(item.kind!=='model')continue
       const entry=entries.get(item.id)
@@ -212,6 +237,7 @@ export function createCompositor(scene:THREE.Scene){
       const {node}=entry,transform=sampleObject(item,time)
       node.position.set(...transform.position);node.rotation.set(...transform.rotation.map(n=>n*Math.PI/180) as Vec3);node.scale.set(...transform.scale)
       node.visible=item.visible!==false
+      entry.motion?.seek(item.animation,time)
       if(entry.reveal&&item.voxel)entry.reveal.seek(time,item.voxel.start,item.voxel.duration)
       if(node instanceof THREE.Points) {
         const m=node.material as THREE.ShaderMaterial,p=item.particle
@@ -233,5 +259,8 @@ export function createCompositor(scene:THREE.Scene){
     const state=entries.get(id)?.materials
     if(state)return {slots:state.slots.map(slot=>({...slot})),preview:state.preview,surface:state.surface}
   }
-  return {group,loadModels,sync,modelMaterials,dispose(){if(disposed)return;disposed=true;for(const entry of entries.values())entry.node.removeFromParent();for(const entry of entries.values())release(entry);entries.clear();group.removeFromParent()}}
+  function modelAnimations(id:string) {
+    return entries.get(id)?.motion?.clips.map(clip=>({...clip}))
+  }
+  return {group,loadModels,sync,modelMaterials,modelAnimations,dispose(){if(disposed)return;disposed=true;for(const entry of entries.values())entry.node.removeFromParent();for(const entry of entries.values())release(entry);entries.clear();group.removeFromParent()}}
 }

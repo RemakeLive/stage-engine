@@ -14,7 +14,7 @@ Open the [playground](https://remakelive.github.io/stage-engine/). A fresh sessi
 
 **Vue projects.** Save your work before switching. Choose **Play** or scrub the timeline. Open **Code**, edit a component and choose **Apply**. To keep the Vue source, use **Project → Save as JSON**. Reopen the file with **Project → Open a JSON file**.
 
-**Stage 3D.** Use a WebGL 2 browser. Choose **Play**, pause and select an object in the scene tree. Drag it in the viewport or [edit its materials](./model-materials.md). Use **Undo** to compare. Choose **Export Stage** to save. Return to [Stage 3D](https://remakelive.github.io/stage-engine/stage-3d/) and choose **Open a saved project** to reopen the file.
+**Stage 3D.** Use a WebGL 2 browser. Choose **Play**, pause and select an object in the scene tree. Drag it in the viewport, [play its GLB clips](./model-animation.md) or [edit its materials](./model-materials.md). Use **Undo** to compare. Choose **Export Stage** to save. Return to [Stage 3D](https://remakelive.github.io/stage-engine/stage-3d/) and choose **Open a saved project** to reopen the file.
 
 ## Offline use
 

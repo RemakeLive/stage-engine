@@ -10,6 +10,7 @@ export * from './village.ts'
 export * from './cinematic-effects.ts'
 export * from './cinematic-environment.ts'
 export * from './compositor.ts'
+export {modelTimeMs, validateModelAnimation, type ModelAnimation, type ModelClip} from './model-animation.ts'
 
 export * from './atmosphere.ts'
 export * from './voxel-shader.ts'
