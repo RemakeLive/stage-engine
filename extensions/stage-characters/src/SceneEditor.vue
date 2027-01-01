@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LocaleSelect from '../../../playground/src/LocaleSelect.vue'
 import OutdoorInspector from './OutdoorInspector.vue'
 import { outdoorDefaults, outdoorSlots, type Outdoors } from './rig/outdoors.ts'
 import MaterialInspector from './MaterialInspector.vue'
@@ -19,14 +20,13 @@ import { sampleAtmosphere, type Atmosphere } from './rig/atmosphere.ts'
 import { validateBuilds, sampleObject, descendants, decodeGLB, encodeGLB, type TransformKey } from './rig/compositor.ts'
 import { presets } from './rig/presets.ts'
 import type { Vec3 } from './rig/pose.ts'
-import { locale, setLocale, t, type Message } from './i18n.ts'
+import { locale, l, formatNumber, t, type Message } from './i18n.ts'
 import { dragSpace, removeKey, seconds, setKey, type Room } from './scene-authoring.ts'
 
 type Selection = { kind: 'camera' | 'world' } | { kind: 'actor' | 'object'; id: string }
 type Track = 'position' | 'motion'
 type Axis = 0 | 1 | 2
 type Transform = 'position' | 'rotation' | 'scale'
-const l = (es: string, en: string) => locale.value === 'es' ? es : en
 const inputProject = defineProps<{ initial: AuthoringProject }>()
 const snapshot = (value: unknown) => JSON.stringify(value)
 const project = shallowRef(prepare(inputProject.initial))
@@ -70,7 +70,7 @@ async function loadShaderPack(event:Event){
  const input=event.target as HTMLInputElement,file=input.files?.[0];input.value=''
  if(!file)return
  try{if(file.size>4*1024*1024)throw Error('Shader ZIP exceeds 4 MiB');const pack=importShaderPack(new Uint8Array(await file.arrayBuffer()),file.name);remember();props.value.shaderPack=pack;status.value=l('Shader final importado','Final shader imported')}
- catch(error){status.value=error instanceof Error?error.message:String(error)}
+ catch(error){status.value = l('No se pudo importar el shader.', 'Could not import the shader.') + '\n' + (error instanceof Error ? error.message : String(error))}
 }
 function toggleTerrain(event:Event){remember();if((event.target as HTMLInputElement).checked)props.value.terrain=structuredClone(defaultTerrain);else delete props.value.terrain}
 const outdoors = computed(() => props.value.atmosphere?.outdoors)
@@ -127,6 +127,7 @@ const objectName = (kind: SceneObject['kind']) => ({ group:l('Grupo','Group'), m
 const rigName = (item: Actor) => item.look.kind === 'minecraft' ? 'Minecraft' : `Roblox ${item.look.rig ?? 'R15'}`
 const transforms = computed<Transform[]>(() => selectedObject.value?.kind === 'light' ? ['position'] : ['position', 'rotation', 'scale'])
 const transformLabel = (field: Transform) => ({ position: l('Posición', 'Position'), rotation: l('Rotación (°)', 'Rotation (°)'), scale: l('Escala', 'Scale') }[field])
+const displaySeconds = (time: number) => formatNumber(time / 1000, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const pretty = (value: number) => Number(value.toFixed(2))
 const limit = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
@@ -296,7 +297,7 @@ function addActor(kind: 'minecraft' | 'R15' | 'R6') {
   select({ kind: 'actor', id }); menu.value = ''
 }
 function addObject(kind: SceneObject['kind']) {
-  if (objects.value.length >= MAX_SCENE_OBJECTS) { status.value='Maximum 2,048 objects'; return }
+  if (objects.value.length >= MAX_SCENE_OBJECTS) { status.value=l('Máximo de {count} objetos', 'Maximum {count} objects', { count: MAX_SCENE_OBJECTS }); return }
   remember()
   const id = addId(kind)
   objects.value.push({ id, kind, position: [0, kind === 'light' ? 5 : kind === 'group' ? 0 : .5, kind==='group'?0:4], color: kind === 'light' ? '#ffd9a2' : '#c18154', ...(kind === 'light' && { intensity: 12 }) })
@@ -312,7 +313,7 @@ async function importModel(event:Event){
     if(new Blob([JSON.stringify(project.value.document,null,2),JSON.stringify(candidate,null,2)]).size>MAX_PROJECT_BYTES-4096)throw Error('Stage project exceeds 64 MiB')
     remember();objects.value.push(candidate)
     select({kind:'object',id});menu.value=''
-  } catch(error){status.value=error instanceof Error?error.message:String(error)}
+  } catch(error){status.value = l('No se pudo importar el modelo GLB.', 'Could not import the GLB model.') + '\n' + (error instanceof Error ? error.message : String(error))}
 }
 async function importVoxel(event:Event){
   const input=event.target as HTMLInputElement,file=input.files?.[0];input.value=''
@@ -334,7 +335,7 @@ async function importVoxel(event:Event){
     select({kind:'object',id})
     menu.value=''
     status.value=l('Composición voxel importada.','Voxel composition imported.')
-  }catch(error){status.value=error instanceof Error?error.message:String(error)}
+  }catch(error){status.value = l('No se pudo importar la composición voxel.', 'Could not import the voxel composition.') + '\n' + (error instanceof Error ? error.message : String(error))}
 }
 async function importPrefab(event:Event){
   const input=event.target as HTMLInputElement,file=input.files?.[0];input.value=''
@@ -349,7 +350,7 @@ async function importPrefab(event:Event){
     if(new Blob([JSON.stringify(project.value.document,null,2),JSON.stringify(rows,null,2)]).size>MAX_PROJECT_BYTES-4096)throw Error('Stage project exceeds 64 MiB')
     remember();objects.value.push(...rows);select({kind:'object',id:root});menu.value=''
     status.value=l('Estructura importada y editable.','Editable structure imported.')
-  }catch(error){status.value=error instanceof Error?error.message:String(error)}
+  }catch(error){status.value = l('No se pudo importar la estructura.', 'Could not import the structure.') + '\n' + (error instanceof Error ? error.message : String(error))}
 }
 function duplicateObject(){
   if(!selectedObject.value||objects.value.length>=MAX_SCENE_OBJECTS)return
@@ -358,7 +359,7 @@ function duplicateObject(){
   if(objects.value.length+children.length>MAX_SCENE_OBJECTS)return
   try { validateBuilds([...objects.value,...children]) }
   catch(error){ status.value=String(error); return }
-  if(new Blob([JSON.stringify(project.value.document,null,2),JSON.stringify(children,null,2)]).size>MAX_PROJECT_BYTES-4096){status.value='Stage project exceeds 64 MiB';return}
+  if(new Blob([JSON.stringify(project.value.document,null,2),JSON.stringify(children,null,2)]).size>MAX_PROJECT_BYTES-4096){status.value=l('El proyecto Stage supera los 64 MiB', 'Stage project exceeds 64 MiB');return}
   remember()
   const idMap=new Map<string,string>()
   for(const x of children){const id=addId(x.kind);idMap.set(x.id,id);objects.value.push({...JSON.parse(JSON.stringify(x)),id})}
@@ -567,7 +568,7 @@ function pointerUp(event: PointerEvent) {
       <nav :aria-label="l('Herramientas de Characters', 'Characters tools')">
         <a href="../">← Stage</a>
         <a href="./">Stage 3D</a>
-        <button @click="setLocale(locale === 'es' ? 'en' : 'es')" :aria-label="l('Idioma', 'Language')">{{ locale === 'es' ? 'EN' : 'ES' }}</button>
+        <LocaleSelect :label="t('Idioma')" />
       </nav>
       <span class="header-divider" />
       <input class="title" :aria-label="l('Nombre de la escena', 'Scene name')" :value="project.document.name"
@@ -674,9 +675,9 @@ function pointerUp(event: PointerEvent) {
         <label class="field">{{ l('Nombre','Name') }}<input :value="selectedObject.name ?? selectedObject.id" maxlength="100" @change="remember();selectedObject.name=($event.target as HTMLInputElement).value"></label>
         <label class="field">{{ l('Grupo padre','Parent group') }}<select :value="selectedObject.parent ?? ''" @change="setParent"><option value="">{{ l('Raíz','Root') }}</option><option v-for="item in parentChoices" :key="item.id" :value="item.id">{{ item.name ?? item.id }}</option></select></label>
         <div class="row-actions"><button @click="remember();selectedObject.visible=selectedObject.visible===false"><EyeOff v-if="selectedObject.visible===false"/><Eye v-else/>{{ l('Visibilidad','Visibility') }}</button><button @click="duplicateObject"><Copy/>{{ l('Duplicar','Duplicate') }}</button></div>
-        <ModelAnimationInspector v-if="modelClips?.length" :es="locale === 'es'" :key="'animation-' + selectedObject.id"
+        <ModelAnimationInspector v-if="modelClips?.length" :key="'animation-' + selectedObject.id"
           :clips="modelClips" :animation="selectedObject.animation" :time="time" @change="editAnimation" />
-        <MaterialInspector v-if="surface" :es="locale === 'es'" :key="selectedObject.id" :slots="surface.slots" :preview="surface.preview"
+        <MaterialInspector v-if="surface" :key="selectedObject.id" :slots="surface.slots" :preview="surface.preview"
           :overrides="selectedObject.materialOverrides" @change="editMaterials" />
         <fieldset :disabled="transformFull" v-for="field in transforms" :key="field">
           <legend>{{ transformLabel(field) }}</legend>
@@ -708,7 +709,7 @@ function pointerUp(event: PointerEvent) {
         <template v-if="selectedObject.kind==='particles'">
           <label v-for="field in (['count','speed','spread','size'] as const)" :key="field" class="field">{{ {count:l('Cantidad','Count'),speed:l('Velocidad','Speed'),spread:l('Dispersión','Spread'),size:l('Tamaño','Size')}[field] }}<input type="number" :step="field==='count'?1:.1" :value="selectedObject.particle?.[field]??{count:256,speed:.5,spread:3,size:4}[field]" @change="updateParticle(field,$event)"></label>
         </template>
-        <label v-if="objectKey" class="field">{{ l('Interpolación','Interpolation') }}<select :value="objectKey.interpolation??'linear'" @change="remember();keyObject({interpolation:($event.target as HTMLSelectElement).value as TransformKey['interpolation']})"><option value="linear">Linear</option><option value="smooth">Smooth</option><option value="hold">Hold</option></select></label>
+        <label v-if="objectKey" class="field">{{ l('Interpolación','Interpolation') }}<select :value="objectKey.interpolation??'linear'" @change="remember();keyObject({interpolation:($event.target as HTMLSelectElement).value as TransformKey['interpolation']})"><option value="linear">{{ l('Lineal', 'Linear') }}</option><option value="smooth">{{ l('Suave', 'Smooth') }}</option><option value="hold">{{ l('Mantener', 'Hold') }}</option></select></label>
         <label v-if="selectedObject.kind === 'light'" class="field">{{ l('Intensidad', 'Intensity') }}
           <input type="number" min="0" max="100" step=".5" :value="selectedObject.intensity ?? 12"
             @change="updateNumeric($event, n => { if (selectedObject) selectedObject.intensity = n }, selectedObject.intensity ?? 12, 0, 100)">
@@ -729,7 +730,7 @@ function pointerUp(event: PointerEvent) {
             <input type="number" min="0" max="2" step=".05" :value="vfx[key] ?? 1"
               @change="updateNumeric($event, n => { vfx[key] = n }, vfx[key] ?? 1, 0, 2)"></label>
         </template>
-        <label class="field">{{l('Estilo de render','Render style')}}<select :value="props.renderStyle??'natural'" @change="remember();props.renderStyle=($event.target as HTMLSelectElement).value as 'natural'|'voxel'"><option value="natural">{{l('Natural','Natural')}}</option><option value="voxel">Voxel cinema</option></select></label>
+        <label class="field">{{l('Estilo de render','Render style')}}<select :value="props.renderStyle??'natural'" @change="remember();props.renderStyle=($event.target as HTMLSelectElement).value as 'natural'|'voxel'"><option value="natural">{{l('Natural','Natural')}}</option><option value="voxel">{{ l('Cine voxel', 'Voxel cinema') }}</option></select></label>
         <p class="tree-label">{{l('Shader packs · experimental','Shader packs · experimental')}}</p>
         <label class="model-import">{{l('Importar shader ZIP','Import shader ZIP')}}<input type="file" accept=".zip" :aria-label="l('Importar shader ZIP','Import shader ZIP')" @change="loadShaderPack"></label>
         <div v-if="props.shaderPack" class="row-actions"><span>{{props.shaderPack.name}}</span><button @click="remember();delete props.shaderPack">{{l('Quitar shader','Remove shader')}}</button></div>
@@ -750,7 +751,7 @@ function pointerUp(event: PointerEvent) {
           </template>
         </template>
         <template v-if="props.environment !== 'cinematic'">
-          <OutdoorInspector :es="locale === 'es'" :read-slots="outdoorSlots" :settings="outdoors" :objects="objects" @change="editOutdoors" />
+          <OutdoorInspector :read-slots="outdoorSlots" :settings="outdoors" :objects="objects" @change="editOutdoors" />
           <p class="tree-label">{{ l('Atmósfera · animable','Atmosphere · keyframed') }}</p>
           <label v-for="field in (['sky','horizon','fogColor','sunColor'] as const)" :key="field" class="field">{{ {sky:l('Cielo','Sky'),horizon:l('Horizonte','Horizon'),fogColor:l('Color niebla','Fog color'),sunColor:l('Color sol','Sun color')}[field] }}<input :disabled="transformFull" type="color" :value="atmosphere[field]" @change="remember();setAtmosphere({[field]:($event.target as HTMLInputElement).value})"></label>
           <label v-for="field in (['fogNear','fogFar','sunPower'] as const)" :key="field" class="field">{{ {fogNear:l('Inicio niebla','Fog start'),fogFar:l('Fin niebla','Fog end'),sunPower:l('Potencia sol','Sun power')}[field] }}<input :disabled="transformFull" type="number" min="0" :max="field==='sunPower'?20:200" step=".1" :value="pretty(atmosphere[field])" @change="updateNumeric($event,n=>setAtmosphere({[field]:n}),atmosphere[field],0,field==='sunPower'?20:200)"></label>
@@ -766,7 +767,7 @@ function pointerUp(event: PointerEvent) {
         <button class="icon active" :disabled="busy || !!problem" :aria-label="playing ? l('Pausar', 'Pause') : l('Reproducir', 'Play')" @click="playing = !playing"><Pause v-if="playing" /><Play v-else /></button>
         <input type="number" min="0" :max="duration / 1000" step=".01" :aria-label="l('Tiempo (s)', 'Time (s)')" :value="seconds(time)"
           @change="seek(($event.target as HTMLInputElement).valueAsNumber * 1000)">
-        <span>/ {{ seconds(duration) }} s</span>
+        <span>/ {{ displaySeconds(duration) }} s</span>
         <div v-if="actor" class="track-choice">
           <button :aria-pressed="track === 'position'" @click="track = 'position'">{{ l('Trayectoria', 'Path') }}</button>
           <button :aria-pressed="track === 'motion'" @click="track = 'motion'">{{ l('Acción', 'Action') }}</button>
@@ -783,7 +784,7 @@ function pointerUp(event: PointerEvent) {
           min="0" :max="duration" step="1" :value="time" @input="seek(($event.target as HTMLInputElement).valueAsNumber)">
         <div class="ticks">
           <button v-for="mark in marks" :key="mark.at" :style="{ left: (mark.at / duration * 100) + '%' }" class="diamond"
-            :aria-label="l('Clave en ', 'Keyframe at ') + seconds(mark.at) + ' s'" :aria-pressed="time === mark.at" @click="seek(mark.at)" />
+            :aria-label="l('Clave en {time} s', 'Keyframe at {time} s', { time: displaySeconds(mark.at) })" :aria-pressed="time === mark.at" @click="seek(mark.at)" />
         </div>
       </div>
     </section>

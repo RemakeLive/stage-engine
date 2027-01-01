@@ -1,11 +1,11 @@
 <script setup lang="ts">
+import { l, formatNumber } from './i18n.ts'
 import { computed, ref, toRaw } from 'vue'
 import { MAX_MODEL_PHASE_MS, modelTimeMs, type ModelAnimation, type ModelClip } from './rig/animation-data.ts'
 import { heldRates } from './rig/held-rates.ts'
 
-const props = defineProps<{ es: boolean; clips: readonly ModelClip[]; animation?: ModelAnimation; time: number }>()
+const props = defineProps<{ clips: readonly ModelClip[]; animation?: ModelAnimation; time: number }>()
 const emit = defineEmits<{ change: [value: ModelAnimation | undefined] }>()
-const l = (es: string, en: string) => (props.es ? es : en)
 const clip = computed(() => props.clips.find(c => c.index === props.animation?.clip))
 const phaseWarning = ref(false)
 const resumeRate = computed(() => props.animation && (props.animation.rate || heldRates.get(toRaw(props.animation))) || 1)
@@ -70,7 +70,7 @@ function transport(reverse: boolean) {
     <select id="model-clip" :value="animation?.clip ?? ''" @change="select">
       <option value="">{{ l('Pose original', 'Bind pose') }}</option>
       <option v-for="c in clips" :key="c.index" :value="c.index">
-        {{ c.index + 1 }} · {{ c.name }} · {{ (c.durationMs / 1000).toFixed(2) }} s
+        {{ c.index + 1 }} · {{ c.name }} · {{ formatNumber(c.durationMs / 1000, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }} s
       </option>
     </select>
     <template v-if="animation && clip">
@@ -105,7 +105,7 @@ function transport(reverse: boolean) {
           {{ l('Invertir', 'Reverse') }}
         </button>
       </div>
-      <small v-if="animation.enabled && !animation.rate">{{ l('Reanudar a', 'Resume at') }} {{ resumeRate }}×</small>
+      <small v-if="animation.enabled && !animation.rate">{{ l('Reanudar a {rate}×', 'Resume at {rate}×', { rate: resumeRate }) }}</small>
       <small v-if="phaseWarning" role="alert">
         {{ l('El cambio requiere una fase fuera del límite de ±24 h.', 'This change requires a phase outside the ±24 h limit.') }}
       </small>

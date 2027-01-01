@@ -95,7 +95,8 @@ test('alternate iterations of an edited segment agree with preview and offline H
     await command(page, 'seek', { time })
     const progress = [2250, 1350].includes(time) ? .75 : .25
     await expect(editor.locator('.sample')).toHaveAttribute('cx', String(12 + progress * 216))
-    const opacity = Number((await editor.locator('output').innerText()).split('·')[1])
+    const displayValue = (await editor.locator('output').innerText()).split('·')[1]!
+    const opacity = Number(displayValue.replace(',', '.'))
     await expect.poll(() => canvas.evaluate(el => +getComputedStyle(el).opacity)).toBeCloseTo(opacity, 3)
     samples.set(time, opacity)
   }

@@ -1,21 +1,21 @@
 <script setup lang="ts">
-import { t, locale, type Message } from './i18n.ts'
+import { t, l, searchText, type Message } from './i18n.ts'
 import { Search, Zap } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useDirectory } from './use-directory.ts'
 import { thumbnail, type BlockEntry } from './project-api.ts'
 import type { Studio } from './studio.ts'
 
+const label = (item: BlockEntry) => l(item.title.es, item.title.en)
 const { studio } = defineProps<{ studio: Studio }>()
 const emit = defineEmits<{ added: [] }>()
 const query = ref('')
-const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
 const { document, selection, run } = studio
 const { items, failed, refresh } = useDirectory()
 const matches = computed(() => {
   const groups: Array<[Message, BlockEntry[]]> = [['Se abren con una señal', []], ['Para la escena actual', []]]
   for (const block of items.value?.blocks ?? []) {
-    if (normalize([block.title.en, block.title.es, block.id, block.signal?.name].join(' ')).includes(normalize(query.value))) {
+    if (searchText([block.title.en, block.title.es, label(block), block.id, block.signal?.name].join(' ')).includes(searchText(query.value))) {
       groups[block.signal ? 0 : 1]![1].push(block)
     }
   }
@@ -39,15 +39,15 @@ async function add({ id: block, signal }: BlockEntry) {
 <template>
   <div class="library" role="region" :aria-label="t('Biblioteca')">
     <label class="search"><Search /><input v-model="query" type="search" :placeholder="t('Buscar bloques')" :aria-label="t('Buscar bloques')"></label>
-    <button v-if="failed" @click="refresh">{{ locale === 'es' ? 'Reintentar' : 'Retry' }}</button>
+    <button v-if="failed" @click="refresh">{{ l('Reintentar', 'Retry') }}</button>
     <p v-else-if="!items" role="status">{{ t('Cargando proyecto…') }}</p>
     <p v-else-if="!matches.length" class="hint">{{ t('No hay bloques que coincidan.') }}</p>
     <section v-for="[title, names] in matches" :key="title">
       <h2>{{ t(title) }}</h2>
       <div class="cards">
-        <button v-for="item in names" :key="item.id" :aria-label="t('Añadir {name}', { name: item.title[locale] })" @click="add(item)">
+        <button v-for="item in names" :key="item.id" :aria-label="t('Añadir {name}', { name: label(item) })" @click="add(item)">
           <img :src="thumbnail(item)" crossorigin="anonymous" referrerpolicy="no-referrer" alt="" loading="lazy" width="480" height="270">
-          <span>{{ item.title[locale] }}<small v-if="item.signal?.name" class="signal"><Zap />{{ item.signal?.name }}</small></span>
+          <span>{{ label(item) }}<small v-if="item.signal?.name" class="signal"><Zap />{{ item.signal?.name }}</small></span>
         </button>
       </div>
     </section>

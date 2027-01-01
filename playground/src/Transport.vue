@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { t } from './i18n.ts'
+import { t, formatNumber } from './i18n.ts'
 import { Brackets, Pause, Play, SkipBack, SkipForward, StepBack, Zap } from '@lucide/vue'
 import type { Studio } from './studio.ts'
 import { previewDuration } from './position.ts'
@@ -101,7 +101,7 @@ const triggers = computed(() => samples.value.map((sample, i) => {
   const label = sample.button ?? (repeated ? `${sample.signal} ${i + 1}` : sample.signal)
   return { sample, label, title: JSON.stringify(sample.data) }
 }))
-const seconds = (time: number) => `${(time / 1000).toFixed(1)} s`
+const seconds = (time: number) => `${formatNumber(time / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`
 </script>
 <template>
   <div v-if="state" class="transport" :class="{ timed: state.duration }">

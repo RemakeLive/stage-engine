@@ -1,5 +1,5 @@
 import { computed, defineAsyncComponent, inject, provide, ref, shallowRef, watch, type InjectionKey } from 'vue'
-import { locale } from '../i18n.ts'
+import { l } from '../i18n.ts'
 import type { Studio } from '../studio.ts'
 import type { Viewport } from './runtime.ts'
 import type { Model } from './model.ts'
@@ -81,16 +81,15 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
   const pending = ref(false)
   const disabled = computed(() => studio.loading.value || studio.busy.value || studio.seeking.value || pending.value || playing.value ||
     outside.value || isLocked.value || !!layer.value?.hidden)
-  const es = computed(() => locale.value === 'es')
   const panel = computed(() => model.value && {
-    model: model.value, id: id.value, time: time.value, disabled: disabled.value, es: es.value, autoKey: autoKey.value,
+    model: model.value, id: id.value, time: time.value, disabled: disabled.value, autoKey: autoKey.value,
   })
   const track = computed(() => {
     if (!model.value || !api.value || !selectedMarks.value || id.value === '@world') return
     const item = model.value.objects.find(o => o.id === id.value)
     const actor = model.value.actors.find(o => o.id === id.value)
     return {
-      name: item ? api.value.title(item, es.value) : actor?.id ?? (es.value ? 'Cámara' : 'Camera'),
+      name: item ? api.value.title(item) : actor?.id ?? l('Cámara', 'Camera'),
       times: selectedMarks.value.map(k => k.at + start.value).filter(inLayer),
       current: outside.value ? undefined : start.value + time.value,
     }
@@ -172,7 +171,7 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
     void run('pause', {}, rev)
     void run('seek', { scene: selection.scene, time: start.value + value }, rev)
   }
-  return { active, installed, extent, es, entering, panel, track, ratio, autoKey, outside, isLocked, playing, layer, key, ui,
+  return { active, installed, extent, entering, panel, track, ratio, autoKey, outside, isLocked, playing, layer, key, ui,
     enter, close, edit, seek, select, report, mounted, materialsReady }
 }
 
