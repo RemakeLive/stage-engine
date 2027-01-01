@@ -211,6 +211,48 @@ test('confirming a conflicting JSON field keeps independent inspector edits', as
   expect(JSON.parse(await source.inputValue())).toMatchObject({ name: 'My draft', width: 1280 })
 })
 
+test('a delayed result from a retired compiler cannot replace a newer structural edit', async ({ page }) => {
+  // Intercept the next real compile before the Studio client receives it.
+  // Let the replacement worker succeed before releasing the old result.
+  await page.addInitScript(() => {
+    const state = window as any
+    window.Worker = class extends Worker {
+      constructor(...args: ConstructorParameters<typeof Worker>) {
+        super(...args)
+        this.addEventListener('message', event => {
+          if (!state.holdCompile || !event.data?.bundle) return
+          event.stopImmediatePropagation()
+          state.holdCompile = false
+          state.failWorker = () => this.dispatchEvent(new ErrorEvent('error', { message: 'Worker restarted' }))
+          state.releaseOld = () => this.dispatchEvent(new MessageEvent('message', { data: event.data }))
+        })
+      }
+    }
+  })
+  await page.reload()
+  await page.waitForFunction(() => 'stageControl' in window)
+  await page.getByRole('tab', { name: 'Código' }).click()
+  await page.getByLabel('Archivo', { exact: true }).selectOption('station')
+  const source = page.getByLabel('Código fuente')
+  const current = await source.inputValue()
+  const apply = page.getByRole('button', { name: 'Aplicar' })
+  const radio = page.frameLocator('.stage iframe').locator('[data-layer=title] header')
+  await page.evaluate(() => { (window as any).holdCompile = true })
+  await source.fill(current.replace('<header', '<header data-version="first"'))
+  await apply.click()
+  await page.waitForFunction(() => 'releaseOld' in window)
+  await page.evaluate(() => (window as any).failWorker())
+  await expect(page.getByRole('alert')).toContainText('Worker restarted')
+  await expect(radio).not.toHaveAttribute('data-version', 'first')
+  await source.fill(current.replace('<header', '<header data-version="final"'))
+  await apply.click()
+  await expect(radio).toHaveAttribute('data-version', 'final')
+  await page.evaluate(() => (window as any).releaseOld())
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(radio).toHaveAttribute('data-version', 'final')
+  await expect(source).toHaveValue(/data-version="final"/)
+})
+
 test('a syntax error points to the authored file and keeps the last successful render', async ({ page }) => {
   await page.getByLabel('Archivo', { exact: true }).selectOption('station')
   const source = page.getByLabel('Código fuente')
@@ -353,4 +395,37 @@ test('a pending template and CLI style edits round-trip without overwriting unre
   await expect(offline).toContainText('Final FM')
   await expect(offline).toHaveCSS('top', '96px')
   expect(wasm).toHaveLength(2)
+})
+
+test('accepting a JSON field conflict retains a layer added by the CLI during the draft', async ({ page, baseURL }) => {
+  const { execFile } = await import('node:child_process')
+  const { promisify } = await import('node:util')
+  const cli = (name: string, args: object) => promisify(execFile)(process.execPath, [
+    '--experimental-strip-types', 'src/cli.ts', 'call', name, JSON.stringify(args), '--url', baseURL + '/control',
+  ])
+  await page.getByLabel('Archivo', { exact: true }).selectOption('document.json')
+  const input = page.getByLabel('Código fuente')
+  const draft = JSON.parse(await input.inputValue())
+  const layers = draft.scenes.find((s: { id: string }) => s.id === 'name').layers
+  const index = layers.findIndex((l: { id: string }) => l.id === 'title')
+  layers[index].x = 111
+  await input.fill(JSON.stringify(draft, null, 2))
+  await cli('add_layer', { scene: 'name', layer: { id: 'extra', component: 'station', x: 300 } })
+  await cli('update_layer', { scene: 'name', layer: 'title', changes: { x: 222, y: 123 } })
+  const apply = page.getByRole('button', { name: 'Aplicar' })
+  const prompts: string[] = []
+  page.on('dialog', async dialog => {
+    prompts.push(dialog.message())
+    if (prompts.length === 1) await dialog.dismiss()
+    else await dialog.accept()
+  })
+  await apply.click()
+  await expect(input).toHaveValue(JSON.stringify(draft, null, 2))
+  await apply.click()
+  await expect(apply).toBeDisabled()
+  const rows = JSON.parse((await cli('get_document', {})).stdout).scenes.find((s: { id: string }) => s.id === 'name').layers
+  expect(rows).toContainEqual(expect.objectContaining({ id: 'extra', x: 300 }))
+  expect(rows).toContainEqual(expect.objectContaining({ id: 'title', x: 111, y: 123 }))
+  expect(prompts).toHaveLength(2)
+  expect(prompts[0]).toMatch(/layers\[\d+\]\.x/)
 })
