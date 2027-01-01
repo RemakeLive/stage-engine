@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest'
+import { createPhysicsWorld, PHYSICS_DT, validateObjectPhysics } from '../src/rig/physics.ts'
+import { fromCatalog } from '../src/project.ts'
+import type { SceneObject } from '../src/rig/compositor.ts'
+
+describe('deterministic physics', () => {
+  it('validates body options', () => {
+    expect(() => validateObjectPhysics({ body: 'dynamic', mass: 2 })).not.toThrow()
+    expect(() => validateObjectPhysics({ body: 'ethereal' })).toThrow()
+    expect(() => validateObjectPhysics({ body: 'dynamic', mass: 0 })).toThrow()
+  })
+
+  it('falls under gravity and matches after seek-back', () => {
+    const items: SceneObject[] = [
+      { id: 'crate', kind: 'box', position: [0, 4, 0], scale: [1, 1, 1], physics: { body: 'dynamic', mass: 1 } },
+    ]
+    const world = createPhysicsWorld()
+    const mid = world.sample(items, 500).get('crate')!
+    const later = world.sample(items, 1200).get('crate')!
+    expect(mid.position[1]).toBeLessThan(4)
+    expect(later.position[1]).toBeLessThan(mid.position[1]!)
+    const again = world.sample(items, 500).get('crate')!
+    expect(again.position).toEqual(mid.position)
+    expect(again.rotation).toEqual(mid.rotation)
+  })
+
+  it('lets storm wind lift dynamic debris', () => {
+    const items: SceneObject[] = [
+      { id: 'plank', kind: 'box', position: [2, 0.5, 0], scale: [0.8, 0.2, 0.4], physics: { body: 'dynamic', mass: 0.4 } },
+    ]
+    const calm = createPhysicsWorld()
+    const gale = createPhysicsWorld({ intensity: 1.6, position: [0, 0, 0], radius: 18, seed: 5 })
+    const a = calm.sample(items, 1500).get('plank')!
+    const b = gale.sample(items, 1500).get('plank')!
+    expect(b.position[1]).toBeGreaterThan(a.position[1]!)
+    expect(Math.hypot(b.position[0]! - 2, b.position[2]!)).toBeGreaterThan(0.05)
+  })
+
+  it('collides dynamic bodies and keeps a fixed timestep', () => {
+    expect(PHYSICS_DT).toBeCloseTo(1 / 120, 10)
+    const items: SceneObject[] = [
+      { id: 'a', kind: 'box', position: [-0.4, 1, 0], physics: { body: 'dynamic', mass: 1, restitution: 0.1 } },
+      { id: 'b', kind: 'box', position: [0.4, 1, 0], physics: { body: 'dynamic', mass: 1, restitution: 0.1 } },
+      { id: 'floor', kind: 'box', position: [0, -0.5, 0], scale: [8, 1, 8], physics: { body: 'static' } },
+    ]
+    const world = createPhysicsWorld()
+    const pose = world.sample(items, 800)
+    expect(pose.get('a')!.position[0]).toBeLessThan(-0.05)
+    expect(pose.get('b')!.position[0]).toBeGreaterThan(0.05)
+  })
+
+  it('round-trips physics through project JSON', () => {
+    const project = fromCatalog({
+      version: 1, name: 'Debris', width: 640, height: 360, background: '#cfd8e3', duration: 3000,
+      props: {
+        actors: [],
+        shots: [{ at: 0, from: [5, 3, 7], to: [0, 1, 0] }],
+        storm: { intensity: 1, seed: 1 },
+        objects: [
+          { id: 'box', kind: 'box', position: [1, 2, 0], color: '#8b5a2b', physics: { body: 'dynamic', mass: 0.8, friction: 0.3 } },
+        ],
+      },
+    }, 3000, 'Debris')
+    expect(project.props.objects![0]!.physics).toEqual({ body: 'dynamic', mass: 0.8, friction: 0.3 })
+  })
+})
