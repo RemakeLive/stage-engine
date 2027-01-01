@@ -5,7 +5,7 @@ import { initialModel, validateModel } from './model.ts'
 
 // Isolate the WebGL surface during composition. Chromium can otherwise
 // mirror an opaque 2D sibling's occluded rectangle into the exported frame.
-const adapter = source + '\n<style scoped>canvas { filter: brightness(1) }</style>\n'
+const adapter = source.replaceAll('\r\n', '\n') + '\n<style scoped>canvas { filter: brightness(1) }</style>\n'
 
 // The host only recognizes the shipped adapter. Project data never supplies an
 // import path, renderer, or editor script. User SFCs stay in the isolated player.

@@ -277,7 +277,7 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
         <Field :label="t('Desaparece')" unit="ms" type="number" :min="0" :step="100" :value="layer.end" :placeholder="t('Al cerrar')" @change="updateLayer({ end: $event })" />
         <Field :label="t('Contenido horizontal')" type="select" :value="layer.justify" :options="alignments" @change="updateLayer({ justify: $event })" />
         <Field :label="t('Contenido vertical')" type="select" :value="layer.align" :options="alignments" @change="updateLayer({ align: $event })" />
-        <Field :label="t('Componente')" type="select" :value="layer.component" :options="Object.keys(document.components)" @change="updateLayer({ component: $event })" />
+        <Field v-if="!native.panel.value" :label="t('Componente')" type="select" :value="layer.component" :options="Object.keys(document.components).filter(name => name !== 'Stage3D' || !native.installed.value)" @change="updateLayer({ component: $event })" />
         <Field label="Id" :value="layer.id" @change="$event && updateLayer({ id: $event })" />
       </div>
     </details>

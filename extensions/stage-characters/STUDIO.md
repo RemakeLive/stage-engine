@@ -30,6 +30,8 @@ The inspector edits parent-relative position, XYZ Euler angles in degrees and po
 
 Studio owns the document, command queue, history, transport, persistence and export. Only validated primitive shapes, groups, point lights, lighting and camera shots reach the optional viewport. The host recognizes the exact bundled adapter and loads its own fixed same-origin editor module. Arbitrary layer source remains in the normal isolated Stage player. The player module is linked only for documents using the adapter. Neither editor controls nor an editor camera are serialized. HTML export includes the renderer and works offline.
 
+The prototype matches a specific adapter version. Future source changes need an explicit migration for existing JSON projects.
+
 The optional package is built separately. The core and regular 2D development build need neither Three nor BlockRig. The feature is off for the embedded Studio UI. The standalone `/stage-3d/` entry and catalog links remain available for advanced scenes, including GLB models, materials, actors and effects. Those projects are not yet imported into the native workspace. Retire the standalone editor after the data-only adapter supports those features, legacy files and credits round-trip, and the catalog and material browser checks pass through Studio. Keep old URLs as compatibility routes at that point.
 
 ## Browser verification

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { enabled as nativeEnabled, useCanvasWorkspace, Workspace3D } from './native3d/useWorkspace.ts'
-import { t, locale, type Message } from './i18n.ts'
+import { t, type Message } from './i18n.ts'
 import { ChevronDown, Grid3X3, Hand, Ratio, Magnet, Maximize, Minimize, Minus, Plus, ScanLine } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { Layer } from '../../src/index.ts'
@@ -463,9 +463,9 @@ const handles: Array<[string, number, number]> = [['nw', -1, -1], ['n', 0, -1], 
       @auto="autoKey = !autoKey" @help="native.ui.help" @expand="wide = !wide" @toggle="native.ui.toggle" />
     <div v-else class="bar">
       <div v-if="nativeEnabled && !native.ui.embedded" class="workspace-modes">
-        <button :aria-pressed="true" :title="locale === 'es' ? 'Composición' : 'Composition'">2D</button>
+        <button :aria-pressed="true" :title="native.es.value ? 'Composición' : 'Composition'">2D</button>
         <button :aria-pressed="false" :disabled="native.entering.value || !scene || studio.busy.value" @click="native.enter"
-          :title="locale === 'es' ? 'Editar o añadir una capa 3D' : 'Edit or add a 3D layer'">3D</button>
+          :title="native.es.value ? 'Editar o añadir una capa 3D' : 'Edit or add a 3D layer'">3D</button>
       </div>
       <div class="canvas-format">
         <span aria-hidden="true"><template v-if="ratio">{{ ratio }}</template><Ratio v-else /><ChevronDown /></span>

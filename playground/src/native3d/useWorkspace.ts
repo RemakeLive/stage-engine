@@ -106,7 +106,7 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
     void run('pause', {}, rev)
     void run('seek', { scene: selection.scene, time: start.value + value }, rev)
   }
-  return { active, installed, entering, panel, track, ratio, autoKey, outside, isLocked, playing, layer, key, ui,
+  return { active, installed, es, entering, panel, track, ratio, autoKey, outside, isLocked, playing, layer, key, ui,
     enter, close, edit, seek, select, report }
 }
 
