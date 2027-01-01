@@ -1,3 +1,4 @@
+import { advance, look } from './native-flight.ts'
 import { Box3, Color, Fog, MathUtils, Object3D, Scene, Vector3 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { TransformControls, type TransformControlsMode } from 'three/addons/controls/TransformControls.js'
@@ -39,6 +40,8 @@ export interface NativeViewport {
   update(props: AuthoringProps, time: number, id: string | undefined, options: ViewportOptions): void
   modelMaterials(id: string): ReturnType<Show['modelMaterials']>
   modelAnimations(id: string): ReturnType<Show['modelAnimations']>
+  flight(active: boolean): void
+  flightKey(code: string, down: boolean): void
   resetView(): void
   frame(): void
   cancel(): void
@@ -52,7 +55,7 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
   try { world = createWorld(canvas) }
   catch (error) {
     callbacks.error(error instanceof Error ? error.message : 'WebGL 2 unavailable')
-    return { update() {}, modelMaterials() { return undefined }, modelAnimations() { return undefined }, resetView() {}, frame() {}, cancel() {}, dispose() {} }
+    return { update() {}, modelMaterials() { return undefined }, modelAnimations() { return undefined }, flight() {}, flightKey() {}, resetView() {}, frame() {}, cancel() {}, dispose() {} }
   }
   let { camera, renderer } = world
   let scene: ReturnType<typeof liveScene>
@@ -134,10 +137,48 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
     }
   }
 
-  function draw() {
+  let flying = false
+  let pointer: { id: number; x: number; y: number } | undefined
+  const held = new Set<string>()
+  let last = 0
+  function flight(active: boolean) {
+    if (active === flying || disposed) return
+    cancel()
+    flying = active
+    held.clear()
+    if (pointer) {
+      if (canvas.hasPointerCapture(pointer.id)) canvas.releasePointerCapture(pointer.id)
+      pointer = undefined
+    }
+    orbit.enabled = gizmo.enabled = !active
+    placeProxy()
+    invalidate()
+  }
+  function stepFlight(now: number) {
+    if (held.size && show && now > last) {
+      advance(camera.position, orbit.target, held, now - last)
+      setFreeView(true)
+    }
+    last = Math.max(last, now)
+  }
+
+  function flightKey(code: string, down: boolean) {
+    if (!flying || held.has(code) === down) return
+    // Integrate the previous chord up to the event, including taps between frames.
+    stepFlight(performance.now())
+    if (down) held.add(code)
+    else held.delete(code)
+    invalidate()
+  }
+
+  function draw(now: number) {
     pending = 0
     if (!show || !props || disposed || !canvas.clientWidth || !canvas.clientHeight) return
     try {
+      if (flying && held.size) {
+        stepFlight(now)
+        invalidate()
+      }
       const view = freeView
         ? { from: camera.position.toArray(), to: orbit.target.toArray(), fov: camera.fov }
         : sampleShot(props.shots, time)
@@ -174,7 +215,7 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
   orbit.addEventListener('change', () => setFreeView(true))
 
   function placeProxy() {
-    if (!show || !selection || !options?.enabled || options.transformable === false) { gizmo.detach(); return }
+    if (flying || !show || !selection || !options?.enabled || options.transformable === false) { gizmo.detach(); return }
     proxy.position.copy(selection.position)
     proxy.quaternion.copy(selection.quaternion)
     proxy.scale.fromArray(selection.sample.scale)
@@ -273,6 +314,19 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
   // must neither move nor release another finger's gizmo drag. Pinch gestures
   // that began off the gizmo still pass both pointers through to OrbitControls.
   function guardPointer(event: PointerEvent) {
+    if (flying) {
+      // A touch that began in orbit must still reach Three's document-level
+      // cleanup if a second input toggles flight before that touch ends.
+      if (pointer?.id !== event.pointerId && (event.type === 'pointerup' || event.type === 'pointercancel')) return
+      event.stopImmediatePropagation()
+      if (pointer?.id !== event.pointerId) return
+      if (event.type !== 'pointermove') { pointer = undefined; return }
+      look(camera.position, orbit.target, event.clientX - pointer.x, event.clientY - pointer.y)
+      pointer.x = event.clientX
+      pointer.y = event.clientY
+      setFreeView(true)
+      return
+    }
     if (gesture && event.pointerId !== gesture.pointer) event.stopImmediatePropagation()
   }
   for (const type of ['pointermove', 'pointerup', 'pointercancel', 'lostpointercapture'] as const) {
@@ -281,6 +335,14 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
   canvas.addEventListener('pointerdown', event => {
     if (gesture) { event.stopImmediatePropagation(); return }
     canvas.focus({ preventScroll: true })
+    if (flying) {
+      event.stopImmediatePropagation()
+      if (event.isPrimary && event.button === 0 && show && !pointer) {
+        canvas.setPointerCapture(event.pointerId)
+        pointer = { id: event.pointerId, x: event.clientX, y: event.clientY }
+      }
+      return
+    }
     const primary = event.isPrimary && event.button === 0 && !event.shiftKey && !event.ctrlKey && !event.metaKey
     tap = primary && options?.enabled ? { pointer: event.pointerId, x: event.clientX, y: event.clientY } : undefined
     gizmo.enabled = !!tap
@@ -289,6 +351,7 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
     if (tap && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > 5) tap = undefined
   }, { capture: true, signal })
   canvas.addEventListener('pointerup', event => {
+    if (flying) return
     gizmo.enabled = true
     const start = tap
     tap = undefined
@@ -323,12 +386,13 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
   }
 
   return {
-    update, frame, cancel,
+    update, frame, cancel, flight, flightKey,
     modelMaterials(id) { return show?.modelMaterials(id) },
     modelAnimations(id) { return show?.modelAnimations(id) },
     resetView() { cancel(); setFreeView(false) },
     dispose() {
       if (disposed) return
+      flight(false)
       disposed = true
       cancel()
       listeners.abort()

@@ -24,6 +24,8 @@ The same layer, object cursor and playhead survive switching views. The track be
 | Drag, Shift + drag, wheel | Orbit, pan, zoom |
 | One finger, two fingers | Orbit, pan or pinch to zoom |
 
+Choose **Free flight** beside Snap while paused. With the canvas focused, use **WASD** to move, **Space** to rise, **Shift** to descend and drag to look. Press **Esc** or click the button again to resume orbiting from that position. **C** restores the authored camera. Leaving the canvas, switching workspaces or starting playback ends flight. Navigation never writes camera keys.
+
 The inspector edits parent-relative position, XYZ Euler angles in degrees and positive scale. World translation uses the inverse of the sampled parent chain. Rotation axes follow the chain of orientations, excluding inherited scale. Arbitrary world shear cannot be stored as a local transform. Reparenting retains local channels, which can change world placement. Orbit and framing are temporary views. Use the camera inspector to edit the shot.
 
 ## Integration boundary

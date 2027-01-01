@@ -17,6 +17,8 @@ export interface Viewport {
   }): void
   modelMaterials(id: string): Materials | undefined
   modelAnimations(id: string): ModelClip[] | undefined
+  flight(active: boolean): void
+  flightKey(code: string, down: boolean): void
   resetView(): void
   frame(): void
   cancel(): void

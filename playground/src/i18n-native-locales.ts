@@ -1,4 +1,6 @@
 export const nativeLocales = {
+  'Vuelo libre': ['自由飞行', 'मुक्त उड़ान'],
+  'WASD para moverte · Espacio para subir · Mayús para bajar · Arrastra para mirar · Esc para salir': ['WASD 移动 · 空格上升 · Shift 下降 · 拖动环顾 · Esc 退出', 'WASD से चलें · Space से ऊपर · Shift से नीचे · देखने के लिए खींचें · Esc से बाहर निकलें'],
   'Eliminar objeto': ['删除对象', 'ऑब्जेक्ट हटाएँ'],
   'Mueve los objetos fuera del grupo para eliminarlo': ['删除组前，请先将对象移出组', 'समूह हटाने से पहले ऑब्जेक्ट को उससे बाहर ले जाएँ'],
   'Duplicar actor': ['复制角色', 'पात्र की प्रतिलिपि बनाएँ'],
