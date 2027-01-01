@@ -62,6 +62,7 @@ try {
   await studio()
   await page.close()
   await offline()
+  await nativeAutosave()
   await largeProjectReload()
   await duplicateConflict()
   page = await studioPage(true)
@@ -404,6 +405,46 @@ async function mobile() {
   await expect(page.getByLabel('Reflejos', { exact: true })).toHaveValue('sky')
   assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
   await page.screenshot({ path: out + 'outdoors-mobile.png' })
+}
+
+async function nativeAutosave() {
+  const tab = await studioPage(false)
+  try {
+    await tab.getByRole('button', { name: '3D', exact: true }).click()
+    await expect(tab.locator('.native-workspace')).toHaveAttribute('data-selection', 'box')
+    await tab.evaluate(async () => {
+      const doc = await window.stageControl.execute('get_document', { sources: true })
+      doc.styles = '/*' + 'x'.repeat(5.5 * 1024 * 1024) + '*/'
+      await window.stageControl.execute('set_document', { document: doc })
+    })
+    await tab.waitForFunction(() => localStorage.getItem('stage-engine:document')?.startsWith('stage:idb:'))
+    await tab.evaluate(async () => {
+      const stringify = JSON.stringify
+      window.snapshots = 0
+      window.mainThreadWrites = 0
+      JSON.stringify = function (value, ...args) {
+        if (value?.components?.Stage3D && value.styles?.length > 5000000) window.mainThreadWrites++
+        return stringify(value, ...args)
+      }
+      const post = Worker.prototype.postMessage
+      Worker.prototype.postMessage = function (job, ...args) {
+        if (job.kind === 'snapshot') window.snapshots++
+        return post.call(this, job, ...args)
+      }
+      // Sample changes share one project and do not require a player reload.
+      await Promise.all(Array.from({ length: 10 }, (_, i) =>
+        window.stageControl.execute('send_signal', { name: 'sample' + i, data: { i } })))
+    })
+    await tab.waitForFunction(() => window.snapshots > 0)
+    await expect(tab.getByText('Saved in this browser')).toBeVisible()
+    assert.deepEqual(await tab.evaluate(() => [window.snapshots, window.mainThreadWrites]), [1, 0])
+    await tab.evaluate(() => window.stageControl.execute('update_document', { changes: { name: 'Reload pending' } }))
+    await tab.reload()
+    await tab.waitForFunction(() => !!window.stageControl)
+    assert.equal(await tab.evaluate(async () => (await window.stageControl.execute('get_document')).name), 'Reload pending')
+  } finally {
+    await tab.close()
+  }
 }
 
 async function largeProjectReload() {

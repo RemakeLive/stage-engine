@@ -12,6 +12,7 @@ import { enabled as nativeEnabled, useWorkspace, Tree3D, Inspector3D } from './n
 import Code from './Code.vue'
 import { pendingExample, recoverDrafts, saveDrafts, type Draft } from './drafts.ts'
 import ProjectLinks from './ProjectLinks.vue'
+import { projectTask } from './project-task.ts'
 import { validId } from './project-api.ts'
 import { committed, discardSnapshot, prepareStorage, readSnapshot, recoverWrite, trackTab, writeLarge } from './large-project.ts'
 import Inspector from './Inspector.vue'
@@ -99,8 +100,8 @@ function storedValue(key: string) {
 }
 const light = ref(storedValue('stage-engine:theme') === 'light')
 const upload = ref<HTMLInputElement>()
-const readingFile = ref(false)
-const loadingProject = computed(() => studio.loading.value || readingFile.value)
+const openingProject = ref(false)
+const loadingProject = computed(() => studio.loading.value || openingProject.value)
 const retry = ref('')
 let initialized = false
 watch([error, studio.projectRevision], () => { retry.value = '' }, { flush: 'sync' })
@@ -156,13 +157,18 @@ async function example(name: string) {
     if (!window.confirm(t('¿Descartar los cambios de código sin aplicar y abrir el ejemplo?'))) return
   }
   retry.value = ''
-  if (!await run('load_example', { name })) {
-    if (error.value) retry.value = name
-    return
-  }
-  bottom.value = document.value.scenes.some(scene => scene.audio?.length) ? 'audio' : 'time'
-  mobile.value = 'main'
-  await openNativeScene()
+  openingProject.value = true
+  try {
+    if (!await run('load_example', { name })) {
+      if (error.value) retry.value = name
+      return
+    }
+    bottom.value = document.value.scenes.some(scene => scene.audio?.length) ? 'audio' : 'time'
+    mobile.value = 'main'
+    await openNativeScene()
+  } catch (failure) {
+    error.value = (failure as Error).message
+  } finally { openingProject.value = false }
 }
 
 // Enter only when the incoming project really is a single authored 3D layer.
@@ -172,7 +178,12 @@ async function openNativeScene() {
   if (!nativeEnabled || embedded || doc.scenes.length !== 1 || doc.scenes[0]?.layers.length !== 1 ||
     doc.scenes[0].layers[0]?.component !== 'Stage3D') return
   const { nativeDocument } = await import('./native3d/bridge.ts')
-  if (document.value === doc && nativeDocument(doc) && await native.enter()) native.seek(0)
+  if (document.value !== doc || !nativeDocument(doc)) return
+  await Promise.all([import('./native3d/Inspector.vue'), import('./native3d/Workspace.vue')])
+  if (document.value === doc && await native.enter()) {
+    native.seek(0)
+    await studio.currentDocument()
+  }
 }
 async function create() {
   closeProject()
@@ -182,7 +193,7 @@ async function save() {
   closeProject()
   // The embedded editor round-trips the host's document file exactly.
   const project = await (embedded ? studio.currentDocument() : studio.currentProject())
-  const url = URL.createObjectURL(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' }))
+  const url = URL.createObjectURL(await projectTask({ kind: 'json', project }))
   Object.assign(globalThis.document.createElement('a'), { href: url, download: 'stage.json' }).click()
   URL.revokeObjectURL(url)
   if (hasDrafts.value) say('El JSON solo incluye los cambios aplicados.')
@@ -193,13 +204,13 @@ async function openFile(event: Event) {
   if (!source) return
   closeProject()
   mobile.value = 'main'
-  readingFile.value = true
+  openingProject.value = true
   try {
-    if (await run('set_document', { document: JSON.parse(await source.text()) as StageDocument })) await openNativeScene()
+    if (await run('set_document', { document: await projectTask({ kind: 'parse', source }) as StageDocument })) await openNativeScene()
   } catch (failure) {
     error.value = (failure as Error).message
   } finally {
-    readingFile.value = false
+    openingProject.value = false
     input.value = ''
   }
 }
@@ -212,7 +223,11 @@ async function exportHtml() {
   }
   if (await run('export_html')) say(hasDrafts.value ? 'El HTML solo incluye los cambios aplicados.' : 'Se solicitó la descarga del HTML.')
 }
-function flushSave() { if (pendingSave) store(pendingSave.file, pendingSave.source) }
+// A worker may be terminated on navigation. Keep the latest pending file
+// available until its IDB transaction starts, including during serialization.
+function flushSave() {
+  if (pendingSave) void store(pendingSave.file, pendingSave.source)
+}
 function onVisibility() {
   if (globalThis.document.visibilityState === 'hidden') flushSave()
 }
@@ -228,15 +243,16 @@ function onPageHide() {
   saveDrafts(project, file.value, drafts, currentExample.value)
 }
 let saveRevision = 0
-async function store(project: StageDocument, source: StageDocument) {
+async function store(project: StageDocument, source: StageDocument, background = false) {
   clearTimeout(timer)
-  pendingSave = undefined
   if (embedded) return
   saved.value = false
   const revision = ++saveRevision
   let snapshot: string | null = null
   try {
-    const json = JSON.stringify(project)
+    const json = background ? await projectTask({ kind: 'snapshot', project }) : JSON.stringify(project)
+    if (revision !== saveRevision) return
+    if (pendingSave?.file === project) pendingSave = undefined
     snapshot = json.length > 4 * 1024 * 1024
       ? await writeLarge(json, saveConflict.value ? undefined : savedSnapshot)
       : json
@@ -409,7 +425,12 @@ onMounted(async () => {
   try { tabSnapshot = sessionStorage.getItem(storage) } catch { /* The shared autosave is still available. */ }
   if (tabSnapshot) saveConflict.value = 'saved'
   trackTab(storage, tabSnapshot)
-  try { stored = JSON.parse(interrupted ?? await readSnapshot(tabSnapshot ?? savedSnapshot ?? 'null')) } catch { say('No se pudo leer el proyecto guardado.') }
+  try {
+    const source = interrupted ?? await readSnapshot(tabSnapshot ?? savedSnapshot ?? 'null')
+    stored = source.length > 1024 * 1024
+      ? await projectTask({ kind: 'parse', source }) as StageDocument
+      : JSON.parse(source)
+  } catch { say('No se pudo leer el proyecto guardado.') }
   if (validId(name)) {
     const draft = pendingExample(name)
     if (draft && await run('set_document', { document: draft })) currentExample.value = name
@@ -436,10 +457,15 @@ onMounted(async () => {
     if (currentExample.value) return flushSave()
     pendingSave = { source: document.value, file: studio.projectFile() }
     clearTimeout(timer)
-    // A model can take several frames to serialize. Start its transaction
-    // while the page is alive, even if the next action is an immediate reload.
-    if (nativeEnabled && document.value.components.Stage3D) return flushSave()
-    timer = setTimeout(flushSave, 600)
+    if (nativeEnabled && document.value.components.Stage3D) {
+      const { file, source } = pendingSave
+      timer = setTimeout(async () => {
+        // Let an already queued batch reach its last acknowledged revision.
+        // A project switch flushes this pending file before showing an example.
+        await studio.currentDocument()
+        if (pendingSave?.file === file) void store(file, source, true)
+      }, 250)
+    } else timer = setTimeout(flushSave, 600)
   })
   disconnect = connectControl(studio, value => { connected.value = value })
 })

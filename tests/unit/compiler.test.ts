@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from 'vitest'
 import { createNodeCompiler } from '../../src/compiler/node.ts'
-import { createWorkerCompiler } from '../../src/compiler/client.ts'
+import { createStudioCompiler, createWorkerCompiler } from '../../src/compiler/client.ts'
 import type { StageCompiler } from '../../src/compiler/index.ts'
 
 let compiler: StageCompiler
@@ -16,6 +16,25 @@ test('a worker that fails before the first compile rejects later calls', async (
   const client = createWorkerCompiler(worker)
   worker.dispatchEvent(new Event('error'))
   await expect(client.compile({})).rejects.toThrow('The compiler worker failed to load')
+})
+
+test('Studio passes plain documents directly while the public worker accepts proxies', async () => {
+  for (const studio of [false, true]) {
+    const worker = new EventTarget() as Worker
+    const input = doc('<template>test</template>')
+    let received: unknown
+    worker.terminate = () => {}
+    worker.postMessage = (message: { id: number; document: unknown }) => {
+      received = message.document
+      const { id } = structuredClone(message)
+      worker.dispatchEvent(new MessageEvent('message', { data: { id, bundle: {} } }))
+    }
+    const client = studio ? createStudioCompiler(worker) : createWorkerCompiler(worker)
+    await client.compile(studio ? input : new Proxy(input, {}))
+    expect(received).toEqual(input)
+    expect(received === input).toBe(studio)
+    client.dispose()
+  }
 })
 
 test('compiles Vue and only the utilities in use', async () => {

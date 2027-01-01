@@ -155,9 +155,14 @@ export function parseDirectory(input: unknown): Directory {
 export function parseCatalog(input: unknown) {
   return parseDirectory(input).projects.filter((item): item is Project => item.editor === 'stage-3d')
 }
-export async function directory(signal: AbortSignal, revalidate = false) {
+export async function baseDirectory(signal: AbortSignal, revalidate = false) {
   const bytes = await download(root + 'projects.json', 65536, signal, undefined, revalidate)
-  const index = parseDirectory(decode(bytes))
+  return parseDirectory(decode(bytes))
+}
+export async function directory(signal: AbortSignal, revalidate = false) {
+  return extendDirectory(await baseDirectory(signal, revalidate), signal, revalidate)
+}
+export async function extendDirectory(index: Directory, signal: AbortSignal, revalidate = false) {
   if (!index.tours) return index
   // Only this fixed sibling may extend the index. Older clients can still
   // decode all entries in the base file during a staggered Pages rollout.
@@ -253,6 +258,43 @@ async function verified(item: Reference, root: string, signal: AbortSignal, prog
   return data
 }
 
+// Only immutable strings survive an open. Pending fetches belong to their
+// own cancellation group, so a canceled reader cannot poison another open.
+const modelCache = new Map<string, string>()
+let retained = 0
+const maxEncoded = 32 * MiB
+
+function encodeModel(bytes: Uint8Array & { toBase64?: () => string }) {
+  if (bytes.toBase64) return bytes.toBase64()
+  let raw = ''
+  for (let i = 0; i < bytes.length; i += 16384) raw += String.fromCharCode(...bytes.subarray(i, i + 16384))
+  return btoa(raw)
+}
+
+async function modelData(ref: Reference, signal: AbortSignal, progress: (n: number) => void) {
+  const key = ref.sha256 + ':' + ref.bytes
+  const hit = modelCache.get(key)
+  if (hit !== undefined) {
+    modelCache.delete(key)
+    modelCache.set(key, hit)
+    progress(ref.bytes)
+    return hit
+  }
+  const bytes = await verified(ref, 'https://remakelive.github.io/stage-assets/assets/', signal, progress)
+  signal.throwIfAborted()
+  const encoded = encodeModel(bytes)
+  if (!modelCache.has(key)) {
+    while (retained + encoded.length > maxEncoded || modelCache.size >= 256) {
+      const oldest = modelCache.keys().next().value!
+      retained -= modelCache.get(oldest)!.length
+      modelCache.delete(oldest)
+    }
+    modelCache.set(key, encoded)
+    retained += encoded.length
+  }
+  return encoded
+}
+
 async function models(value: unknown, item: Project, signal: AbortSignal, progress?: (n: number) => void) {
   const data = value as { version: number; models: (string | Reference)[] }
   check(data?.version === 2 && Array.isArray(data.models) && data.models.length <= 2048)
@@ -280,15 +322,11 @@ async function models(value: unknown, item: Project, signal: AbortSignal, progre
       if (typeof ref === 'string') continue
       pending.throwIfAborted()
       let previous = 0
-      const bytes = await verified(ref, 'https://remakelive.github.io/stage-assets/assets/', pending, n => {
+      data.models[index] = await modelData(ref, pending, n => {
         received += n - previous
         previous = n
         progress?.(received)
       })
-      pending.throwIfAborted()
-      let raw = ''
-      for (let i = 0; i < bytes.length; i += 16384) raw += String.fromCharCode(...bytes.subarray(i, i + 16384))
-      data.models[index] = btoa(raw)
     }
   }
   try {
@@ -296,12 +334,15 @@ async function models(value: unknown, item: Project, signal: AbortSignal, progre
   } finally { stop.abort() }
 }
 
-export async function projectData(item: Entry, signal: AbortSignal, progress?: (n: number) => void) {
+type ParseProject = (source: Uint8Array, signal: AbortSignal) => Promise<unknown>
+
+export async function projectData(item: Entry, signal: AbortSignal, progress?: (n: number) => void, parse?: ParseProject) {
   const data = await verified(item, publisher(item), signal, progress)
   const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))
   const raw = await read(stream, item.jsonBytes, signal)
   check(raw.length === item.jsonBytes)
-  const value = decode(raw)
+  const value = parse && raw.length >= MiB ? await parse(raw, signal) : decode(raw)
+  signal.throwIfAborted()
   if ('editor' in item && item.editor === 'stage-3d') {
     if (item.format === 'models-v2') await models(value, item, signal, progress)
     if (item.outdoors !== undefined) {
@@ -324,11 +365,12 @@ export async function loadEntry(
   item: Entry,
   signal: AbortSignal,
   progress?: (received: number, entry: Entry) => void,
+  parse?: ParseProject,
 ): Promise<{ data: unknown; entry: Entry; revised?: Directory }> {
   const read = (entry: Entry) => {
     signal.throwIfAborted()
     progress?.(0, entry)
-    return projectData(entry, signal, (n) => progress?.(n, entry))
+    return projectData(entry, signal, (n) => progress?.(n, entry), parse)
   }
   try {
     return { entry: item, data: await read(item) }

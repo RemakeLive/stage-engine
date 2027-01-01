@@ -7,10 +7,14 @@ export function useDirectory() {
   const failed = ref(false)
   let request: AbortController | undefined
   async function refresh() {
+    request?.abort()
     failed.value = false
     const job = (request = new AbortController())
     try {
-      items.value = await discover(AbortSignal.any([job.signal, AbortSignal.timeout(15000)]))
+      const complete = await discover(job.signal, base => {
+        if (!job.signal.aborted) items.value = base
+      })
+      if (!job.signal.aborted) items.value = complete
     } catch {
       if (!job.signal.aborted) failed.value = true
     }
