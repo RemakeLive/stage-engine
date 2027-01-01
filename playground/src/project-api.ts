@@ -243,19 +243,33 @@ async function models(value: unknown, item: Project, signal: AbortSignal, progre
     expected += ref.bytes
     external.add(ref.file)
   }
-  check(expected === item.assetBytes && external.size <= 8)
+  check(expected === item.assetBytes && external.size <= 16)
+  if (!external.size) return
   let received = item.bytes
-  // Resolve only the selected package. Check length and digest before the
-  // trusted GLB parser sees any bytes. Saved JSON is fully self-contained.
-  for (const [index, ref] of data.models.entries()) {
-    if (typeof ref === 'string') continue
-    const bytes = await verified(ref, 'https://remakelive.github.io/stage-assets/assets/', signal,
-      n => progress?.(received + n))
-    received += bytes.length
-    let raw = ''
-    for (let i = 0; i < bytes.length; i += 16384) raw += String.fromCharCode(...bytes.subarray(i, i + 16384))
-    data.models[index] = btoa(raw)
+  // Share one cursor so at most four GLBs are in flight, with cancellation
+  // across siblings on the first error. Keep indices and cumulative progress.
+  const stop = new AbortController()
+  const pending = AbortSignal.any([signal, stop.signal])
+  const entries = data.models.entries()
+  async function nextModel() {
+    for (const [index, ref] of entries) {
+      if (typeof ref === 'string') continue
+      pending.throwIfAborted()
+      let previous = 0
+      const bytes = await verified(ref, 'https://remakelive.github.io/stage-assets/assets/', pending, n => {
+        received += n - previous
+        previous = n
+        progress?.(received)
+      })
+      pending.throwIfAborted()
+      let raw = ''
+      for (let i = 0; i < bytes.length; i += 16384) raw += String.fromCharCode(...bytes.subarray(i, i + 16384))
+      data.models[index] = btoa(raw)
+    }
   }
+  try {
+    await Promise.all(Array.from({ length: Math.min(external.size, 4) }, nextModel))
+  } finally { stop.abort() }
 }
 
 export async function projectData(item: Entry, signal: AbortSignal, progress?: (n: number) => void) {

@@ -302,3 +302,35 @@ test('verify selected shared model bytes before reconstructing the self-containe
   }
   await expect(projectData(pack({ ...model, sha256: '0'.repeat(64) }).entry, signal)).rejects.toThrow()
 })
+
+test('model sharing caps concurrent reads, preserves indices and reports aggregate bytes', async () => {
+  const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex')
+  for (const total of [16, 17]) {
+    const files = Array.from({ length: total }, (_, i) => Buffer.from([i]))
+    const models = files.map((data, index) => ({ file: 'tree-' + index + '.glb', bytes: 1, sha256: digest(data) }))
+    const json = JSON.stringify({ version: 2, models })
+    const bytes = gzipSync(json), sha256 = digest(bytes)
+    const entry: Project = { ...row, format: 'models-v2', assetBytes: total, sha256,
+      file: row.id + '-' + sha256 + '.bin', bytes: bytes.length, jsonBytes: json.length }
+    let active = 0, maximum = 0
+    const request = vi.fn(async (url: string) => {
+      const id = Number(/tree-(\d+)/.exec(url)![1])
+      maximum = Math.max(maximum, ++active)
+      await new Promise(resolve => setTimeout(resolve, id % 2 ? 1 : 5))
+      active--
+      return response(files[id]!)
+    }).mockResolvedValueOnce(response(bytes))
+    vi.stubGlobal('fetch', request)
+    const progress: number[] = []
+    const result = projectData(entry, new AbortController().signal, n => progress.push(n))
+    if (total > 16) {
+      await expect(result).rejects.toThrow()
+      expect(request).toHaveBeenCalledTimes(1)
+      continue
+    }
+    expect(await result).toEqual({ version: 2, models: files.map(data => data.toString('base64')) })
+    expect(maximum).toBe(4)
+    expect(progress).toEqual([...progress].sort((a, b) => a - b))
+    expect(progress.at(-1)).toBe(transferBytes(entry))
+  }
+})
