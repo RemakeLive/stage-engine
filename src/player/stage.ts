@@ -208,8 +208,11 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
       const elapsed = Math.min(now - last, 1000) * rate
       const time = state.time
       const range = previewRange
-      if (range && (time < range.start || time + elapsed >= range.end)) {
-        const overshoot = time >= range.start && time < range.end ? time + elapsed - range.end : 0
+      // Director adds elapsed to the chapter clock before the sequence offset.
+      // The reverse addition order here can miss the exclusive end by one ulp.
+      const delta = range ? time + elapsed - range.end : 0
+      if (range && (time < range.start || delta >= -Number.EPSILON * range.end)) {
+        const overshoot = time >= range.start && time < range.end ? Math.max(0, delta) : 0
         previewInstance = director.wrapPreview(range.start + overshoot % (range.end - range.start), elapsed)
         jumped = true
       } else director.advance(elapsed)
