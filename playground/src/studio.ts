@@ -26,7 +26,7 @@ type Args = Record<string, any>
 type Edit = { name: string; args: Args }
 type EditGuard = number | (() => boolean)
 type Sample = SignalSample & { data: Json }
-type LiveLayerEdit = { scene: string; layer: string; kind: 'props' | 'placement' }
+type LiveLayerEdit = { scene: string; layer: string; kind: 'props' | 'native' | 'placement' }
 
 const normalizeSamples = (samples: SignalSample[] = []): Sample[] => samples.map(({ signal, data, button }) => ({
   signal, data: data === undefined ? {} : data, ...(button !== undefined && { button }),
@@ -158,6 +158,7 @@ export function createStudio(inFrame = false) {
   const busy = ref(false)
   const loading = ref(false)
   let pendingLoads = 0
+  let queued = 0
   const pendingSeeks = ref(0)
   const projectRevision = ref(0)
   const failures = ref<string[]>([])
@@ -328,12 +329,19 @@ export function createStudio(inFrame = false) {
 
   async function previewLayerEdit(next: StageDocument, target: LiveLayerEdit) {
     if (!player || !bundle.value || !loaded || loadFailed || failures.value.length) return false
-    const layer = structuredClone(findLayer(next, target))
+    const source = findLayer(next, target)
+    // Native inspector edits are immutable, including history replay.
+    const previous = findLayer({ ...bundle.value.document, components: next.components }, target)
+    // Geometry commands leave the frame's committed props base untouched.
+    const layer = target.kind === 'native' ? source : target.kind === 'placement'
+      ? { ...source, props: previous.props } : structuredClone(source)
     const scenes = bundle.value.document.scenes.map(scene => scene.id === target.scene ? {
       ...scene, layers: scene.layers.map(item => item.id === target.layer ? layer : item),
     } : scene)
     const result = { ...bundle.value, document: { ...bundle.value.document, scenes } }
-    if (target.kind === 'props') await player.setProps(target.scene, target.layer, layer.props ?? {})
+    if (target.kind === 'native') {
+      await player.updateProps(target.scene, target.layer, previous.props ?? {}, layer.props ?? {})
+    } else if (target.kind === 'props') await player.setProps(target.scene, target.layer, layer.props ?? {})
     else {
       const scene = findScene(next, target.scene)
       const members = scene.groups?.find(group => group.layers.includes(layer.id))?.layers
@@ -623,9 +631,8 @@ export function createStudio(inFrame = false) {
       const scenes = doc.scenes.map(s => s.id !== args.scene ? s : {
         ...s, layers: s.layers.map(row => row === layer ? replacement : row),
       })
-      const next = validateDocument({ ...doc, scenes })
-      await native.checkNativeLayers(next)
-      await commit({ document: next, live: { scene: args.scene, layer: args.layer, kind: 'props' } })
+      native.validateInspectorEdit(replacement)
+      await commit({ document: { ...doc, scenes }, live: { scene: args.scene, layer: args.layer, kind: 'native' } })
       return { ok: true }
     }
     const command = Object.hasOwn(commands, name) ? commands[name]! : undefined
@@ -680,6 +687,7 @@ export function createStudio(inFrame = false) {
       loading.value = true
     }
     const revision = projectRevision.value
+    queued++
     const task = queue.then(async () => {
       try {
         if (guard !== undefined) {
@@ -693,6 +701,7 @@ export function createStudio(inFrame = false) {
         }
         return await perform(name, args, source)
       } finally {
+        queued--
         if (name === 'seek') pendingSeeks.value--
         if (openingProject && --pendingLoads === 0) loading.value = false
       }
@@ -733,6 +742,9 @@ export function createStudio(inFrame = false) {
         audioEnabled.value = true
       } catch (failure) { error.value = String(failure) }
     },
+    pausedAndCurrent: () => queued === 0 && !loadFailed && !busy.value && !failures.value.length &&
+      !!player && player.state === state.value && !player.state.playing,
+    setCompositionHidden: (hidden: boolean) => player?.setCompositionHidden(hidden) ?? Promise.resolve(),
     seeking: computed(() => pendingSeeks.value > 0),
     document, bundle, state, playbackRange: readonly(playbackRange), past, future, samples, currentExample, busy, loading, projectRevision, failures, error,
     pickedRun,

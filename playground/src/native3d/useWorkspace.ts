@@ -38,7 +38,7 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
   const installed = computed(() => !!api.value?.nativeDocument(document.value))
   const model = computed(() => {
     if (!layer.value || !installed.value) return
-    return api.value!.readModel(layer.value)
+    return api.value!.inspectModel(layer.value)
   })
   const active = computed(() => requested.value && !!model.value)
   const start = computed(() => layer.value?.start ?? 0)
@@ -101,7 +101,7 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
     let end = 0
     for (const layer of scene.value.layers) {
       if (layer.component !== 'Stage3D' || layer.end !== undefined) continue
-      const { objects, shots, actors, captions, atmosphereKeys } = api.value!.readModel(layer)
+      const { objects, shots, actors, captions, atmosphereKeys } = api.value!.inspectModel(layer)
       const last = Math.max(shots.at(-1)!.at, ...objects.map(o => o.keys?.at(-1)?.at ?? 0),
         ...actors.map(a => Math.max(a.path?.at(-1)?.at ?? 0, a.cues.at(-1)?.at ?? 0)),
         captions?.at(-1)?.at ?? 0, atmosphereKeys?.at(-1)?.at ?? 0)
@@ -131,14 +131,19 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
     entering.value = true
     try {
       api.value = await import('./bridge.ts')
-      if (!valid() || !await run('pause', {}, valid)) return false
+      if (!valid() || document.value !== source) return false
+      // The queue owns all player commands. A pending seek, document change
+      // or still-playing scene must cross its acknowledgement barrier.
+      const reuse = layer.value && selection.motion === null && now.value !== undefined &&
+        installed.value && studio.pausedAndCurrent()
+      if (!reuse && (!await run('pause', {}, valid) || !valid() || document.value !== source)) return false
       let target = api.value.nativeDocument(source)
         ? layer.value ?? scene.value.layers.find(l => l.component === 'Stage3D') : undefined
       if (!target) {
         if (!await run('add_stage_3d', { scene: place }, () => valid() && document.value === source)) return false
         target = scene.value.layers[0]
       }
-      if (!target || !await run('select', { scene: place, layer: target.id }, valid) || !valid()) return false
+      if (!target || (!reuse && !await run('select', { scene: place, layer: target.id }, valid)) || !valid()) return false
       // An already open scene keeps its exact position. Closed overlays must
       // first be opened, just like clicking a zero-position timeline ruler.
       if (now.value === undefined && !await run('seek', { scene: place, time: start.value }, valid)) return false

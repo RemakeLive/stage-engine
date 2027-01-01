@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from 'vue'
+import { computed, reactive, shallowRef, watch, watchPostEffect } from 'vue'
 import { outdoorDefaults, type OutdoorSlot, type Outdoors } from './rig/outdoor-data.ts'
 
 type Target = 'water' | 'dome'
@@ -8,9 +8,20 @@ const props = defineProps<{
   settings?: Outdoors
   objects: { id: string; name?: string; kind: string; glb?: string; voxel?: unknown }[]
   readSlots: (encoded: string) => OutdoorSlot[]
+  revealWater?: boolean
 }>()
 const emit = defineEmits<{ change: [update?: (settings: Outdoors) => void] }>()
 const l = (es: string, en: string) => (props.es ? es : en)
+const waterControls = shallowRef<HTMLElement>()
+function setWaterControls(element: unknown) {
+  waterControls.value = element instanceof HTMLElement ? element : undefined
+}
+watchPostEffect(() => {
+  if (!props.revealWater || !waterControls.value) return
+  // Focus the group so navigation also works when playback disables its fields.
+  waterControls.value.scrollIntoView({ block: 'start', inline: 'nearest' })
+  waterControls.value.focus({ preventScroll: true })
+})
 
 const skyFields = [
   ['cycleMs', 'Ciclo (ms)', 'Cycle (ms)', 1000, 3600000],
@@ -150,7 +161,11 @@ function bind(target: Target, event: Event) {
           'Import a GLB to select a water surface or sky dome.',
         )
       }}</small>
-      <template v-else v-for="[target, es, en, slotEs, slotEn] in targets" :key="target">
+      <div v-else v-for="[target, es, en, slotEs, slotEn] in targets" :key="target" class="target"
+        :ref="target === 'water' ? setWaterControls : undefined"
+        :tabindex="target === 'water' && revealWater ? -1 : undefined"
+        :role="target === 'water' ? 'group' : undefined"
+        :aria-label="target === 'water' ? l('Ajustes del agua', 'Water settings') : undefined">
         <label>
           {{ l(es, en) }}
           <select :aria-label="l(es, en)" :value="model(target)" @change="chooseModel(target, $event)">
@@ -220,7 +235,7 @@ function bind(target: Target, event: Event) {
             </select>
           </label>
         </template>
-      </template>
+      </div>
       <button @click="reset">{{ l('Restablecer exterior', 'Reset outdoors') }}</button>
     </template>
   </section>
@@ -233,6 +248,11 @@ function bind(target: Target, event: Event) {
   grid-template-columns: minmax(0, 1fr);
   padding: 10px 0;
   border-block: 1px solid var(--line);
+}
+.target {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
 }
 select {
   display: block;
@@ -256,6 +276,7 @@ select {
   color: var(--text);
 }
 @media (max-width: 900px), (pointer: coarse) {
+  .target { gap: 6px }
   input[type='number'], select, button, .toggle { min-height: 40px }
 }
 </style>

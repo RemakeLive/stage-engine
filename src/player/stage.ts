@@ -16,6 +16,13 @@ export interface StageOptions extends PlayerOptions {
   onError?: (failure: LayerFailure) => void
 }
 
+interface FramePlayer extends PlacementPlayer {
+  setHidden(value: boolean): void
+  finishReveal(): void
+  hostFrame(): void
+  committedProps(scene: string, id: string): NonNullable<Layer['props']>
+}
+
 interface RunView {
   failures?: Map<string, { error: Error; time?: number }>
   element: HTMLElement
@@ -29,6 +36,13 @@ interface RunView {
  * use `createPlayer` when the source is not yours.
  */
 export function mountStage(container: HTMLElement, bundle: StageBundle, options: StageOptions = {}): PlacementPlayer {
+  return createStage(container, bundle, options)
+}
+
+// Only the isolated frame can hand scheduling to its visible host. The
+// Director, scene inputs and audio events remain on the same timeline.
+export function createStage(container: HTMLElement, bundle: StageBundle, options: StageOptions,
+  hidden = false, requestHostFrame?: () => void): FramePlayer {
   const { autoplay = true, fit = 'contain', reducedMotion = 'auto', interactive = false, nonce } = options
   const events = new Events()
   if (options.onError) events.on('error', options.onError)
@@ -52,6 +66,9 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
   let previewRange: PlaybackRange | null = null
   let last: number | undefined
   let request = 0
+  let awaitingHost = false
+  let revealing = false
+  const pendingProps = new WeakMap<LayerView, NonNullable<Layer['props']>>()
   let state: StageState
   let closed = false
 
@@ -93,7 +110,7 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
     })
   }
 
-  function render(jumped = false, resetInputs = false, previewInstance?: number) {
+  function updateViews(jumped: boolean) {
     const playback: Playback = {
       playing: playing && !director.idle, rate, jumped,
       reduced: reducedMotion === 'reduce' || (reducedMotion === 'auto' && media.matches),
@@ -173,7 +190,14 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
             needsReflow = true
             mounted.update(clock, { ...playback, jumped: jumped || clock.time > 50 })
             mounting = false
-          } else mounted.update(clock, playback)
+          } else {
+            const pending = pendingProps.get(mounted)
+            if (pending) {
+              pendingProps.delete(mounted)
+              void mounted.setProps(pending).catch(fail)
+            }
+            mounted.update(clock, playback)
+          }
         } catch (error) {
           mounted?.element.remove()
           view.layers.set(layer.id, null)
@@ -184,6 +208,10 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
         reflow(view, bundle.document.scenes.find(row => row.id === run.scene.id)!)
       }
     }
+  }
+
+  function render(jumped = false, resetInputs = false, previewInstance?: number) {
+    if (!hidden) updateViews(jumped)
     // Instance keys are only unique within a single Director.
     const previous = resetInputs ? undefined : state
     state = { ...director.state(), playing, rate }
@@ -205,7 +233,8 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
     let jumped = false
     let previewInstance: number | undefined
     if (last !== undefined) {
-      const elapsed = Math.min(now - last, 1000) * rate
+      // A local RAF timestamp may slightly precede the last host wake-up.
+      const elapsed = Math.max(0, Math.min(now - last, 1000)) * rate
       const time = state.time
       const range = previewRange
       // Director adds elapsed to the chapter clock before the sequence offset.
@@ -226,8 +255,15 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
   }
 
   function schedule() {
-    if (playing && !director.idle) request ||= requestAnimationFrame(tick)
-    else last = undefined
+    if (!playing || director.idle) {
+      last = undefined
+      awaitingHost = false
+    } else if ((hidden || revealing) && requestHostFrame) {
+      if (!awaitingHost) {
+        awaitingHost = true
+        requestHostFrame()
+      }
+    } else request ||= requestAnimationFrame(tick)
   }
 
   function change(action: () => void, jumped = false) {
@@ -288,9 +324,37 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
   }
 
   const onPreference = () => { if (!closed) render() }
-  const player: PlacementPlayer = {
+  const player: FramePlayer = {
+    hostFrame() {
+      if (awaitingHost && !closed) {
+        awaitingHost = false
+        tick(performance.now())
+      }
+    },
+    setHidden(value) {
+      if (closed || hidden === value) return
+      hidden = value
+      // The host keeps the iframe covered while canvas renderers initialize.
+      revealing = !value
+      cancelAnimationFrame(request)
+      request = 0
+      awaitingHost = false
+      // Reconcile the last live views directly with the current runs. This
+      // is a visual jump only, not a seek or reset of the audio mixer.
+      if (!hidden) updateViews(true)
+      schedule()
+    },
+    finishReveal() {
+      if (closed || !revealing) return
+      revealing = false
+      awaitingHost = false
+      schedule()
+    },
     element,
     get state() { return state },
+    committedProps(scene, id) {
+      return overrides.get(scene)?.get(id) ?? bundle.document.scenes.find(s => s.id === scene)?.layers.find(l => l.id === id)?.props ?? {}
+    },
     get renderFailure() {
       for (const view of views.values()) {
         if (view.failures?.size) return view.failures.values().next().value?.error
@@ -344,7 +408,9 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
       for (const run of director.runs) {
         if (run.scene.id !== scene) continue
         const view = views.get(run.key)?.layers.get(id)
-        if (view) updates.push(view.setProps(props))
+        if (!view) continue
+        if (hidden) pendingProps.set(view, props)
+        else updates.push(view.setProps(props))
       }
       await Promise.all(updates)
     },

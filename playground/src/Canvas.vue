@@ -17,6 +17,20 @@ const stage = ref<HTMLElement>()
 const size = ref({ width: 1, height: 1 })
 const native = useCanvasWorkspace()
 const { active: in3D, panel: nativePanel, autoKey } = native
+// Keep the old composition covered until the iframe has reconciled its views.
+const covered = ref(false)
+watch(in3D, async (hidden, _, cleanup) => {
+  let current = true
+  cleanup(() => { current = false })
+  covered.value = true
+  try {
+    await studio.setCompositionHidden(hidden)
+  } catch (error) {
+    if (current && !loading.value) native.report(String(error))
+  } finally {
+    if (current) covered.value = hidden
+  }
+})
 const grid = ref(false)
 const safe = ref(false)
 const magnet = ref(true)
@@ -489,7 +503,10 @@ const handles: Array<[string, number, number]> = [['nw', -1, -1], ['n', 0, -1], 
       <button class="icon" :aria-label="t('Acercar')" :title="t('Acercar')" @click="zoomBy(25)"><Plus /></button>
       <button class="icon expand" :aria-label="wide ? t('Restaurar el lienzo') : t('Ampliar el lienzo')" :title="wide ? t('Restaurar (Esc)') : t('Ampliar el lienzo')" :aria-pressed="wide" @click="wide = !wide"><Minimize v-if="wide" /><Maximize v-else /></button>
     </div>
-    <div ref="viewport" class="viewport" :inert="in3D" :class="{ 'pan-mode': panMode, 'behind-3d': in3D }" @pointerdown.self="!panMode && run('select', { scene: selection.scene })" @wheel.ctrl.prevent="zoomBy($event.deltaY < 0 ? 10 : -10)">
+    <div v-if="covered && !in3D" class="preparing" role="status">
+      {{ native.es.value ? 'Preparando composición…' : 'Preparing composition…' }}
+    </div>
+    <div ref="viewport" class="viewport" :inert="covered" :class="{ 'pan-mode': panMode, 'behind-3d': covered }" @pointerdown.self="!panMode && run('select', { scene: selection.scene })" @wheel.ctrl.prevent="zoomBy($event.deltaY < 0 ? 10 : -10)">
       <div ref="area" class="area" />
       <div class="canvas" :class="[document.background ? '' : backdrop, { moving: moved }]" :style="{ width: `${document.width * scale}px`, height: `${document.height * scale}px` }" @pointerdown.self="run('select', { scene: selection.scene })">
         <div ref="stage" class="stage" :class="{ movable: hover || moved }" @pointerdown="drag($event)" @pointermove="inspect" @pointerleave="clearHover" />
@@ -519,6 +536,7 @@ const handles: Array<[string, number, number]> = [['nw', -1, -1], ['n', 0, -1], 
 </template>
 
 <style scoped>
+.preparing { flex: auto; display: grid; place-items: center; color: var(--muted) }
 .object-box { position: absolute; z-index: 4; pointer-events: none; outline: 1px solid var(--accent); box-shadow: 0 0 0 2px #0006 }
 .object-box span { position: absolute; left: -1px; bottom: 100%; padding: 2px 6px; font-size: 12px; white-space: nowrap; background: var(--accent); color: var(--on-accent) }
 .stage { touch-action: none }
