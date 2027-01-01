@@ -41,6 +41,14 @@ The script opens the project in fresh browser contexts, seeks to 2700 ms and mov
 
 For the compositor trace, use `presentationMs`. The script marks the pointer event timestamp and the first iframe animation callback after each preview. It pairs that callback with a fully presented Chromium main-frame commit and measures through compositor presentation. This estimates when the placement reached the compositor, not the monitor. Check `samples` against `expected` before comparing runs. Coalesced trials and unmatched frames do not contribute. The raw durations are in `presentation`.
 
+Use `stats.phasesMs` to locate the wait inside the matched samples. Each entry in `phases` splits one movement into consecutive intervals.
+
+- `inputToPlacement` includes browser input queuing, Studio processing, cross-frame delivery and the synchronous placement handler.
+- `placementToRaf` runs from the iframe message listener after the handler to its next animation callback.
+- `rafToPresentation` runs from that callback through compositor presentation. It can include rendering, queuing and other main-thread work. It does not isolate GPU execution time.
+
+The probe omits out-of-order boundaries from the phase breakdown, for example when raw input precedes a coalesced pointer event. Check both sample counts. Compare individual rows when investigating a stall. Adding independent percentiles may combine different movements.
+
 On Windows, set `STAGE_D3D11=1` to request hardware acceleration through ANGLE. Check the reported renderer. `SWIFTSHADER=1` takes precedence. Set `CHROMIUM_EXECUTABLE_PATH` to use a local Chromium build.
 
 ## Count dropped frames
@@ -69,7 +77,7 @@ Run the browser suites below with the [pinned catalog fixture](./contributing.md
 
 Ask someone who did not write the scene to perform the following task on both builds with the same browser, machine, viewport and catalog. Give them the desired result first. Record elapsed time, interactions, wrong turns and any moment they need help or open Code. Keep the steps below as an answer key.
 
-1. Open **Engine build**. Choose **Playback range**, enter **4717** in **Playhead (ms)** and press **Enter**. Select the front lens, **Lente**, on the canvas. With reduced motion the motor stays assembled, so use the object tree for identification.
+1. Open **Engine build**. Click the underlined transport clock, enter **4717** in **Playhead (ms)** and press **Enter**. Select the front lens, **Lente**, on the canvas. With reduced motion the motor stays assembled, so use the object tree for identification.
 2. Open the lens departure track. The stagger member is **11**. Change **Motion start** from **2700** to **2900** ms. The selected member's first diamond moves from **4400** to **4600** ms. This edits a shared track. Set **Curve** to `cubic-bezier(0.25,0.1,0.25,1)`.
 3. Set the playback range to **4600–4900** ms, enable **Loop range**, play through a wrap and pause. Confirm that the lens remains selected. Undo and redo the curve change.
 4. Choose the **1080 × 1920** canvas format. Inspect the framing. Save JSON, switch projects, reopen the downloaded file and export HTML. Disconnect networking and check the five times above. Use the same motion preference for both views.

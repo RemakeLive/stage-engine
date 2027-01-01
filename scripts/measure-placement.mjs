@@ -21,7 +21,7 @@ async function tracePresentation() {
   const session = await browser.newBrowserCDPSession()
   const events = []
   const names = new Set([
-    'stage-pointer', 'stage-ready', 'stage-release', 'PipelineReporter', 'SendBeginMainFrameToCommit',
+    'stage-pointer', 'stage-applied', 'stage-ready', 'stage-release', 'PipelineReporter', 'SendBeginMainFrameToCommit',
     'SubmitCompositorFrameToPresentationCompositorFrame',
   ])
   session.on('Tracing.dataCollected', ({ value }) => {
@@ -41,9 +41,11 @@ async function tracePresentation() {
     const pointers = []
     const releases = []
     const reporters = []
+    const applied = []
     const ready = []
     for (const event of events.sort((a, b) => a.ts - b.ts)) {
       if (event.name === 'stage-pointer') pointers.push(event.ts)
+      if (event.name === 'stage-applied') applied.push(event.ts)
       if (event.name === 'stage-ready') ready.push(event)
       if (event.name === 'stage-release') releases.push(event.ts)
       if (!event.id2) continue
@@ -65,6 +67,7 @@ async function tracePresentation() {
       }
     }
     const times = []
+    const phases = []
     let move = 0, call = 0
     assert.equal(releases.length, trials.length, 'Incomplete release trace')
     for (const [i, trial] of trials.entries()) {
@@ -82,7 +85,18 @@ async function tracePresentation() {
           const mark = ready[call + i]
           const input = pointers[move + i]
           const frame = frames.find(f => f.pid === mark.pid && f.start <= mark.ts && mark.ts <= f.end)
-          if (frame && input <= mark.ts) times.push((frame.presented - input) / 1000)
+          if (!frame || input > mark.ts) continue
+          times.push((frame.presented - input) / 1000)
+          const placement = applied[call + i]
+          // Raw input can precede the timestamp of the coalesced pointermove.
+          // Keep all presentation matches but omit ambiguous phase boundaries.
+          if (input <= placement && placement <= mark.ts && mark.ts <= frame.presented) {
+            phases.push({
+              inputToPlacement: (placement - input) / 1000,
+              placementToRaf: (mark.ts - placement) / 1000,
+              rafToPresentation: (frame.presented - mark.ts) / 1000,
+            })
+          }
         }
       }
       move += trial.moves
@@ -90,7 +104,8 @@ async function tracePresentation() {
     }
     assert.equal(pointers.length, move, 'Incomplete pointer trace')
     assert.equal(ready.length, call, 'Incomplete placement trace')
-    return times
+    assert.equal(applied.length, call, 'Incomplete iframe trace')
+    return { times, phases }
   }
 }
 const runs = []
@@ -167,6 +182,7 @@ try {
           trace.commit = { id: data.id, revision: data.revision }
         }
         if (data.kind !== 'call' || data.method !== 'place') return
+        performance.mark('stage-applied')
         const index = trace.calls++
         const time = () => performance.timeOrigin + performance.now()
         trace.applied ??= time()
@@ -235,7 +251,7 @@ try {
     }
     const samples = trials.flatMap(item => item.samples)
     if (samples.length) stats.allPaintMs = { ...summarize(samples), samples: samples.length }
-    const presentation = await stopTrace(trials)
+    const { times: presentation, phases } = await stopTrace(trials)
     assert.ok(presentation.length, 'No presented frames matched')
     stats.framesByState = {}
     for (const trial of trials) {
@@ -247,7 +263,11 @@ try {
       ...summarize([...presentation]),
       samples: presentation.length, expected: trials.length * 8,
     }
-    runs.push({ playing, renderer, openWasm, wasm, compilerRequests, trials, presentation, stats })
+    if (phases.length) {
+      stats.phasesMs = { samples: phases.length }
+      for (const key of Object.keys(phases[0])) stats.phasesMs[key] = summarize(phases.map(row => row[key]))
+    }
+    runs.push({ playing, renderer, openWasm, wasm, compilerRequests, trials, presentation, phases, stats })
     await page.close()
   }
   console.log(JSON.stringify({ browser: browser.version(), project, zoom: +zoom, runs }, null, 2))

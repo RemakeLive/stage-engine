@@ -15,6 +15,8 @@ const start = ref(0)
 const end = ref<number>()
 const rangeMenu = ref<HTMLDetailsElement>()
 const destination = ref<HTMLInputElement>()
+const clock = ref<HTMLButtonElement>()
+let returnToClock = false
 const endTime = computed(() => Math.min(end.value ?? Infinity, duration.value ?? 0))
 watch(projectRevision, () => {
   start.value = 0
@@ -44,13 +46,20 @@ function toggleRange() {
 }
 
 function jumpTo(time: number) {
-  // Queue both commands together against the same project, like frame stepping.
-  const project = projectRevision.value
-  void run('pause', {}, project)
-  void run('seek', { time }, project)
+  void run('pause_and_seek', { time }, projectRevision.value)
+}
+
+function editTime() {
+  const menu = rangeMenu.value
+  if (!menu) return
+  resetDestination()
+  returnToClock = true
+  menu.open = true
+  destination.value?.focus()
 }
 
 function resetDestination() {
+  returnToClock = false
   const input = destination.value
   if (!input) return
   input.value = ''
@@ -74,7 +83,8 @@ function stepFrame(direction: -1 | 1) {
 function closeRange() {
   if (!rangeMenu.value?.open) return
   rangeMenu.value.open = false
-  rangeMenu.value.querySelector('summary')?.focus()
+  const trigger = returnToClock ? clock.value : rangeMenu.value.querySelector('summary')
+  trigger?.focus()
 }
 
 // Keep only the latest position while the previous seek settles.
@@ -111,7 +121,12 @@ const seconds = (time: number) => `${(time / 1000).toFixed(1)} s`
     <button v-if="state.index >= 0" class="icon" :aria-label="t('Siguiente')" :title="t('Siguiente')" @click="run('next')"><SkipForward /></button>
     <template v-if="state.duration">
       <input type="range" :aria-label="t('Tiempo')" min="0" :max="state.duration" :value="displayedTime" :style="{ '--filled': `${(displayedTime / state.duration) * 100}%` }" @input="scrub" @change="flushSeek">
-      <output>{{ seconds(displayedTime) }} / {{ seconds(state.duration) }}</output>
+      <output>
+        <button v-if="duration && duration >= 1" ref="clock" class="clock" type="button"
+          :aria-label="t('Ir a un tiempo exacto')" :title="t('Ir a un tiempo exacto')" @click="editTime">{{ (displayedTime / 1000).toFixed(3) }} s</button>
+        <template v-else>{{ seconds(displayedTime) }}</template>
+        / {{ seconds(state.duration) }}
+      </output>
     </template>
     <output v-else-if="state.steps">{{ t('Paso {step} de {steps}', { step: state.step, steps: state.steps }) }}</output>
     <div v-if="triggers.length" class="triggers">
@@ -143,6 +158,15 @@ const seconds = (time: number) => `${(time / 1000).toFixed(1)} s`
 
 <style scoped>
 .transport { position: relative }
+.clock {
+  padding: 0 2px;
+  min-height: 22px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-text);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
 .preview-range { flex: none }
 .preview-range summary { justify-content: center; width: 30px; border-radius: 5px; color: var(--muted) }
 .preview-range summary svg { width: 16px; height: 16px }

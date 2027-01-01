@@ -687,11 +687,16 @@ export function createStudio(inFrame = false) {
       await commit({ document: { ...doc, scenes }, live: { scene: args.scene, layer: args.layer, kind: 'native' } })
       return { ok: true }
     }
+    // A transport jump needs one acknowledged position. Queue the pause and
+    // seek in order without waiting for an intermediate, unused frame.
+    const jump = source === 'user' && name === 'pause_and_seek'
+    if (jump) name = 'seek'
     const command = Object.hasOwn(commands, name) ? commands[name]! : undefined
     if (!command) throw new Error(`No existe el comando "${name}"`)
     if (command.remote) throw new Error(`"${name}" requiere el servidor de control JSON o MCP`)
     checkArgs(args, command.input)
     if (!command.edit) {
+      if (jump && player?.state.playing) player.pause()
       const result = await actions[name]!(args)
       if (command.readOnly) return result
       if (name !== 'select') await player?.flush()
@@ -736,7 +741,8 @@ export function createStudio(inFrame = false) {
     const openingProject = switching || name === 'add_block'
     // Authoring tools sample the acknowledged player clock. A seek is pending
     // from the input event until the isolated player has flushed its new state.
-    if (name === 'seek') pendingSeeks.value++
+    const seeking = name === 'seek' || name === 'pause_and_seek'
+    if (seeking) pendingSeeks.value++
     if (openingProject) {
       pendingLoads++
       loading.value = true
@@ -757,7 +763,7 @@ export function createStudio(inFrame = false) {
         return await perform(name, args, source)
       } finally {
         queued--
-        if (name === 'seek') pendingSeeks.value--
+        if (seeking) pendingSeeks.value--
         if (openingProject && --pendingLoads === 0) loading.value = false
       }
     })

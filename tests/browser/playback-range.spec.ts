@@ -112,3 +112,30 @@ test('range wrap restarts sequence audio and leaves an independent scene audio s
   await expect.poll(async () => (await starts()).filter(duration => duration === 1).length).toBeGreaterThanOrEqual(3)
   expect((await starts()).filter(duration => duration === 2)).toHaveLength(1)
 })
+
+test('clock jumps and frame steps each flush one final position', async ({ page }) => {
+  await page.goto('/#animation')
+  await page.waitForFunction(() => 'stageControl' in window)
+  await execute(page, 'seek', { time: 0 })
+  await execute(page, 'play')
+  const frame = await (await page.locator('.stage iframe').elementHandle())!.contentFrame()
+  await frame!.evaluate(() => {
+    const calls: string[] = []
+    Object.assign(window, { calls })
+    window.addEventListener('message', ({ data }) => {
+      if (data.kind === 'flush') calls.push('flush')
+      if (data.kind === 'call') calls.push(data.method)
+    })
+  })
+  const calls = () => frame!.evaluate(() => (window as any).calls)
+  const transport = page.locator('.transport')
+  await transport.getByRole('button', { name: 'Ir a un tiempo exacto' }).click()
+  const field = transport.getByLabel('Cabezal (ms)')
+  await field.fill('400')
+  await field.press('Enter')
+  await expect.poll(calls).toEqual(['pause', 'seek', 'flush'])
+  await expect(transport.getByRole('button', { name: 'Reproducir' })).toBeVisible()
+  await transport.getByLabel('Tramo de reproducción').click()
+  await transport.getByRole('button', { name: 'Fotograma siguiente' }).click()
+  await expect.poll(calls).toEqual(['pause', 'seek', 'flush', 'seek', 'flush'])
+})

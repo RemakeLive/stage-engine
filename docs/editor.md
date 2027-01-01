@@ -2,13 +2,13 @@
 
 ## Inspect one part
 
-1. Open [Engine build](https://remakelive.github.io/stage-engine/#engine), open **Playback range**, type **4717** in **Playhead (ms)** and press **Enter**. Pick the lens or rotor. **Alt + click** cycles overlapping objects. **Escape** goes back to the layer.
+1. Open [Engine build](https://remakelive.github.io/stage-engine/#engine), click the transport clock, type **4717** in **Playhead (ms)** and press **Enter**. Pick the lens or rotor. **Alt + click** cycles overlapping objects. **Escape** goes back to the layer.
 2. In the inspector, change the selected part’s axial offset. Inspect the same part at **2.7 seconds**. Use **Undo** to return to the original pose.
 3. Expand its motion row and choose a stagger member. Diamonds and the curve reflect the selected member’s start time. A keyframe edit affects the shared channel. See [object rows](./component-tracks.md#object-rows).
 
 ## Work with time
 
-The transport displays seconds. **Playback range → Playhead (ms)** accepts milliseconds, including fractions. **Pause and go** stops at that time without changing the loop points or adding a history entry. **Escape** closes the menu without seeking. JSON and player methods use milliseconds. Use **Ctrl/Cmd + wheel** to zoom the timeline and **Fit** to restore the full range. A marker can follow another marker with an offset. Detach it to preserve the absolute time.
+Click the underlined transport clock to jump to an exact time. It displays seconds to the nearest millisecond. **Playback range → Playhead (ms)** accepts milliseconds, including fractions. **Pause and go** stops at that time without changing the loop points or adding a history entry. **Escape** closes the menu without seeking. JSON and player methods use milliseconds. Use **Ctrl/Cmd + wheel** to zoom the timeline and **Fit** to restore the full range. A marker can follow another marker with an offset. Detach it to preserve the absolute time.
 
 | Project | What advances it | Try it |
 | --- | --- | --- |
