@@ -131,3 +131,51 @@ test('position edits and keyboard nudges preserve the playing audio source', asy
   expect(await node!.evaluate(element => element.isConnected)).toBe(true)
   expect(await activity()).toEqual({ starts: 1, stops: 0 })
 })
+
+for (const [project, scene, layerId] of [['engine', 'engine', 'motor'], ['yoru', 'main', 'landscape']] as const) {
+  test(`${project} gestures keep the WebGL canvas through history until a component edit`, async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.goto('/#' + project)
+    const canvas = page.frameLocator('.stage iframe').locator(`[data-layer=${layerId}] canvas`)
+    const original = await canvas.elementHandle()
+    await execute(page, 'pause')
+    await execute(page, 'seek', { time: 2700 })
+    await execute(page, 'select', { scene, layer: layerId })
+    for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Alejar', exact: true }).click()
+    const current = async () => {
+      const { scenes } = await execute(page, 'get_document') as StageDocument
+      return scenes.find(item => item.id === scene)!.layers.find(item => item.id === layerId)!
+    }
+    await original.evaluate(node => {
+      node.addEventListener('webglcontextlost', () => node.setAttribute('data-lost', 'true'))
+    })
+    await page.evaluate(() => {
+      const post = Worker.prototype.postMessage
+      Worker.prototype.postMessage = function (message, options = {}) {
+        if (message?.document && message.id !== undefined) (window as any).compiled = true
+        return post.call(this, message, options)
+      }
+    })
+    await page.keyboard.down('Alt')
+    for (const [handle, property, dx, dy] of [['span', 'x', 24, 10], ['.se', 'width', -25, -15], ['b', 'rotate', 45, 10]] as const) {
+      const before = await current()
+      const box = (await page.locator('.canvas .box.chosen ' + handle).boundingBox())!
+      const x = box.x + box.width / 2
+      const y = box.y + box.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + dx, y + dy, { steps: 4 })
+      await page.mouse.up()
+      await expect.poll(async () => (await current())[property]).not.toEqual(before[property])
+      await execute(page, 'undo')
+      expect(await current()).toEqual(before)
+      expect(await original.evaluate(node => node.isConnected && !node.hasAttribute('data-lost'))).toBe(true)
+    }
+    await page.keyboard.up('Alt')
+    expect(await page.evaluate(() => (window as any).compiled)).toBeUndefined()
+    await execute(page, 'set_component', { id: (await current()).component, source: '<template><p data-replaced>Changed</p></template>' })
+    await expect(page.frameLocator('.stage iframe').locator('[data-replaced]')).toBeAttached()
+    expect(await original.evaluate(node => node.isConnected)).toBe(false)
+    expect(await page.evaluate(() => (window as any).compiled)).toBe(true)
+  })
+}

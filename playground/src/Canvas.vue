@@ -56,7 +56,11 @@ watch(projectRevision, () => { panMode.value = false })
 const scene = computed(() => document.value.scenes.find(row => row.id === selection.scene))
 // A stack can expose both a new instance and part of an older one at once.
 const pickedRun = studio.pickedRun
-watch([() => selection.scene, () => selection.layer, projectRevision], () => { pickedRun.value = undefined }, { flush: 'sync' })
+let selectionRevision = 0
+watch([() => selection.scene, () => selection.layer, projectRevision], () => {
+  selectionRevision++
+  pickedRun.value = undefined
+}, { flush: 'sync' })
 const active = computed(() => {
   const runs = state.value?.active
   if (pickedRun.value !== undefined) {
@@ -336,15 +340,19 @@ function drag(event: PointerEvent, direct?: Layer, edges?: [x: number, y: number
   return capture(event, async (valid, project) => {
     if (panMode.value) return pan(event)
     const frame = stage.value?.querySelector('iframe')
-    const previousScene = selection.scene
+    const revision = selectionRevision
     const before = state.value?.playing ? undefined : state.value?.time
     const at: Hit | null | undefined = direct ? { scene: selection.scene, layer: direct.id } : frame && await pick(frame, event)
-    if (before !== undefined && before !== state.value?.time) return
-    if (!valid() || at === undefined || previousScene !== selection.scene) return
+    // A hit can arrive after a new selection, a seek or the end of the picked run.
+    // Recheck inside the command queue before letting the hit change selection.
+    const current = () => valid() && revision === selectionRevision && project === projectRevision.value
+      && (before === undefined || before === state.value?.time)
+      && (!at || !!direct || !!state.value?.active.some(run => run.scene === at.scene && run.key === at.run))
+    if (at === undefined || !current()) return
     if (!at) {
       const args = { scene: selection.scene }
-      if (event.pointerType === 'touch' && canPan.value) return pan(event, () => run('select', args, project))
-      void run('select', args, project)
+      if (event.pointerType === 'touch' && canPan.value) return pan(event, () => run('select', args, current))
+      await run('select', args, current)
       return
     }
     const layer = direct ?? document.value.scenes.find(row => row.id === at.scene)?.layers.find(item => item.id === at.layer)
@@ -352,7 +360,7 @@ function drag(event: PointerEvent, direct?: Layer, edges?: [x: number, y: number
     const address = { scene: at.scene, layer: at.layer }
     const sameLayer = selection.scene === at.scene && selection.layer === at.layer
     if (!sameLayer || (at.matches?.length && selection.motion !== null)) {
-      if (!await run('select', address, () => valid() && project === projectRevision.value) || !valid()) return
+      if (!await run('select', address, current) || !valid()) return
     }
     if (!direct) {
       const previousRun = activeKey.value
@@ -414,15 +422,16 @@ function layerDrag(event: PointerEvent, layer: Layer, at: { scene: string; layer
         if (h) x += snap([(h > 0 ? start.x + start.width : start.x) + x], lines.x, guide, 'x')
         if (v) y += snap([(v > 0 ? start.y + start.height : start.y) + y], lines.y, guide, 'y')
       }
-      next.width = Math.max(10, start.width + x * h)
-      next.height = Math.max(10, start.height + y * v)
+      next.width = h ? Math.max(10, Math.round(start.width + x * h)) : start.width
+      next.height = v ? Math.max(10, Math.round(start.height + y * v)) : start.height
       // Preserve the opposite handle's world position as the transform origin moves.
       const dx = (next.width - start.width) / 2
       const dy = (next.height - start.height) / 2
       next.x += (layer.scale ?? 1) * (h * dx * Math.cos(angle) + v * dy * Math.sin(angle)) - dx
       next.y += (layer.scale ?? 1) * (v * dy * Math.cos(angle) - h * dx * Math.sin(angle)) - dy
     }
-    return preview(at, layer, { ...next, x: Math.round(next.x), y: Math.round(next.y), width: Math.round(next.width), height: Math.round(next.height) }, guide)
+    // Rounding the transformed origin again would move the fixed handle.
+    return preview(at, layer, next, guide)
   }
   return {
     move,
