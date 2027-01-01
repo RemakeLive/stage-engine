@@ -1,6 +1,6 @@
 import { Euler, Matrix4 } from 'three'
 import type { Vec3 } from './pose.ts'
-import { sampleObject, type SceneObject, type ObjectTransform } from './compositor.ts'
+import { sampleObject, type SceneObject, type ObjectTransform, type ObjectKind } from './compositor.ts'
 import { sampleStorm, sampleStormWind, type StormOptions, type StormSample } from './storm.ts'
 export type { ObjectPhysics } from './physics-data.ts'
 export { validateObjectPhysics } from './physics-data.ts'
@@ -23,33 +23,32 @@ interface BodyState {
   velocity: Vec3
   angular: Vec3
   dynamic: boolean
-  plane: boolean
+  kind: ObjectKind
 }
 
 function cloneVec(v: Vec3): Vec3 { return [v[0], v[1], v[2]] }
 function add(a: Vec3, b: Vec3, s = 1): Vec3 { return [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s] }
 function scale(a: Vec3, s: number): Vec3 { return [a[0] * s, a[1] * s, a[2] * s] }
 function length(a: Vec3) { return Math.hypot(a[0], a[1], a[2]) }
-// Project the local XY plane and its thin Z collision margin onto world axes.
+// World AABB of the rotated local collider. Planes keep a thin Z margin.
 const rotation = new Euler(), matrix = new Matrix4()
-function planeBounds(transform: ObjectTransform): Vec3 {
-  const [x, y, z] = transform.rotation
+function projectHalf(local: Vec3, angles: Vec3): Vec3 {
   const rad = Math.PI / 180
-  const m = matrix.makeRotationFromEuler(rotation.set(x * rad, y * rad, z * rad)).elements
-  const [sx, sy, sz] = transform.scale
-  const extent = (i: number) => .5 * (Math.abs(m[i]! * sx) + Math.abs(m[i + 4]! * sy)) + .02 * Math.abs(m[i + 8]! * sz)
+  const m = matrix.makeRotationFromEuler(rotation.set(angles[0] * rad, angles[1] * rad, angles[2] * rad, 'XYZ')).elements
+  const extent = (i: number) => Math.abs(m[i]!) * local[0] + Math.abs(m[i + 4]!) * local[1] + Math.abs(m[i + 8]!) * local[2]
   return [extent(0), extent(1), extent(2)]
 }
 
-
-function halfExtents(item: SceneObject, transform: ObjectTransform): Vec3 {
+function halfExtents(kind: ObjectKind, transform: ObjectTransform): Vec3 {
   const [sx, sy, sz] = transform.scale
-  if (item.kind === 'sphere') {
-    const r = 0.5 * Math.max(sx, sy, sz)
+  if (kind === 'sphere') {
+    const r = 0.5 * Math.max(Math.abs(sx), Math.abs(sy), Math.abs(sz))
     return [r, r, r]
   }
-  if (item.kind === 'plane') return planeBounds(transform)
-  return [0.5 * Math.abs(sx), 0.5 * Math.abs(sy), 0.5 * Math.abs(sz)]
+  const local: Vec3 = kind === 'plane'
+    ? [0.5 * Math.abs(sx), 0.5 * Math.abs(sy), 0.02 * Math.abs(sz)]
+    : [0.5 * Math.abs(sx), 0.5 * Math.abs(sy), 0.5 * Math.abs(sz)]
+  return projectHalf(local, transform.rotation)
 }
 
 function initialBody(item: SceneObject): BodyState {
@@ -64,14 +63,14 @@ function initialBody(item: SceneObject): BodyState {
     // 1/s — see dampingScale. Light enough that storm wind can lift default debris.
     linearDamping: physics.linearDamping ?? 0.5,
     angularDamping: physics.angularDamping ?? 1,
-    half: halfExtents(item, transform),
+    half: halfExtents(item.kind, transform),
     position: cloneVec(transform.position),
     rotation: cloneVec(transform.rotation),
     scale: cloneVec(transform.scale),
     velocity: [0, 0, 0],
     angular: [0, 0, 0],
     dynamic: physics.body === 'dynamic',
-    plane: item.kind === 'plane',
+    kind: item.kind,
   }
 }
 
@@ -147,7 +146,7 @@ function step(bodies: BodyState[], storm: StormSample, dt: number) {
     if (length(body.angular) > 40) body.angular = scale(body.angular, 40 / length(body.angular))
     body.position = add(body.position, body.velocity, dt)
     body.rotation = add(body.rotation, scale(body.angular, 180 / Math.PI), dt)
-    if (body.plane) body.half = planeBounds(body)
+    body.half = halfExtents(body.kind, body)
   }
   for (const body of bodies) if (body.dynamic) resolveGround(body)
   for (let i = 0; i < bodies.length; i++) {
@@ -201,7 +200,9 @@ export function createPhysicsWorld(storm?: StormOptions) {
         for (const { item, body } of keyed) {
           const pose = sampleObject(item, (t + PHYSICS_DT) * 1000)
           body.position = pose.position
-          body.half = halfExtents(item, pose)
+          body.rotation = pose.rotation
+          body.scale = pose.scale
+          body.half = halfExtents(item.kind, pose)
         }
         step(cached, sampleStorm(storm, t * 1000), PHYSICS_DT)
         cachedAt++

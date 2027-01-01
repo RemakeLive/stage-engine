@@ -10,7 +10,7 @@ import {
   type ProceduralLife,
 } from '../src/rig/procedural-life.ts'
 import { fromCatalog } from '../src/project.ts'
-import { encodeGLB } from '../src/rig/compositor.ts'
+import { createCompositor, encodeGLB } from '../src/rig/compositor.ts'
 
 function birdGlb(namedWings = true) {
   const values: number[] = [], bufferViews: object[] = [], accessors: object[] = []
@@ -202,4 +202,78 @@ it('opens folded wings outward so tips never cross the body proxy', () => {
     tip.set(-0.04, -0.12, -0.1).applyMatrix4(right.children[0]!.matrixWorld)
     expect(tip.x).toBeLessThan(-0.02)
   }
+})
+
+function skinnedWingGlb() {
+  const chunks: ArrayBuffer[] = []
+  const views: object[] = [], accessors: object[] = []
+  let offset = 0
+  function push(data: ArrayBufferView, extra: object) {
+    const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+    const pad = (4 - (offset % 4)) % 4
+    offset += pad
+    views.push({ buffer: 0, byteOffset: offset, byteLength: bytes.byteLength })
+    chunks.push(bytes.slice().buffer)
+    offset += bytes.byteLength
+    accessors.push({ bufferView: views.length - 1, ...extra })
+    return accessors.length - 1
+  }
+  const position = push(new Float32Array([0, 0, 0, 0.2, 0, 0, 0, 0.3, 0]), {
+    componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [0.2, 0.3, 0],
+  })
+  const joints = push(new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), {
+    componentType: 5121, count: 3, type: 'VEC4',
+  })
+  const weights = push(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), {
+    componentType: 5126, count: 3, type: 'VEC4',
+  })
+  const ibm = push(new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), {
+    componentType: 5126, count: 1, type: 'MAT4',
+  })
+  const bin = new Uint8Array(offset)
+  let cursor = 0
+  for (const [i, chunk] of chunks.entries()) {
+    const view = views[i] as { byteOffset: number; byteLength: number }
+    cursor = view.byteOffset
+    bin.set(new Uint8Array(chunk), cursor)
+  }
+  const json = new TextEncoder().encode(JSON.stringify({
+    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0, 1] }],
+    nodes: [
+      { name: 'Wing_L', translation: [0.2, 0.1, 0] },
+      { name: 'Body', mesh: 0, skin: 0 },
+    ],
+    skins: [{ joints: [0], inverseBindMatrices: ibm }],
+    meshes: [{ primitives: [{ attributes: { POSITION: position, JOINTS_0: joints, WEIGHTS_0: weights } }] }],
+    buffers: [{ byteLength: bin.byteLength }], accessors, bufferViews: views,
+  }))
+  const size = Math.ceil(json.length / 4) * 4
+  const bytes = new Uint8Array(28 + size + bin.byteLength)
+  const header = new DataView(bytes.buffer)
+  ;[0x46546c67, 2, bytes.length, size, 0x4e4f534a].forEach((v, i) => header.setUint32(4 * i, v, true))
+  bytes.fill(32, 20, 20 + size)
+  bytes.set(json, 20)
+  header.setUint32(20 + size, bin.byteLength, true)
+  header.setUint32(24 + size, 0x004e4942, true)
+  bytes.set(bin, 28 + size)
+  return encodeGLB(bytes.buffer)
+}
+
+it('invalidates skinned bounds after procedural life moves bones without a clip', async () => {
+  const glb = skinnedWingGlb()
+  const item = { id: 'bird', kind: 'model' as const, position: [0, 0, 0] as [number, number, number], glb, life: { mode: 'flap' as const } }
+  const renderer = createCompositor(new THREE.Scene())
+  try {
+    await renderer.loadModels([item])
+    renderer.sync([item], 0)
+    const skin = renderer.group.getObjectByProperty('type', 'SkinnedMesh') as THREE.SkinnedMesh
+    expect(skin).toBeTruthy()
+    skin.computeBoundingSphere()
+    expect(skin.boundingSphere).not.toBeNull()
+    renderer.sync([item], 240)
+    expect(skin.boundingSphere).toBeNull()
+    skin.computeBoundingSphere()
+    renderer.sync([{ ...item, life: undefined }], 240)
+    expect(skin.boundingSphere).toBeNull()
+  } finally { renderer.dispose() }
 })

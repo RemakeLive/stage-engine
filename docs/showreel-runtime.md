@@ -106,7 +106,7 @@ Painted Minecraft/Roblox eyes do not move independently; head pitch and yaw sell
 
 Objects may declare `physics`. Dynamic bodies use an in-house 120 Hz rigid-body step (gravity, ground, AABB pairs, storm wind). There is no Rapier/cannon dependency: seeking rebuilds from `t = 0` (or continues forward from a cache) so offline frames match the preview.
 
-Physics bodies must be root objects. Remove the parent before enabling physics, or turn off physics before grouping a body. The solver uses world coordinates and rejects parented bodies to prevent invisible collisions. Plane colliders follow the local XY surface and project its rotated extents into the world AABB. Gaze tracks the sampled body position.
+Physics bodies must be root objects. Remove the parent before enabling physics, or turn off physics before grouping a body. The solver uses world coordinates and rejects parented bodies to prevent invisible collisions. Primitive colliders project their rotated local extents into a world AABB, and dynamic bodies refresh that AABB as they tumble. Plane colliders follow the local XY surface with a thin Z margin. Gaze tracks the sampled body position.
 
 | Field | Value |
 | --- | --- |

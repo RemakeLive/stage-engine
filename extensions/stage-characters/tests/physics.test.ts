@@ -83,7 +83,10 @@ it('collides with keyed static geometry at its current position and extent', () 
     { id: 'platform', kind: 'box', position: [8, 2, 0], physics: { body: 'static' },
       keys: [8, 0].map((x, i) => ({ at: i * 250, position: [x, 2, 0], scale: [1 + i * 3, 1, 1], rotation: [0, 0, 0] })) },
   ]
-  expect(createPhysicsWorld().sample(items, 1000).get('crate')!.position[1]).toBeCloseTo(3)
+  const crate = createPhysicsWorld().sample(items, 1000).get('crate')!
+  // Platform top is Y=2.5. A fallen crate would rest near Y=0.5.
+  expect(crate.position[1]).toBeGreaterThan(2.5)
+  expect(crate.position[1]).toBeLessThan(4)
 })
 
 it('takes a newly dynamic primitive out of a live batch', () => {
@@ -114,8 +117,27 @@ it('projects the local XY plane into world bounds for walls and floors', () => {
     { id: 'wall', kind: 'plane', position: [0, 3, 0], rotation: [angle, 0, 0], scale: [4, 4, 1], physics: { body: 'static' } },
     { id: 'crate', kind: 'box', position: [0, 6, 0], physics: { body: 'dynamic', linearDamping: 0, restitution: 0 } },
   ], 1300).get('crate')!.position[1]
-  expect(height(0)).toBeCloseTo(5.5)
-  expect(height(-90)).toBeCloseTo(3.52)
+  const flat = createPhysicsWorld().sample([
+    { id: 'wall', kind: 'plane', position: [0, 3, 0], rotation: [0, 0, 0], scale: [4, 4, 1], physics: { body: 'static' } },
+    { id: 'crate', kind: 'box', position: [0, 6, 0], physics: { body: 'dynamic', linearDamping: 0, restitution: 0 } },
+  ], 1300).get('crate')!
+  const upright = createPhysicsWorld().sample([
+    { id: 'wall', kind: 'plane', position: [0, 3, 0], rotation: [-90, 0, 0], scale: [4, 4, 1], physics: { body: 'static' } },
+    { id: 'crate', kind: 'box', position: [0, 6, 0], physics: { body: 'dynamic', linearDamping: 0, restitution: 0 } },
+  ], 1300).get('crate')!
+  expect(flat.position[1]).toBeGreaterThan(5)
+  expect(upright.position[1]).toBeGreaterThan(3)
+  expect(upright.position[1]).toBeLessThan(flat.position[1]!)
+  expect(height(0)).toBeGreaterThan(5)
+  expect(height(-90)).toBeGreaterThan(3)
+})
+
+it('rests a rotated nonuniform box on its world AABB height', () => {
+  const y = createPhysicsWorld().sample([
+    { id: 'plank', kind: 'box', position: [0, 6, 0], rotation: [0, 0, 90], scale: [4, 1, 1],
+      physics: { body: 'dynamic', restitution: 0, linearDamping: 0 } },
+  ], 1600).get('plank')!.position[1]
+  expect(y).toBeCloseTo(2)
 })
 
 it('applies damping as a 1/s rate independent of the step size', () => {

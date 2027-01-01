@@ -433,6 +433,10 @@ export function createCompositor(scene:THREE.Scene){
       entry.life?.reset()
       entry.motion?.seek(item.animation,time)
       entry.life?.seek(item.life,time)
+      // Life can move bones after clip seeking, including models with no clips.
+      if (entry.life) node.traverse(child => {
+        if (child instanceof THREE.SkinnedMesh) Object.assign(child, { boundingSphere: null, boundingBox: null })
+      })
       if(entry.reveal&&item.voxel)entry.reveal.seek(time,item.voxel.start,item.voxel.duration)
       if(node instanceof THREE.Points) {
         const m=node.material as THREE.ShaderMaterial,p=item.particle

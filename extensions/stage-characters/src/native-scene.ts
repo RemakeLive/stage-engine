@@ -11,7 +11,7 @@ export function liveScene(props: AuthoringProps) {
     ...props, environment: props.environment || undefined,
     objects: [...props.objects ?? []], actors: props.actors.map(actor => ({ ...actor })),
     lighting: { ...props.lighting }, vfx: { ...props.vfx },
-    storm: props.storm ? { ...props.storm, keys: props.storm.keys ? [...props.storm.keys] : undefined } : undefined,
+    storm: props.storm ? { ...props.storm, ...(props.storm.keys ? { keys: [...props.storm.keys] } : {}) } : undefined,
     ...(props.atmosphere || props.atmosphereKeys ? {
       atmosphere: { ...props.atmosphere, ...(outdoors && { outdoors: { ...outdoors } }) },
       atmosphereKeys: [...props.atmosphereKeys ?? []],
