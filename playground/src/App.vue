@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { t, locale, setLocale, type Locale, type Message } from './i18n.ts'
+import LocaleSelect from './LocaleSelect.vue'
+import { t, l, localizeDiagnostic, type Message } from './i18n.ts'
 import { ChevronDown, Clock3, Download, FilePlus2, FolderOpen, Keyboard, Layers, LibraryBig, Moon, AudioLines, Volume2, VolumeX, Redo2, Save, SlidersHorizontal, Sun, Undo2, X, Zap, Eye } from '@lucide/vue'
 import { ChevronUp, Check, Pencil, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
@@ -521,7 +522,7 @@ onBeforeUnmount(() => {
         <template v-if="hasDrafts && !loadingProject">{{ t('Hay cambios de código sin aplicar') }}</template>
         <template v-else-if="saved && !error && !loadingProject && !busy"><Check />{{ t('Guardado en este navegador') }}</template>
       </small>
-      <select :aria-label="t('Idioma')" :title="t('Idioma')" :value="locale" @change="setLocale(($event.target as HTMLSelectElement).value as Locale)"><option value="es">ES</option><option value="en">EN</option></select>
+      <LocaleSelect :label="t('Idioma')" />
       <button class="icon" :aria-label="light ? t('Tema oscuro') : t('Tema claro')" :title="light ? t('Tema oscuro') : t('Tema claro')" @click="light = !light"><Moon v-if="light" /><Sun v-else /></button>
       <button class="primary" :title="t('Exportar HTML')" :aria-label="t('Exportar HTML')" :disabled="!bundle || loadingProject" @click="exportHtml"><Download /><span>{{ t('Exportar HTML') }}</span></button>
     </header>
@@ -539,12 +540,12 @@ onBeforeUnmount(() => {
 
     <main id="canvas-panel" :aria-busy="loadingProject || busy">
       <Canvas :inert="loadingProject" v-model:wide="wide" :studio="studio" :show-examples="showExamples" @examples="browseExamples" @library="openLibrary" />
-      <p v-if="error || failures.length" role="alert"><span>{{ [error, ...failures].filter(Boolean).join('\n') }}</span><button v-if="retry && error" :disabled="loadingProject" @click="example(retry)">{{ locale === 'es' ? 'Reintentar' : 'Retry' }}</button><button class="icon" :aria-label="t('Cerrar el aviso')" @click="error = ''; failures = []"><X /></button></p>
+      <p v-if="error || failures.length" role="alert"><span>{{ [error, ...failures].filter(Boolean).map(localizeDiagnostic).join('\n') }}</span><button v-if="retry && error" :disabled="loadingProject" @click="example(retry)">{{ l('Reintentar', 'Retry') }}</button><button class="icon" :aria-label="t('Cerrar el aviso')" @click="error = ''; failures = []"><X /></button></p>
     </main>
     <div v-if="studio.transfer.value !== undefined" class="catalog-transfer">
-      <span v-if="studio.transfer.value === 100">{{ locale === 'es' ? 'Preparando proyecto…' : 'Preparing project…' }}</span>
+      <span v-if="studio.transfer.value === 100">{{ l('Preparando proyecto…', 'Preparing project…') }}</span>
       <progress v-else :value="studio.transfer.value" max="100" :aria-label="t('Cargando proyecto…')" />
-      <button @click="studio.cancelDownload">{{ locale === 'es' ? 'Cancelar' : 'Cancel' }}</button>
+      <button @click="studio.cancelDownload">{{ l('Cancelar', 'Cancel') }}</button>
     </div>
     <LoadingStatus :project="loadingProject" :compiling="busy" :initial="!bundle" />
 
@@ -592,12 +593,12 @@ onBeforeUnmount(() => {
       <div>
         <header><h2>{{ t('Atajos de teclado') }}</h2><button class="icon" :aria-label="t('Cerrar')" @click="help?.close()"><X /></button></header>
         <template v-if="nativeEnabled && !embedded">
-          <h2>{{ locale === 'es' ? 'Con el foco en la vista 3D' : 'With the 3D viewport focused' }}</h2>
+          <h2>{{ l('Con el foco en la vista 3D', 'With the 3D viewport focused') }}</h2>
           <dl>
-            <dt>W / E / R</dt><dd>{{ locale === 'es' ? 'Mover, girar o escalar' : 'Move, rotate or scale' }}</dd>
-            <dt>Q / S</dt><dd>{{ locale === 'es' ? 'Cambiar ejes / ajustar' : 'Switch axes / snap' }}</dd>
-            <dt>F / C</dt><dd>{{ locale === 'es' ? 'Encuadrar / volver a cámara' : 'Frame selection / return to camera' }}</dd>
-            <dt>K / Esc</dt><dd>{{ locale === 'es' ? 'Alternar clave / cancelar arrastre' : 'Toggle key / cancel drag' }}</dd>
+            <dt>W / E / R</dt><dd>{{ l('Mover, girar o escalar', 'Move, rotate or scale') }}</dd>
+            <dt>Q / S</dt><dd>{{ l('Cambiar ejes / ajustar', 'Switch axes / snap') }}</dd>
+            <dt>F / C</dt><dd>{{ l('Encuadrar / volver a cámara', 'Frame selection / return to camera') }}</dd>
+            <dt>K / Esc</dt><dd>{{ l('Alternar clave / cancelar arrastre', 'Toggle key / cancel drag') }}</dd>
           </dl>
         </template>
         <dl><template v-for="[keys, action] in [['Ctrl Z', 'Deshacer'], ['Ctrl Mayús Z', 'Rehacer'], ['Ctrl S', embedded ? 'Guardar como JSON' : 'Guardar en este navegador'], ['Ctrl D', 'Duplicar la capa'], ['Supr', 'Eliminar la capa'], ['Flechas', 'Mover la capa 1 px, o cambiar de diapositiva si no hay capa elegida'], ['Mayús + flechas', 'Mover la capa 10 px'], ['Espacio', 'Reproducir o pausar; en una secuencia, avanzar'], ['Ctrl Enter', 'Aplicar el código'], ['Alt al arrastrar', 'Ignorar las guías']]" :key="keys"><dt>{{ t(keys as Message) }}</dt><dd>{{ t(action as Message) }}</dd></template></dl>

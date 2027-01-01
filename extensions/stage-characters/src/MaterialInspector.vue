@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { l } from './i18n.ts'
 import { computed, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
 import {
   colorPixels,
@@ -11,13 +12,11 @@ import {
 } from './rig/material-data.ts'
 
 const props = defineProps<{
-  es: boolean
   slots: ModelMaterial[]
   preview: (id: MaterialId) => HTMLImageElement | undefined
   overrides?: MaterialOverrides
 }>()
 const emit = defineEmits<{ change: [value: MaterialOverrides | undefined] }>()
-const l = (es: string, en: string) => (props.es ? es : en)
 const selected = ref<MaterialId>()
 const slot = computed(() => props.slots.find((s) => s.id === selected.value) ?? props.slots[0])
 const current = computed(() => slot.value && props.overrides?.slots[slot.value.id])

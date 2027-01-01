@@ -1,17 +1,16 @@
 <script setup lang="ts">
+import { l } from './i18n.ts'
 import { computed, reactive, shallowRef, watch, watchPostEffect } from 'vue'
 import { outdoorDefaults, type OutdoorSlot, type Outdoors } from './rig/outdoor-data.ts'
 
 type Target = 'water' | 'dome'
 const props = defineProps<{
-  es: boolean
   settings?: Outdoors
   objects: { id: string; name?: string; kind: string; glb?: string; voxel?: unknown }[]
   readSlots: (encoded: string) => OutdoorSlot[]
   revealWater?: boolean
 }>()
 const emit = defineEmits<{ change: [update?: (settings: Outdoors) => void] }>()
-const l = (es: string, en: string) => (props.es ? es : en)
 const waterControls = shallowRef<HTMLElement>()
 function setWaterControls(element: unknown) {
   waterControls.value = element instanceof HTMLElement ? element : undefined

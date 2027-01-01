@@ -1,12 +1,12 @@
 <script setup lang="ts">
+import { l } from '../i18n.ts'
 import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue'
 import { ChevronDown, DiamondMinus, DiamondPlus } from '@lucide/vue'
 import { maxKeys, put, replaceActor, type Action, type Actor, type BodyShape, type Model, type Rig } from './model.ts'
 import { runtime } from './runtime.ts'
 
-const props = defineProps<{ model: Model; actor: Actor; time: number; disabled: boolean; es: boolean }>()
+const props = defineProps<{ model: Model; actor: Actor; time: number; disabled: boolean }>()
 const emit = defineEmits<{ edit: [next: Model]; error: [message: string] }>()
-const l = (es: string, en: string) => props.es ? es : en
 const rig = computed(() => props.actor.look.kind === 'minecraft' ? 'minecraft' : props.actor.look.rig ?? 'R15')
 const tones = computed(() => [
   { name: 'skin', label: l('Piel', 'Skin'), fallback: '#e8b98f' },
@@ -34,7 +34,9 @@ const labels: Record<string, string> = {
 }
 function label(name: string) {
   if (Object.hasOwn(props.actor.clips ?? {}, name)) return name
-  return props.es && Object.hasOwn(labels, name) ? labels[name] : name.charAt(0).toUpperCase() + name.slice(1)
+  const english = name.charAt(0).toUpperCase() + name.slice(1)
+  if (!Object.hasOwn(labels, name)) return english
+  return name === 'climb' ? l('Escalar', english, undefined, 'Escalar (movimiento)') : l(labels[name]!, english)
 }
 function patch(changes: Partial<Actor>) {
   if (!props.disabled) emit('edit', replaceActor(props.model, { ...props.actor, ...changes }))
@@ -75,7 +77,7 @@ function numeric(event: Event, previous: number | undefined, apply: (value: numb
   <details open>
     <summary><ChevronDown /><h3>{{ l('Actor y movimiento', 'Actor and motion') }}</h3></summary>
     <label>Rig
-      <select aria-label="Rig" :disabled="disabled" :value="rig" @change="changeRig(($event.target as HTMLSelectElement).value as Rig)">
+      <select :aria-label="l('Rig', 'Rig')" :disabled="disabled" :value="rig" @change="changeRig(($event.target as HTMLSelectElement).value as Rig)">
         <option value="minecraft">Minecraft</option><option value="R15">Roblox R15</option><option value="R6">Roblox R6</option>
       </select>
     </label>
@@ -86,8 +88,8 @@ function numeric(event: Event, previous: number | undefined, apply: (value: numb
     <label>{{ l('Mostrar esqueletos', 'Show skeletons') }}
       <input type="checkbox" :checked="!!model.skeleton" :disabled="disabled" @change="emit('edit', { ...model, skeleton: !model.skeleton })">
     </label>
-    <label>{{ l('Movimiento', 'Motion') }}
-      <select :aria-label="l('Movimiento', 'Motion')" :disabled="disabled || full" :value="active?.play ?? 'idle'" @change="motion({ play: ($event.target as HTMLSelectElement).value })">
+    <label>{{ l('Movimiento', 'Motion', undefined, 'Movimiento (actor)') }}
+      <select :aria-label="l('Movimiento', 'Motion', undefined, 'Movimiento (actor)')" :disabled="disabled || full" :value="active?.play ?? 'idle'" @change="motion({ play: ($event.target as HTMLSelectElement).value })">
         <option v-for="name in actions" :key="name" :value="name">{{ label(name) }}</option>
       </select>
     </label>
@@ -115,7 +117,7 @@ function numeric(event: Event, previous: number | undefined, apply: (value: numb
       <label>{{ l('Brazos', 'Arm width') }}
         <select :disabled="disabled" :value="actor.look.slim === undefined ? 'auto' : actor.look.slim ? 'slim' : 'wide'"
           @change="arms(($event.target as HTMLSelectElement).value)">
-          <option value="auto">Auto</option>
+          <option value="auto">{{ l('Auto', 'Auto') }}</option>
           <option value="wide">{{ l('Clásicos', 'Classic') }}</option>
           <option value="slim">{{ l('Finos', 'Slim') }}</option>
         </select>

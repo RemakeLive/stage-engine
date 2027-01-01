@@ -1,3 +1,4 @@
+import { l } from '../i18n.ts'
 import { outdoorDefaults, type Outdoors } from '../../../extensions/stage-characters/src/rig/outdoor-data.ts'
 import type { ModelAnimation } from '../../../extensions/stage-characters/src/rig/animation-data.ts'
 import type { MaterialOverrides } from '../../../extensions/stage-characters/src/rig/material-data.ts'
@@ -338,8 +339,11 @@ const labels = {
   cone: ['Cono', 'Cone'], plane: ['Plano', 'Plane'], group: ['Grupo', 'Group'], light: ['Luz puntual', 'Point light'],
   model: ['Modelo', 'Model'], particles: ['Partículas', 'Particles'],
 } as const
-export function title(item: Item, es: boolean) {
+export function title(item: Item) {
   const suffix = item.id.match(/-(\d+)$/)?.[1]
-  return item.name || kindName(item.kind, es) + (suffix ? ' ' + suffix : '')
+  return item.name || kindName(item.kind) + (suffix ? ' ' + suffix : '')
 }
-export function kindName(kind: Kind, es: boolean) { return labels[kind][es ? 0 : 1] }
+export function kindName(kind: Kind) {
+  const [es, en] = labels[kind]
+  return l(es, en)
+}

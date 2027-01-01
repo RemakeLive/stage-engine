@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useCanvasWorkspace } from './native3d/useWorkspace.ts'
-import { t, locale, type Message } from './i18n.ts'
+import { t, l, type Message } from './i18n.ts'
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowLeft, BringToFront, ChevronDown, Settings2, FileCode2, Eye, EyeOff, Copy, Link, Plus, SendToBack, Trash2, Unlink, X } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { motionDelay, DEFAULT_MOTION_EASING, easings, type MotionStop, type MotionValue } from '../../src/index.ts'
@@ -228,7 +228,7 @@ function setStop(name: string, index: number, changes: Partial<Record<keyof Moti
       <summary><h3>{{ t(picked ? 'Otros objetos' : 'Objetos') }}</h3><ChevronDown /></summary>
       <PropertyControls @declaration="emit('declaration', layer.component, $event)" v-if="showOthers" :key="propContext + '/' + picked" :studio="studio" :scene="scene.id" :layer="layer" :controls="otherControls" />
     </details>
-    <button v-if="native.panel.value" @click="native.enter">{{ locale === 'es' ? 'Editar objetos en 3D' : 'Edit objects in 3D' }}</button>
+    <button v-if="native.panel.value" @click="native.enter">{{ l('Editar objetos en 3D', 'Edit objects in 3D') }}</button>
     <details v-else open>
       <summary><h3>{{ t('Contenido') }}</h3><ChevronDown /></summary>
       <PropertyControls @declaration="emit('declaration', layer.component, $event)" v-if="Object.keys(layerControls).length" :key="propContext" :studio="studio" :scene="scene.id" :layer="layer" :controls="layerControls" />

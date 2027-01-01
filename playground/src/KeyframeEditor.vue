@@ -6,7 +6,7 @@ import type { Studio } from './studio.ts'
 import SegmentCurve from './SegmentCurve.vue'
 import { fromText, toText } from './json.ts'
 import { useKeyframes } from './keyframes.ts'
-import { t } from './i18n.ts'
+import { t, formatNumber } from './i18n.ts'
 
 const { studio } = defineProps<{ studio: Studio }>()
 const { keyframe } = studio
@@ -63,7 +63,7 @@ watch([root, keyframe], () => root.value?.scrollIntoView({ block: 'nearest' }), 
     <SegmentCurve v-if="index > 0" :key="active.key + index" :fixed="fixed" :progress="progress" :overridden="point.ease !== undefined"
       :ease="point.ease ?? motion.ease ?? DEFAULT_MOTION_EASING" @change="setEase" />
     <small v-else>{{ t('Selecciona el final de un tramo para editar su curva.') }}</small>
-    <output v-if="sample">{{ t('Cabezal') }} · {{ typeof sample.value === 'number' ? Number(sample.value.toFixed(4)) : sample.value }}</output>
+    <output v-if="sample">{{ t('Cabezal') }} · {{ typeof sample.value === 'number' ? formatNumber(sample.value, { maximumFractionDigits: 4 }) : sample.value }}</output>
   </div>
 </template>
 

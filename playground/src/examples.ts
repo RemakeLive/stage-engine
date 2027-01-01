@@ -121,7 +121,7 @@ async function load(id: string, block: boolean, signal: AbortSignal, progress?: 
     if ('editor' in entry && entry.editor === 'stage-3d') {
       check(import.meta.env.VITE_STAGE_3D === '1')
       const [{ acceptPrepared }, { locale }] = await Promise.all([import('./native3d/bridge.ts'), import('./i18n.ts')])
-      const project = await projectTask({ kind: 'native', data, catalog: { entry, title: entry.title[locale.value] } }, signal)
+      const project = await projectTask({ kind: 'native', data, catalog: { entry, title: entry.title[locale.value === 'es' ? 'es' : 'en'] } }, signal)
       acceptPrepared(project.document)
       signal.throwIfAborted()
       source = { version: 1, ...project, samples: [] }

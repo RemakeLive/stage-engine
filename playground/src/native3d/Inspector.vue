@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { l, formatNumber } from '../i18n.ts'
 import { computed, defineAsyncComponent, inject, ref, shallowRef, watch } from 'vue'
 import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Copy, DiamondMinus, DiamondPlus, RotateCcw, Trash2 } from '@lucide/vue'
 import { actorPose, camera, descendants, duplicate, editable, editOutdoors, marks, maxActors, maxLights, maxObjects,
@@ -12,9 +13,8 @@ const OutdoorInspector = defineAsyncComponent(() => import('../../../extensions/
 const ModelAnimationInspector = defineAsyncComponent(() => import('../../../extensions/stage-characters/src/ModelAnimationInspector.vue'))
 const MaterialInspector = defineAsyncComponent(() => import('../../../extensions/stage-characters/src/MaterialInspector.vue'))
 
-const props = defineProps<{ model: Model; id: string; time: number; autoKey: boolean; es: boolean; disabled: boolean }>()
+const props = defineProps<{ model: Model; id: string; time: number; autoKey: boolean; disabled: boolean }>()
 const emit = defineEmits<{ select: [id: string]; edit: [model: Model, select?: string]; seek: [time: number]; error: [message: string] }>()
-const l = (es: string, en: string) => props.es ? es : en
 const item = computed(() => props.model.objects.find(o => o.id === props.id))
 const actor = computed(() => props.model.actors.find(a => a.id === props.id))
 const modelMaterials = inject<(id: string) => Materials | undefined>('nativeModelMaterials')
@@ -118,7 +118,7 @@ function numeric(event: Event, original: number, edit: (value: number) => void) 
     return
   }
   input.value = String(pretty(original))
-  emit('error', l('El valor debe estar entre', 'Enter a value between') + ' ' + input.min + l(' y ', ' and ') + input.max)
+  emit('error', l('El valor debe estar entre {min} y {max}.', 'Enter a value between {min} and {max}.', { min: Number(input.min), max: Number(input.max) }))
 }
 function axis(event: Event, field: VectorField, data: Vec3, i: number) {
   numeric(event, data[i]!, n => {
@@ -158,7 +158,7 @@ function onEnter(event: KeyboardEvent) {
 <template>
   <section class="panel native-inspector" :aria-label="l('Inspector 3D', '3D inspector')" @keydown.enter="onEnter">
     <header v-if="item || actor">
-      <input v-if="item" class="title" type="text" maxlength="100" :aria-label="l('Nombre del objeto', 'Object name')" :value="title(item, es)" :disabled="disabled"
+      <input v-if="item" class="title" type="text" maxlength="100" :aria-label="l('Nombre del objeto', 'Object name')" :value="title(item)" :disabled="disabled"
         @change="patch({ name: ($event.target as HTMLInputElement).value.trim() })">
       <h2 v-else>{{ actor?.id }}</h2>
       <button class="icon" :title="duplicateTitle" :aria-label="duplicateTitle" :disabled="disabled || !canDuplicate" @click="copy"><Copy /></button>
@@ -180,7 +180,7 @@ function onEnter(event: KeyboardEvent) {
           {{ atKey ? l('Quitar clave', 'Remove key') : l('Añadir clave', 'Add key') }}
         </button>
         <button class="icon" :disabled="!next || disabled" :aria-label="l('Clave siguiente', 'Next key')" @click="emit('seek', next!.at)"><ChevronRight /></button>
-        <output>{{ (time / 1000).toFixed(2) }} s</output>
+        <output>{{ formatNumber(time / 1000, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }} s</output>
       </div>
       <label v-if="key" class="prop-row">{{ l('Interpolación', 'Interpolation') }}
         <select :aria-label="l('Interpolación', 'Interpolation')" :disabled="disabled" :value="key.interpolation ?? 'linear'" @change="interpolation(($event.target as HTMLSelectElement).value as Key['interpolation'])">
@@ -195,7 +195,7 @@ function onEnter(event: KeyboardEvent) {
           <select :aria-label="l('Grupo', 'Parent')" :title="l('Conserva las coordenadas locales al cambiar de grupo', 'Changing parent preserves local coordinates')"
             :value="item.parent ?? ''" :disabled="disabled" @change="patch({ parent: ($event.target as HTMLSelectElement).value })">
             <option value="">{{ l('Escena', 'Scene') }}</option>
-            <option v-for="group in groups" :key="group.id" :value="group.id">{{ title(group, es) }}</option>
+            <option v-for="group in groups" :key="group.id" :value="group.id">{{ title(group) }}</option>
           </select>
         </label>
         <fieldset v-for="row in vectors" :key="row.field" :disabled="disabled || !canEdit">
@@ -228,13 +228,13 @@ function onEnter(event: KeyboardEvent) {
       </details>
     </template>
 
-    <ActorOptions v-if="actor" :model="model" :actor="actor" :time="time" :disabled="disabled" :es="es"
+    <ActorOptions v-if="actor" :model="model" :actor="actor" :time="time" :disabled="disabled"
       @edit="emit('edit', $event)" @error="emit('error', $event)" />
     <fieldset v-else-if="item?.kind === 'model'" :disabled="disabled">
-      <ModelAnimationInspector v-if="clips?.length" :key="'clip-' + item.id" :clips="clips" :es="es"
+      <ModelAnimationInspector v-if="clips?.length" :key="'clip-' + item.id" :clips="clips"
         :animation="item.animation" :time="time" @change="patch({ animation: $event })" />
       <MaterialInspector v-if="surface" :key="item.id" :slots="surface.slots" :preview="surface.preview"
-        :es="es" :overrides="item.materialOverrides" @change="patch({ materialOverrides: $event })" />
+        :overrides="item.materialOverrides" @change="patch({ materialOverrides: $event })" />
       <p v-else class="hint">{{ l('Cargando materiales…', 'Loading materials…') }}</p>
     </fieldset>
     <details v-else-if="item && item.kind !== 'group'" open>
@@ -270,7 +270,7 @@ function onEnter(event: KeyboardEvent) {
           @change="numeric($event, model.lighting[m.name] ?? 1, n => emit('edit', { ...model, lighting: { ...model.lighting, [m.name]: n } }))">
       </label>
       <fieldset v-if="readSlots && model.environment !== 'cinematic'" :disabled="disabled">
-        <OutdoorInspector :es="es" :objects="model.objects" :settings="model.atmosphere?.outdoors"
+        <OutdoorInspector :objects="model.objects" :settings="model.atmosphere?.outdoors"
           :read-slots="readSlots" :reveal-water="revealWater" @change="emit('edit', editOutdoors(model, $event))" />
       </fieldset>
     </template>

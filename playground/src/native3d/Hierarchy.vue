@@ -1,12 +1,12 @@
 <script setup lang="ts">
+import { l } from '../i18n.ts'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Box, Boxes, Circle, Cone, Cylinder, Eye, EyeOff, Folder, Import, Lightbulb, Sparkles, Square, Sun, Torus, User, Video } from '@lucide/vue'
 import { availableId, kinds, kindName, maxActors, maxLights, maxObjects, replace, title, type Actor, type Kind, type Item, type Model, type Rig } from './model.ts'
 import { runtime } from './runtime.ts'
 
-const props = defineProps<{ model: Model; id: string; time: number; autoKey: boolean; es: boolean; disabled: boolean }>()
+const props = defineProps<{ model: Model; id: string; time: number; autoKey: boolean; disabled: boolean }>()
 const emit = defineEmits<{ select: [id: string]; edit: [model: Model, select?: string]; error: [message: string] }>()
-const l = (es: string, en: string) => props.es ? es : en
 const icons = { box: Box, sphere: Circle, torus: Torus, cylinder: Cylinder, cone: Cone, plane: Square, group: Folder, light: Lightbulb, model: Boxes, particles: Sparkles }
 const tree = ref<HTMLElement>()
 const upload = ref<HTMLInputElement>()
@@ -79,13 +79,15 @@ async function importModel(event: Event) {
     }
     emit('edit', { ...props.model, objects: [...props.model.objects, item] }, id)
   } catch (error) {
-    if (job === request) emit('error', l('No se pudo importar el modelo. ', 'Could not import model. ')
-      + (error instanceof Error ? error.message : String(error)))
+    if (job === request) emit('error', l('No se pudo importar el modelo. {detail}', 'Could not import model. {detail}', {
+      detail: error instanceof Error ? error.message : String(error),
+    }))
   } finally { if (job === request) reading.value = false }
 }
 const lightsFull = computed(() => props.model.objects.filter(o => o.kind === 'light').length >= maxLights)
 function visibility(item: Item) {
-  return (item.visible === false ? l('Mostrar', 'Show') : l('Ocultar', 'Hide')) + ' ' + title(item, props.es)
+  const name = title(item)
+  return item.visible === false ? l('Mostrar {name}', 'Show {name}', { name }) : l('Ocultar {name}', 'Hide {name}', { name })
 }
 </script>
 
@@ -97,7 +99,7 @@ function visibility(item: Item) {
         <option value="" disabled selected>＋ {{ l('Añadir', 'Add') }}</option>
         <optgroup :label="l('Objetos', 'Objects')" :disabled="full">
           <option value="model">{{ l('Importar GLB…', 'Import GLB…') }}</option>
-          <option v-for="kind in shapes" :key="kind" :value="kind" :disabled="kind === 'light' && lightsFull">{{ kindName(kind, es) }}</option>
+          <option v-for="kind in shapes" :key="kind" :value="kind" :disabled="kind === 'light' && lightsFull">{{ kindName(kind) }}</option>
         </optgroup>
         <optgroup :label="l('Actores', 'Actors')" :disabled="model.actors.length >= maxActors">
           <option value="minecraft">Minecraft</option><option value="R15">Roblox R15</option><option value="R6">Roblox R6</option>
@@ -120,9 +122,9 @@ function visibility(item: Item) {
       </button>
     </div>
     <div v-for="{ item, depth, dim } in rows" :key="item.id" class="item" :class="{ chosen: id === item.id, hidden: dim }">
-      <button class="pick" :style="{ paddingLeft: 8 + Math.min(depth, 5) * 12 + 'px' }" :title="title(item, es)"
+      <button class="pick" :style="{ paddingLeft: 8 + Math.min(depth, 5) * 12 + 'px' }" :title="title(item)"
         :data-node="item.id" :aria-pressed="id === item.id" @click="emit('select', item.id)">
-        <component :is="icons[item.kind]" /><span>{{ title(item, es) }}</span>
+        <component :is="icons[item.kind]" /><span>{{ title(item) }}</span>
         <i v-if="item.color" class="label" :style="{ '--label': item.color }" />
       </button>
       <button class="icon" :title="visibility(item)" :aria-label="visibility(item)" :disabled="disabled"

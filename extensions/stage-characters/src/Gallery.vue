@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import LocaleSelect from '../../../playground/src/LocaleSelect.vue'
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
 import { catalog, loadEntry, thumbnail, transferBytes, validId, type Project } from '../../../playground/src/project-api.ts'
-import { locale, setLocale } from './i18n.ts'
+import { locale, l, formatNumber } from './i18n.ts'
 import type { AuthoringProject } from './scene-authoring.ts'
 import type Editor from './SceneEditor.vue'
 
-const lang = (es:string,en:string) => locale.value === 'es' ? es : en
+const mib = (bytes: number) => formatNumber(bytes / 1048576, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const editor = shallowRef<typeof Editor>()
 const active = shallowRef<AuthoringProject>()
 const items = shallowRef<Project[]>([])
@@ -47,14 +48,14 @@ async function start(id: string | null) {
     ])
     signal.throwIfAborted()
     if (!('editor' in entry) || entry.editor !== 'stage-3d') throw Error()
-    const project = reader.fromCatalog(data, entry.duration, entry.title[locale.value], entry.format, entry.credits, entry.layerName)
+    const project = reader.fromCatalog(data, entry.duration, entry.title[locale.value === 'es' ? 'es' : 'en'], entry.format, entry.credits, entry.layerName)
     signal.throwIfAborted()
     editor.value = component.default
     active.value = project
   } catch {
     if (job.signal.aborted) return
     job.abort()
-    error.value = lang('No se pudo verificar o abrir el proyecto. Revisa tu conexión.', 'Could not load or verify this project. Check your connection.')
+    error.value = l('No se pudo verificar o abrir el proyecto. Revisa tu conexión.', 'Could not load or verify this project. Check your connection.')
   } finally {
     if (current === job) loading.value = false
   }
@@ -76,7 +77,7 @@ async function openLocal(event: Event) {
     editor.value = component.default
   } catch {
     if (current !== job) return
-    error.value = lang('Elige un JSON guardado en Stage 3D.', 'Choose a JSON file saved in Stage 3D.')
+    error.value = l('Elige un JSON guardado en Stage 3D.', 'Choose a JSON file saved in Stage 3D.')
   } finally {
     if (current === job) loading.value = false
   }
@@ -89,30 +90,28 @@ void start(requested)
   <main v-else class="gallery">
     <header>
       <a href="../">← Stage Engine</a>
-      <select :value="locale" :aria-label="lang('Idioma','Language')" @change="setLocale(locale === 'es' ? 'en' : 'es')">
-        <option value="en">English</option><option value="es">Español</option>
-      </select>
+      <LocaleSelect :label="l('Idioma', 'Language')" />
     </header>
     <h1>Stage 3D</h1>
     <section v-if="loading">
-      <h2 role="status">{{ selected ? selected.title[locale] : lang('Buscando proyectos…','Finding projects…') }}</h2>
-      <progress v-if="selected" :aria-label="lang('Descarga','Download')" :max="transferBytes(selected)" :value="received" />
-      <p v-if="selected">{{ received === transferBytes(selected) ? lang('Preparando escena…','Preparing scene…') : (received / 1048576).toFixed(1) + ' / ' + (transferBytes(selected) / 1048576).toFixed(1) + ' MiB' }}</p>
-      <button @click="cancel">{{ lang('Cancelar','Cancel') }}</button>
+      <h2 role="status">{{ selected ? l(selected.title.es, selected.title.en) : l('Buscando proyectos…','Finding projects…') }}</h2>
+      <progress v-if="selected" :aria-label="l('Descarga','Download')" :max="transferBytes(selected)" :value="received" />
+      <p v-if="selected">{{ received === transferBytes(selected) ? l('Preparando escena…','Preparing scene…') : mib(received) + ' / ' + mib(transferBytes(selected)) + ' MiB' }}</p>
+      <button @click="cancel">{{ l('Cancelar','Cancel') }}</button>
     </section>
     <template v-else>
       <p v-if="error" role="alert">{{ error }}</p>
-      <button v-if="error || !items.length" @click="start(requested)">{{ lang('Reintentar','Retry') }}</button>
-      <a v-if="requested" href="./">{{ lang('Ver todos','All projects') }}</a>
-      <p v-if="!error && items.length">{{ lang('Elige un proyecto para editar una copia. Guarda los cambios con Exportar Stage.', 'Choose a project to edit a copy. Save changes with Export Stage.') }}</p>
+      <button v-if="error || !items.length" @click="start(requested)">{{ l('Reintentar','Retry') }}</button>
+      <a v-if="requested" href="./">{{ l('Ver todos','All projects') }}</a>
+      <p v-if="!error && items.length">{{ l('Elige un proyecto para editar una copia. Guarda los cambios con Exportar Stage.', 'Choose a project to edit a copy. Save changes with Export Stage.') }}</p>
       <nav>
         <a v-for="item in items" :key="item.id" :href="'?project=' + item.id">
           <img :src="thumbnail(item)" alt="" loading="lazy" referrerpolicy="no-referrer">
-          <strong>{{ item.title[locale] }}</strong> · {{ item.duration/1000 }} s · {{ (transferBytes(item)/1048576).toFixed(1) }} MiB
-          <p>{{ item.description[locale] }}</p>
+          <strong>{{ l(item.title.es, item.title.en) }}</strong> · {{ formatNumber(item.duration / 1000) }} s · {{ mib(transferBytes(item)) }} MiB
+          <p>{{ l(item.description.es, item.description.en) }}</p>
         </a>
       </nav>
-      <label>{{ lang('Abrir un proyecto guardado','Open a saved project') }} <input type="file" accept=".json" @change="openLocal"></label>
+      <label>{{ l('Abrir un proyecto guardado','Open a saved project') }} <input type="file" accept=".json" @change="openLocal"></label>
     </template>
   </main>
 </template>
