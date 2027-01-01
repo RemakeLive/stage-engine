@@ -2,13 +2,13 @@
 
 Build animations, live overlays and presentations from Vue components. Arrange layers on a timeline, trigger scenes with data and export a single HTML file that plays offline.
 
-**[Open the playground](https://remakelive.github.io/stage-engine/)** · [Getting started](docs/start.md) · [Nine examples](docs/examples.md) · [Documentation](#documentation) · [Roadmap](ROADMAP.md)
+**[Open the playground](https://remakelive.github.io/stage-engine/)** · [Getting started](docs/start.md) · [Examples](docs/examples.md) · [Documentation](#documentation) · [Roadmap](ROADMAP.md)
 
-| [<img alt="Lanterns over the lake at night" src="https://remakelive.github.io/stage-engine/thumbnails/example-yoru.jpg" width="300">](https://remakelive.github.io/stage-engine/#yoru) | [<img alt="The coastal avenue and its shops" src="https://remakelive.github.io/stage-assets/assets/costa-paseo.webp" width="300">](docs/costa.md) | [<img alt="Cherry trees by the garden bridge" src="https://raw.githubusercontent.com/RemakeLive/stage-assets/f31084e00baa996dcb8fdac1379d8c80004a59ad/public/assets/hanami-year.webp" width="300">](docs/hanami.md) |
+| [<img alt="Lanterns over the lake at night" src="https://remakelive.github.io/stage-assets/api/v2/yoru.jpg" width="300">](https://remakelive.github.io/stage-engine/#yoru) | [<img alt="The coastal avenue and its shops" src="https://remakelive.github.io/stage-assets/assets/costa-paseo.webp" width="300">](docs/costa.md) | [<img alt="Cherry trees by the garden bridge" src="https://raw.githubusercontent.com/RemakeLive/stage-assets/f31084e00baa996dcb8fdac1379d8c80004a59ad/public/assets/hanami-year.webp" width="300">](docs/hanami.md) |
 | :--- | :--- | :--- |
 | **[Yoru](https://remakelive.github.io/stage-engine/#yoru)** · Animate a lantern festival in WebGL. | **[Costa](docs/costa.md)** · Assemble the city street at Paseo del Sol. | **[Hanami](docs/hanami.md)** · Change seasons and detach blossoms from a cherry tree. |
 
-**Alpha.** Open **Project → Stage 3D** on enabled sites to edit [Costa](https://remakelive.github.io/stage-engine/stage-3d/?project=costa) or the [Hanami spring walk](https://remakelive.github.io/stage-engine/stage-3d/?project=hanami) in a new tab. Play, move objects and export JSON or offline HTML. [Publish another example](docs/project-api.md#publish-a-new-example) through Stage Assets without rebuilding the editor. [Local setup](docs/project-api.md#build-and-check-the-site) · [Annual garden](docs/hanami.md#build-the-annual-editor)
+**Alpha.** Start with a blank project or choose **Project → Examples** for a Vue scene. On sites with **Project → Stage 3D**, try [Costa](https://remakelive.github.io/stage-engine/stage-3d/?project=costa), [Hanami](https://remakelive.github.io/stage-engine/stage-3d/?project=hanami) or [Hanami Pond](https://remakelive.github.io/stage-engine/stage-3d/?project=hanami-pond). Stage fetches examples and reusable blocks from the [Stage Assets catalog](docs/project-api.md) on demand. Open them online, then save JSON for editing or export HTML for offline playback.
 
 ## Quick start
 
@@ -28,13 +28,13 @@ bun add https://github.com/RemakeLive/stage-engine/releases/download/stage-engin
 
 | Project | What to try |
 | --- | --- |
-| <a name="engine-build"></a>[Engine build](docs/examples.md#engine-build) | Seek through the assembly in the [standalone motor](https://remakelive.github.io/stage-engine/engine.html). |
+| <a name="engine-build"></a>[Engine build](docs/examples.md#engine-build) | Watch the assembly in the [standalone motor](https://remakelive.github.io/stage-engine/engine.html). |
 | <a name="volcano-soundscape-misti"></a>[Misti](docs/examples.md#misti) | Trigger an earthquake over a looping volcano. |
 | <a name="collision-driven-example-resonancia"></a>[Resonancia](docs/examples.md#resonancia) | Isolate the sound of each collision. |
 | [Tribuna Sur](docs/examples.md#tribuna-sur) | Send a goal or a live chat message from your app. |
 | [Línea 4](https://remakelive.github.io/stage-engine/#presentation) | Step through an interactive transit presentation. |
 
-[Compare the three scene types](docs/api.md#one-model-three-uses) or browse [all examples and reusable blocks](docs/examples.md).
+[Compare the three scene types](docs/api.md#one-model-three-uses) or [publish a new example](docs/project-api.md#publish-a-new-example) without rebuilding the editor.
 
 ## Documentation
 

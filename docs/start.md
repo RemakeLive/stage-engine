@@ -2,7 +2,9 @@
 
 ## Make a change in the browser
 
-1. Open [Yoru in the playground](https://remakelive.github.io/stage-engine/#yoru) in a browser with WebGL 2. Let the first compile finish. Open an example in a fresh tab after saving your work.
+The [playground](https://remakelive.github.io/stage-engine/) starts with a blank project on a fresh visit. Choose **Project → Examples** for a complete scene or **Library** for a reusable block. Both load from the [catalog](./project-api.md) over the network. Save your work before switching projects.
+
+1. Open [Yoru in the playground](https://remakelive.github.io/stage-engine/#yoru) in a browser with WebGL 2. Wait for the preview to compile.
 2. Pause and seek to **13.5 s**. Select **Code → Yoru.vue**. Change `lanterns` from `108` to `12` and choose **Apply**. Compare the sky at the same time.
 3. Choose **Project → Save as JSON**. Open the downloaded file with **Project → Open a JSON file**. The Vue change should still be there.
 4. Choose **Export HTML** and open the result without a network connection. Keep the JSON for the next edit.
