@@ -414,6 +414,7 @@ async function nativeAutosave() {
     await expect(tab.locator('.native-workspace')).toHaveAttribute('data-selection', 'box')
     await tab.evaluate(async () => {
       const doc = await window.stageControl.execute('get_document', { sources: true })
+      doc.credits = { characters: { license: 'Fixture license', url: 'https://example.org/' } }
       doc.styles = '/*' + 'x'.repeat(5.5 * 1024 * 1024) + '*/'
       await window.stageControl.execute('set_document', { document: doc })
     })
@@ -426,9 +427,24 @@ async function nativeAutosave() {
         if (value?.components?.Stage3D && value.styles?.length > 5000000) window.mainThreadWrites++
         return stringify(value, ...args)
       }
+      const add = IDBObjectStore.prototype.add
+      IDBObjectStore.prototype.add = function (...args) {
+        if (this.name === 'snapshots') window.mainThreadWrites++
+        return add.apply(this, args)
+      }
       const post = Worker.prototype.postMessage
       Worker.prototype.postMessage = function (job, ...args) {
-        if (job.kind === 'snapshot') window.snapshots++
+        if (job.kind === 'snapshot') {
+          window.snapshots++
+          // Delay the real worker's completion message, after the IDB commit.
+          if (window.holdNext) {
+            window.holdNext = false
+            const reply = this.onmessage
+            this.onmessage = event => {
+              window.releaseWrite = () => reply.call(this, event)
+            }
+          }
+        }
         return post.call(this, job, ...args)
       }
       // Sample changes share one project and do not require a player reload.
@@ -438,10 +454,68 @@ async function nativeAutosave() {
     await tab.waitForFunction(() => window.snapshots > 0)
     await expect(tab.getByText('Saved in this browser')).toBeVisible()
     assert.deepEqual(await tab.evaluate(() => [window.snapshots, window.mainThreadWrites]), [1, 0])
-    await tab.evaluate(() => window.stageControl.execute('update_document', { changes: { name: 'Reload pending' } }))
-    await tab.reload()
-    await tab.waitForFunction(() => !!window.stageControl)
-    assert.equal(await tab.evaluate(async () => (await window.stageControl.execute('get_document')).name), 'Reload pending')
+    const edit = name => tab.evaluate(name => window.stageControl.execute('update_document', { changes: { name } }), name)
+    const pointer = () => tab.evaluate(() => localStorage.getItem('stage-engine:document'))
+    const reload = async name => {
+      await tab.reload()
+      await tab.waitForFunction(() => !!window.stageControl)
+      assert.equal(await tab.evaluate(async () => (await window.stageControl.execute('get_document')).name), name)
+    }
+    const old = await pointer()
+    await tab.evaluate(() => { window.holdNext = true })
+    await edit('Delayed')
+    await tab.waitForFunction(() => !!window.releaseWrite)
+    assert.equal(await pointer(), old)
+    await edit('Committed')
+    await expect.poll(pointer).not.toBe(old)
+    const current = await pointer()
+    await tab.evaluate(() => { window.releaseWrite(); window.releaseWrite = undefined })
+    assert.equal(await pointer(), current)
+    // Fail in the worker's actual write path without filling the test machine.
+    await tab.route('**/project-worker-*.js', async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: `IDBObjectStore.prototype.add = () => {
+        throw new DOMException('Storage full', 'QuotaExceededError')
+      };
+` + await response.text() })
+    }, { times: 1 })
+    await edit('Over quota')
+    await expect(tab.locator('.notice')).toContainText('Could not save')
+    assert.equal(await pointer(), current)
+    await tab.evaluate(() => { window.holdNext = true })
+    await edit('Reload in flight')
+    await tab.waitForFunction(() => !!window.releaseWrite)
+    assert.equal(await pointer(), current)
+    await reload('Reload in flight')
+    await edit('Reload pending')
+    await reload('Reload pending')
+    const previous = await pointer()
+    await edit('Reload committed')
+    await expect.poll(pointer).not.toBe(previous)
+    await reload('Reload committed')
+    await edit('With attribution')
+    await tab.evaluate(() => window.stageControl.execute('undo'))
+    await tab.evaluate(() => window.stageControl.execute('redo'))
+    await expect(tab.getByText('Saved in this browser')).toBeVisible()
+    await reload('With attribution')
+    await tab.getByRole('button', { name: 'Project', exact: true }).click()
+    const download = tab.waitForEvent('download')
+    await tab.getByRole('button', { name: 'Save as JSON', exact: true }).click()
+    const restored = JSON.parse(readFileSync(await (await download).path(), 'utf8'))
+    assert.deepEqual(restored.credits, { characters: { license: 'Fixture license', url: 'https://example.org/' } })
+    assert.equal(restored.samples.length, 10)
+    // A real storage event from a second tab wins the shared pointer.
+    const opened = tab.waitForEvent('popup')
+    await tab.evaluate(() => { window.open(location.href) })
+    const other = await opened
+    await other.waitForFunction(() => !!window.stageControl)
+    await other.evaluate(() => window.stageControl.execute('new_document', { name: 'Other tab' }))
+    await other.waitForFunction(() => localStorage.getItem('stage-engine:document')?.startsWith('{'))
+    await edit('Private worker save')
+    await tab.waitForFunction(() => sessionStorage.getItem('stage-engine:document')?.startsWith('stage:idb:'))
+    await reload('Private worker save')
+    assert.equal(JSON.parse(await pointer()).name, 'Other tab')
+    await other.close()
   } finally {
     await tab.close()
   }

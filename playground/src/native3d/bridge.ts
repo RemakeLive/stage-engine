@@ -93,6 +93,10 @@ export function readFileProject(input: StageDocument & { credits?: unknown }) {
   return importProject(structuredClone(input))
 }
 
+export async function prepareFile(input: StageDocument) {
+  return await readFileProject(input) ?? { document: validateDocument(input) }
+}
+
 export function insertLayer(doc: StageDocument, scene: string) {
   const { layers } = findScene(doc, scene)
   if (doc.components.Stage3D && !nativeDocument(doc)) throw Error('Component name Stage3D already in use')
@@ -115,6 +119,15 @@ export function inspectModel(layer: Layer): Model {
 
 export function validateInspectorEdit(layer: Layer) {
   validateLayerProps(layer, 'Stage3D')
+  return checkModel(layer)
+}
+
+// A file may have been validated in the worker. Its first edit can reach
+// the inspector while the viewport module is still loading on this page.
+async function checkModel(layer: Layer) {
+  if (!validator()) {
+    try { readModel(layer); return } catch { await runtime() }
+  }
   readModel(layer)
 }
 
@@ -131,7 +144,19 @@ export function readModel(layer: Layer): Model {
   return model
 }
 
+// Called only with the private worker result, before exposing it to the editor.
+// Reuse that validation once. Future loads and history traversal still recheck.
+const prepared = new WeakSet<StageDocument>()
+export function acceptPrepared(doc: StageDocument) {
+  if (!nativeDocument(doc)) return
+  for (const scene of doc.scenes) for (const layer of scene.layers) {
+    if (layer.component === 'Stage3D') models.set(layer, layer.props as unknown as Model)
+  }
+  prepared.add(doc)
+}
+
 export async function checkNativeLayers(doc: StageDocument) {
+  if (prepared.delete(doc)) return
   if (!nativeDocument(doc)) return
   if (doc.components.Stage3D!.controls) throw Error('Stage 3D uses direct scene properties')
   for (const scene of doc.scenes) {
@@ -140,10 +165,7 @@ export async function checkNativeLayers(doc: StageDocument) {
       if (layer.props?.shaderPack !== undefined && !trustedGrade(layer.props.shaderPack)) {
         throw Error('Invalid Stage 3D shader. Use the standalone Stage 3D editor for custom effects.')
       }
-      if (!validator()) {
-        try { readModel(layer); continue } catch { await runtime() }
-      }
-      readModel(layer)
+      await checkModel(layer)
     }
   }
 }
@@ -154,10 +176,11 @@ export function forgetUnusedAdapter(doc: StageDocument) {
 }
 
 let moduleSource: string | undefined
-export async function playerModules() {
+export async function playerModules(signal?: AbortSignal) {
   if (!moduleSource) {
     const response = await fetch(new URL('./stage-3d/studio-player.json', location.href), {
-      mode: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(30000),
+      mode: 'same-origin', redirect: 'error',
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000),
     })
     if (!response.ok) throw Error('Stage 3D player unavailable')
     const data = await response.json()

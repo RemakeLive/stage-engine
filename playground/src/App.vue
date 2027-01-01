@@ -14,7 +14,7 @@ import { pendingExample, recoverDrafts, saveDrafts, type Draft } from './drafts.
 import ProjectLinks from './ProjectLinks.vue'
 import { projectTask } from './project-task.ts'
 import { validId } from './project-api.ts'
-import { committed, discardSnapshot, prepareStorage, readSnapshot, recoverWrite, trackTab, writeLarge } from './large-project.ts'
+import { committed, discardSnapshot, inlineLimit, prepareStorage, readSnapshot, recoverWrite, releaseSnapshot, reserveSnapshot, trackTab, writeLarge } from './large-project.ts'
 import Inspector from './Inspector.vue'
 import Library from './Library.vue'
 import LoadingStatus from './LoadingStatus.vue'
@@ -206,7 +206,7 @@ async function openFile(event: Event) {
   mobile.value = 'main'
   openingProject.value = true
   try {
-    if (await run('set_document', { document: await projectTask({ kind: 'parse', source }) as StageDocument })) await openNativeScene()
+    if (await run('open_file', { file: source })) await openNativeScene()
   } catch (failure) {
     error.value = (failure as Error).message
   } finally {
@@ -224,7 +224,7 @@ async function exportHtml() {
   if (await run('export_html')) say(hasDrafts.value ? 'El HTML solo incluye los cambios aplicados.' : 'Se solicitó la descarga del HTML.')
 }
 // A worker may be terminated on navigation. Keep the latest pending file
-// available until its IDB transaction starts, including during serialization.
+// available until publication. Emergency writes start on the page immediately.
 function flushSave() {
   if (pendingSave) void store(pendingSave.file, pendingSave.source)
 }
@@ -250,13 +250,23 @@ async function store(project: StageDocument, source: StageDocument, background =
   const revision = ++saveRevision
   let snapshot: string | null = null
   try {
-    const json = background ? await projectTask({ kind: 'snapshot', project }) : JSON.stringify(project)
-    if (revision !== saveRevision) return
-    if (pendingSave?.file === project) pendingSave = undefined
-    snapshot = json.length > 4 * 1024 * 1024
-      ? await writeLarge(json, saveConflict.value ? undefined : savedSnapshot)
-      : json
-    if (revision !== saveRevision) return discardSnapshot(snapshot)
+    if (background) {
+      const key = reserveSnapshot()
+      try {
+        snapshot = await projectTask({ kind: 'snapshot', key, project })
+      } finally {
+        releaseSnapshot(key)
+      }
+      if (revision !== saveRevision || pendingSave?.file !== project) return discardSnapshot(snapshot)
+      pendingSave = undefined
+    } else {
+      const json = JSON.stringify(project)
+      if (pendingSave?.file === project) pendingSave = undefined
+      snapshot = json.length > inlineLimit
+        ? await writeLarge(json, saveConflict.value ? undefined : savedSnapshot)
+        : json
+      if (revision !== saveRevision) return discardSnapshot(snapshot)
+    }
     const shared = localStorage.getItem(storage)
     // A stale tab can keep editing and recovering its own copy without replacing the shared one.
     if (saveConflict.value || (shared !== savedSnapshot && shared !== snapshot)) {
@@ -464,7 +474,7 @@ onMounted(async () => {
         // A project switch flushes this pending file before showing an example.
         await studio.currentDocument()
         if (pendingSave?.file === file) void store(file, source, true)
-      }, 250)
+      }, 120)
     } else timer = setTimeout(flushSave, 600)
   })
   disconnect = connectControl(studio, value => { connected.value = value })
@@ -532,7 +542,8 @@ onBeforeUnmount(() => {
       <p v-if="error || failures.length" role="alert"><span>{{ [error, ...failures].filter(Boolean).join('\n') }}</span><button v-if="retry && error" :disabled="loadingProject" @click="example(retry)">{{ locale === 'es' ? 'Reintentar' : 'Retry' }}</button><button class="icon" :aria-label="t('Cerrar el aviso')" @click="error = ''; failures = []"><X /></button></p>
     </main>
     <div v-if="studio.transfer.value !== undefined" class="catalog-transfer">
-      <progress :value="studio.transfer.value" max="100" :aria-label="t('Cargando proyecto…')" />
+      <span v-if="studio.transfer.value === 100">{{ locale === 'es' ? 'Preparando proyecto…' : 'Preparing project…' }}</span>
+      <progress v-else :value="studio.transfer.value" max="100" :aria-label="t('Cargando proyecto…')" />
       <button @click="studio.cancelDownload">{{ locale === 'es' ? 'Cancelar' : 'Cancel' }}</button>
     </div>
     <LoadingStatus :project="loadingProject" :compiling="busy" :initial="!bundle" />
