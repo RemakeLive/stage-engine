@@ -35,7 +35,12 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
     return t >= start.value && t <= (scene.value?.duration ?? Infinity)
       && (end === undefined || t < end || (t === end && end === scene.value?.duration))
   }
+  const selectedMarks = computed(() => model.value && api.value?.marks(model.value, id.value))
   const time = computed(() => {
+    // Match in scene time, just as the diamond and inspector seek do. Reuse
+    // the original local timestamp even when subtracting the in-point is lossy.
+    const key = selectedMarks.value?.find(k => start.value + k.at === now.value)
+    if (key) return key.at
     const elapsed = Math.max(0, (now.value ?? 0) - start.value)
     const rounded = Math.round(elapsed)
     // Fractional playback times can round up into an excluded clip endpoint.
@@ -52,11 +57,12 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
     model: model.value, id: id.value, time: time.value, disabled: disabled.value, es: es.value, autoKey: autoKey.value,
   })
   const track = computed(() => {
-    if (!model.value || !api.value || id.value === '@world') return
+    if (!model.value || !api.value || !selectedMarks.value || id.value === '@world') return
     const item = model.value.objects.find(o => o.id === id.value)
     return {
       name: item ? api.value.title(item, es.value) : es.value ? 'Cámara' : 'Camera',
-      times: api.value.marks(model.value, id.value).map(k => k.at + start.value).filter(inLayer),
+      times: selectedMarks.value.map(k => k.at + start.value).filter(inLayer),
+      current: outside.value ? undefined : start.value + time.value,
     }
   })
   // Include every track, even when the cursor moves to another object or layer.

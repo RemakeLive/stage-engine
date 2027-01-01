@@ -197,6 +197,7 @@ async function desktop() {
     { id: 'group', kind: 'group', position: [0, 1, 0], keys: [
       { at: 0, position: [0, 1, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
       { at: 2000, position: [0, 1, 0], rotation: [0, 180, 0], scale: [1, 1, 3] },
+      { at: 2500.25, position: [0, 1, 0], rotation: [0, 180, 0], scale: [1, 1, 3] },
     ] },
   ]
   await open(page, fixture)
@@ -218,6 +219,27 @@ async function desktop() {
   await button(page, 'Undo').click()
   await timeline(page).fill('1500')
   await page.locator('[data-node="group"]').click()
+  // An imported key keeps its exact fractional layer time with either navigation path.
+  const fractional = button(page, 'Group · 3000.25 ms')
+  await fractional.click()
+  await expect(fractional).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, 'Remove key')).toBeEnabled()
+  const position = page.getByLabel('Position X', { exact: true })
+  await position.fill('2')
+  await position.press('Enter')
+  const groupKeys = async () => sceneLayer(await snapshot(page)).props.objects[1].keys
+  await expect.poll(async () => (await groupKeys()).at(-1).position[0]).toBe(2)
+  assert.deepEqual((await groupKeys()).map(k => k.at), [0, 2000, 2500.25])
+  await button(page, 'Undo').click()
+  await button(page, 'Previous key').click()
+  await expect(timeline(page)).toHaveValue('2500')
+  await button(page, 'Next key').click()
+  await expect(fractional).toHaveAttribute('aria-pressed', 'true')
+  await button(page, 'Remove key').click()
+  await expect.poll(async () => (await groupKeys()).length).toBe(2)
+  await button(page, 'Undo').click()
+  assert.deepEqual(await groupKeys(), layer.props.objects[1].keys)
+  await timeline(page).fill('1500')
   await expect(page.getByLabel('Rotation (°) Y', { exact: true })).toHaveValue('90')
   const { x, y, width, height } = await surface.boundingBox()
   await surface.click({ position: { x: width / 2 - .05 * height, y: height * .45 } })

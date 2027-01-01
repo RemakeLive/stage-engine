@@ -9,7 +9,7 @@ import { useKeyframes } from './keyframes.ts'
 import { labelOf } from './colors.ts'
 import type { Studio } from './studio.ts'
 
-const { studio, nativeTrack, nativeEnd } = defineProps<{ studio: Studio; nativeEnd?: number; nativeTrack?: { name: string; times: number[] } }>()
+const { studio, nativeTrack, nativeEnd } = defineProps<{ studio: Studio; nativeEnd?: number; nativeTrack?: { name: string; times: number[]; current: number | undefined } }>()
 const { document, selection, run, state, locked, loading, projectRevision } = studio
 const tracks = ref<HTMLElement>()
 watch([tracks, () => selection.scene, () => selection.layer, () => selection.motion], () => {
@@ -326,7 +326,7 @@ const targetOf = (motion: Motion) => motion.name ?? motion.channel ?? motion.tar
         <div v-if="selection.layer === layer.id && nativeTrack" class="native-keys">
           <button v-for="at in nativeTrack.times.filter(at => at <= bounds(layer).end)" :key="at" :style="{ left: percent(at) }"
             :aria-label="nativeTrack.name + ' · ' + at + ' ms'" :title="nativeTrack.name + ' · ' + at + ' ms'"
-            :aria-pressed="now !== null && Math.round(now) === at" @click="seekKey(at)" />
+            :aria-pressed="nativeTrack.current === at" @click="seekKey(at)" />
         </div>
         <KeyframeTrack v-if="selection.layer === layer.id && rows.laneTop && lanes.length" :studio="studio" :length="length" :top="rows.laneTop" :interval="interval" />
       </div>
