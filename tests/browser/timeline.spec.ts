@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from './catalog.ts'
 import type { Layer, StageDocument } from '../../src/index.ts'
 
 const command = (page: Page, name: string, args: object = {}) =>

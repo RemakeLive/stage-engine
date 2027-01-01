@@ -1,7 +1,7 @@
 import { execFile, spawnSync } from 'node:child_process'
 import { mkdir, readdir } from 'node:fs/promises'
 import { promisify } from 'node:util'
-import { expect, test } from '@playwright/test'
+import { expect, test } from './catalog.ts'
 
 const run = promisify(execFile)
 const probe = async (file: string) => JSON.parse((await run('ffprobe', [

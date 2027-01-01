@@ -63,12 +63,13 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
-    "typecheck": "node scripts/generate.mjs && node scripts/compile-animation.mjs && node node_modules/ts-native/bin/tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p playground/tsconfig.json",
+    "typecheck": "node scripts/generate.mjs && node node_modules/ts-native/bin/tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p playground/tsconfig.json",
     "test": "vitest run",
     "test:package": "node scripts/check-package.mjs",
+    "setup:catalog-tests": "node scripts/setup-catalog-tests.mjs",
     "test:browser": "playwright test",
-    "dev": "node scripts/generate.mjs && node scripts/compile-animation.mjs && vite --config playground/vite.config.ts",
-    "build:playground": "node scripts/generate.mjs && node scripts/compile-animation.mjs && node scripts/prepare-vize.mjs && vite build --config playground/vite.config.ts",
+    "dev": "node scripts/generate.mjs && vite --config playground/vite.config.ts",
+    "build:playground": "node scripts/generate.mjs && node scripts/prepare-vize.mjs && vite build --config playground/vite.config.ts",
     "prepack": "bun run build"
   },
   "dependencies": {
@@ -82,11 +83,9 @@
   },
   "devDependencies": {
     "@babel/types": "7.29.20",
-    "@fontsource-variable/archivo": "^6.0.0",
     "@fontsource-variable/hanken-grotesk": "^6.0.0",
     "@fontsource-variable/jetbrains-mono": "^6.0.0",
     "@fontsource-variable/manrope": "^6.0.0",
-    "@fontsource/bodoni-moda": "^6.0.0",
     "@lucide/vue": "^1.96.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@playwright/test": "1.66.1",

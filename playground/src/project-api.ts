@@ -1,14 +1,12 @@
-// The publisher is a deployment decision. A URL, file or query string can
-// select an ID, but can never select an origin or a module.
-const root = 'https://remakelive.github.io/stage-assets/api/v1/'
+// Only this first-party publisher is trusted to supply reviewed component source.
+// A project ID, document or query string cannot select another origin or module.
+const base = 'https://remakelive.github.io/stage-assets/api/'
+const root = base + 'v2/'
 const MiB = 1024 * 1024
 type Labels = Readonly<Record<'en' | 'es', string>>
-export interface Project {
+interface FileEntry {
   readonly id: string
-  readonly editor: 'stage-3d'
   readonly title: Labels
-  readonly description: Labels
-  readonly duration: number
   readonly thumbnail: string
   readonly file: string
   readonly bytes: number
@@ -16,6 +14,27 @@ export interface Project {
   readonly encoding: 'gzip'
   readonly sha256: string
 }
+export interface Project extends FileEntry {
+  readonly editor: 'stage-3d'
+  readonly description: Labels
+  readonly duration: number
+}
+export interface Example extends FileEntry {
+  readonly editor: 'stage-2d'
+  readonly description: Labels
+  readonly category: Labels
+  readonly duration: number | null
+}
+export interface BlockEntry extends FileEntry {
+  readonly signal?: { name: string; data: Record<string, unknown> }
+}
+type Entry = Example | Project | BlockEntry
+export interface Directory {
+  version: 2
+  projects: (Example | Project)[]
+  blocks: BlockEntry[]
+}
+
 function check(value: unknown): asserts value {
   if (!value) throw new Error('Unsupported Stage project data')
 }
@@ -35,25 +54,77 @@ function size(n: number, limit: number) {
 export function validId(id: unknown): id is string {
   return typeof id === 'string' && /^[a-z][a-z0-9-]{0,47}$/.test(id)
 }
-function validate(item: Project) {
-  check(item && validId(item.id) && item.editor === 'stage-3d' && item.encoding === 'gzip')
-  check(labels(item.title) && labels(item.description) && size(item.duration, 3600000) && item.duration >= 16)
-  check(size(item.bytes, 12 * MiB) && size(item.jsonBytes, 32 * MiB))
+
+function validate(item: Entry, block = !('editor' in item)) {
+  check(item && typeof item === 'object' && labels(item.title) && item.encoding === 'gzip')
+  const prefix = block ? 'block-' : ''
+  const image = 'editor' in item && item.editor === 'stage-3d' ? '.webp' : '.jpg'
+  check(size(item.bytes, block ? MiB : 12 * MiB) && size(item.jsonBytes, block ? 2 * MiB : 32 * MiB))
   check(typeof item.sha256 === 'string' && /^[a-f0-9]{64}$/.test(item.sha256))
-  check(item.file === item.id + '-' + item.sha256 + '.bin' && item.thumbnail === item.id + '.webp')
-}
-export function parseCatalog(input: unknown): Project[] {
-  const data = input as { version: number; projects: Project[] }
-  check(data?.version === 1 && Array.isArray(data.projects) && data.projects.length <= 64)
-  const ids = new Set<string>()
-  for (const item of data.projects) {
-    validate(item)
-    check(!ids.has(item.id))
-    ids.add(item.id)
+  check(
+    item.file === prefix + item.id + '-' + item.sha256 + '.bin' &&
+      item.thumbnail === prefix + item.id + image,
+  )
+  if (block) {
+    check(
+      !('editor' in item) &&
+        typeof item.id === 'string' &&
+        /^[a-z][a-zA-Z0-9]{0,47}$/.test(item.id) &&
+        !Object.hasOwn(Object.prototype, item.id),
+    )
+    if (item.signal !== undefined) {
+      check(
+        item.signal &&
+          typeof item.signal.name === 'string' &&
+          item.signal.name.length > 0 &&
+          item.signal.name.length <= 128 &&
+          item.signal.data &&
+          typeof item.signal.data === 'object' &&
+          !Array.isArray(item.signal.data),
+      )
+    }
+  } else {
+    check('editor' in item && validId(item.id) && labels(item.description))
+    check(item.editor === 'stage-3d' || (item.editor === 'stage-2d' && labels(item.category)))
+    check(
+      item.duration === null
+        ? item.editor === 'stage-2d'
+        : size(item.duration, 3600000) && item.duration >= 16,
+    )
   }
-  return data.projects
 }
 
+export function parseDirectory(input: unknown): Directory {
+  const data = input as Directory
+  check(data?.version === 2)
+  for (const list of [data.projects, data.blocks]) {
+    check(Array.isArray(list) && list.length <= 64)
+    const ids = new Set<string>()
+    for (const item of list) {
+      validate(item, list === data.blocks)
+      check(!ids.has(item.id))
+      ids.add(item.id)
+    }
+  }
+  return data
+}
+export function parseCatalog(input: unknown) {
+  return parseDirectory(input).projects.filter((item): item is Project => item.editor === 'stage-3d')
+}
+export async function directory(signal: AbortSignal) {
+  return parseDirectory(decode(await download(root + 'projects.json', 65536, signal)))
+}
+export async function catalog(signal: AbortSignal) {
+  return parseCatalog(decode(await download(root + 'projects.json', 65536, signal)))
+}
+// v2 references existing immutable v1 scene files. 2D items are always v2.
+function publisher(item: Entry) {
+  validate(item)
+  return 'editor' in item && item.editor === 'stage-3d' ? base + 'v1/' : root
+}
+export function thumbnail(item: Entry) {
+  return publisher(item) + item.thumbnail
+}
 async function read(
   stream: ReadableStream<Uint8Array>,
   limit: number,
@@ -80,7 +151,7 @@ async function read(
   }
 }
 async function download(file: string, limit: number, signal: AbortSignal, progress?: (n: number) => void) {
-  const response = await fetch(root + file, {
+  const response = await fetch(file, {
     credentials: 'omit',
     redirect: 'error',
     referrerPolicy: 'no-referrer',
@@ -92,16 +163,8 @@ async function download(file: string, limit: number, signal: AbortSignal, progre
 const decode = (data: Uint8Array) =>
   JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data)) as unknown
 
-export async function catalog(signal: AbortSignal) {
-  return parseCatalog(decode(await download('projects.json', 65536, signal)))
-}
-export function thumbnail(item: Project) {
-  validate(item)
-  return root + item.thumbnail
-}
-export async function projectData(item: Project, signal: AbortSignal, progress?: (n: number) => void) {
-  validate(item)
-  const data = await download(item.file, item.bytes, signal, progress)
+export async function projectData(item: Entry, signal: AbortSignal, progress?: (n: number) => void) {
+  const data = await download(publisher(item) + item.file, item.bytes, signal, progress)
   check(data.length === item.bytes)
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data))
   check(Array.from(digest, (n) => n.toString(16).padStart(2, '0')).join('') === item.sha256)

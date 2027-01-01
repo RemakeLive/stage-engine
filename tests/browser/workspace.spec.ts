@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test, type Locator } from './catalog.ts'
 
 test('arrow keys follow the active tab and wrap within the inspector', async ({ page }) => {
   await page.goto('/#animation')

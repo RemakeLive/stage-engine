@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './catalog.ts'
 import { readFile } from 'node:fs/promises'
 import type { StageDocument } from '../../src/index.ts'
 

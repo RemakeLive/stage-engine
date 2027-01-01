@@ -33,6 +33,13 @@ async function check() {
     await page.route('**/*', route => route.request().url().startsWith(origin)
       ? route.continue() : route.abort())
     // The browser suite leaves a development build. Pages omits its local event stream.
+    const fixture = '.tmp/catalog/dist/api/v2/'
+    const publisher = 'https://remakelive.github.io/stage-assets/api/v2/'
+    await page.route(publisher + '**', async route => {
+      const file = route.request().url().slice(publisher.length)
+      assert(/^[a-zA-Z0-9-]+\.(bin|json|jpg)$/.test(file))
+      await route.fulfill({ path: fixture + file, headers: { 'access-control-allow-origin': '*' } })
+    })
     await page.route(origin + '/control/events', route => route.abort())
     for (const file of await readdir(site + '/docs')) {
       if (!file.endsWith('.html') || file === '404.html') continue
@@ -59,10 +66,10 @@ async function check() {
     }
     const editor = 'https://remakelive.github.io/stage-engine/'
     await page.goto(docs)
-    await page.getByRole('link', { name: 'Browse nine examples' }).click()
+    await page.getByRole('link', { name: 'Browse examples' }).click()
     await page.waitForURL(docs + 'examples.html')
-    const examples = (await readdir('playground/public/thumbnails'))
-      .filter(file => file.startsWith('example-')).map(file => file.slice(8, -4))
+    const index = JSON.parse(await readFile(fixture + 'projects.json', 'utf8'))
+    const examples = index.projects.filter(row => row.editor === 'stage-2d').map(row => row.id)
     for (const id of examples) {
       await page.locator('main a[href="' + editor + '#' + id + '"]').first().waitFor()
     }

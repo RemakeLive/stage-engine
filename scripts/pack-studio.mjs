@@ -10,6 +10,6 @@ run(['run', 'build:playground'])
 await copyFile('LICENSE', 'dist-playground/LICENSE')
 await writeFile('dist-playground/package.json', JSON.stringify({
   name: '@remakelive/stage-studio', version: '0.1.2', license: 'MIT',
-  files: ['index.html', 'engine.html', 'assets', 'thumbnails', 'stage.svg'],
+  files: ['index.html', 'engine.html', 'yoru.html', 'assets', 'stage.svg'],
 }, null, 2))
 run(['pm', 'pack', '--destination', '..'], 'dist-playground')

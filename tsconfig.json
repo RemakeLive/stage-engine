@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src", "tests", "playground/src/commands.ts", "examples", "scripts/*.ts", "*.ts"]
+  "include": ["src", "tests", "playground/src/commands.ts", "scripts/*.ts", "*.ts"]
 }

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './catalog.ts'
 
 test.describe('editor locale', () => {
   test.use({ locale: 'es-PE' })

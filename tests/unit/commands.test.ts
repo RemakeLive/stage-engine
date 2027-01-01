@@ -1,7 +1,14 @@
 import { expect, test } from 'vitest'
-import { blockNames } from '../../examples/blocks/catalog.ts'
-import { blocks } from '../../examples/blocks/index.ts'
+import type { Block } from '../../playground/src/examples.ts'
+
 import { shortenStyles, checkArgs, commands, editDocument, emptyDocument } from '../../playground/src/commands.ts'
+
+const blockNames = ['score', 'notice', 'full'] as const
+const blocks = Object.fromEntries(blockNames.map(id => [id, {
+  title: id, source: '<template>Test</template>', styles: 'a{src:url("data:font/woff2;base64,' + 'a'.repeat(400) + '")}',
+  layer: id === 'full' ? { x:0,y:0,width:1920,height:1080 } : { x:100,y:40,width:820,height:240 },
+  ...(id === 'notice' && { signal:{ name:'test',data:{value:1} } }),
+}])) as Record<typeof blockNames[number],Block>
 
 const base = () => editDocument(editDocument(emptyDocument(), 'set_component', { id: 'title', source: '<template>a</template>' }),
   'add_layer', { scene: 'main', layer: { id: 'title', component: 'title', props: { text: 'a', size: 1 } } })
@@ -43,7 +50,7 @@ test('errors say what is available', () => {
   expect(() => checkArgs({ time: 1, x: 1 }, commands.seek!.input)).toThrow('no existe "x"')
 })
 
-test('every block makes a valid layer in any canvas', () => {
+test('each block layout makes a valid layer in any canvas', () => {
   for (const block of blockNames) for (const [width, height] of [[1920, 1080], [1080, 1920], [640, 360]] as const) {
     const document = editDocument({ ...emptyDocument(), width, height }, 'add_block', { block, design: blocks[block] })
     const scene = document.scenes.at(-1)!

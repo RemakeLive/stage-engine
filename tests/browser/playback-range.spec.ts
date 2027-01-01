@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './catalog.ts'
 import type { StageState } from '../../src/core/types.ts'
 import { synthesize } from '../../src/core/audio.ts'
 

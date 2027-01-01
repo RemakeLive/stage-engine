@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './catalog.ts'
 
 test('the canvas picks painted layers through empty, invisible and expired overlays', async ({ page }) => {
   await page.goto('/#animation')

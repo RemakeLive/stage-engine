@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './catalog.ts'
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import type { StageDocument } from '../../src/index.ts'
@@ -76,13 +76,14 @@ test('typed overrides stay local and linked fallbacks survive reset, JSON and of
   await expect(standalone.locator('[data-layer=right] b')).toHaveText('10 / plain / true / #112233')
 })
 
-test('Engine previews on its original canvas and records one change without compiler requests', async ({ page }) => {
+test('Engine previews on its original canvas and records one change without additional compiler requests', async ({ page }) => {
   const compilers: string[] = []
   page.on('request', request => {
     if (/\.wasm$|\/anime\.esm/.test(new URL(request.url()).pathname)) compilers.push(request.url())
   })
   await page.goto('/#engine')
   await page.waitForFunction(() => 'stageControl' in window)
+  compilers.length = 0
   const motor = { scene: 'engine', layer: 'motor' }
   await execute(page, 'pause')
   await execute(page, 'seek', { time: 2700 })
@@ -172,7 +173,7 @@ test('picking a Motor part exposes only its own offset alongside the shared laye
   await expect(offset).toContainText('Heredado')
   expect((await execute(page, 'get_state')).state).toMatchObject({ time: 4717, playing: false })
   expect(await node.evaluate(el => el.isConnected)).toBe(true)
-  expect(wasm).toEqual([])
+  expect(wasm).toHaveLength(2)
   await execute(page, 'set_document', { document: doc })
   expect((await execute(page, 'get_controls', part)).lensOffset.value).toBe(.75)
 })

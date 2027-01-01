@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, trackCompiler, type Page } from './catalog.ts'
 import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
@@ -23,12 +23,18 @@ async function scrub(page: Page, time: number) {
   }, time)
 }
 
-test('the initial project plays before the editor needs a compiler', async ({ page }) => {
+test('an empty first launch needs no catalog or compiler; saved Vue reopens independently', async ({ page }) => {
   const binaries: string[] = []
   page.on('request', request => {
     if (request.url().endsWith('.wasm')) binaries.push(request.url())
   })
+  const requests: string[] = []
+  page.on('request', req => { if (req.url().includes('/stage-assets/')) requests.push(req.url()) })
   await page.goto('/')
+  await page.waitForFunction(() => 'stageControl' in window)
+  expect(requests).toEqual([])
+  expect(binaries).toEqual([])
+  await page.goto('/#animation')
   await expect(stage(page).locator('h1')).toHaveText('OndaCorta')
   await page.waitForFunction(() => 'stageControl' in window)
   await page.evaluate(async () => {
@@ -39,10 +45,12 @@ test('the initial project plays before the editor needs a compiler', async ({ pa
   })
   await expect(stage(page).locator('h1')).toHaveText('RadioLocal')
   await page.waitForFunction(() => localStorage.getItem('stage-engine:document')?.includes('Radio'))
+  requests.length = 0
   await page.reload()
   await expect(stage(page).locator('h1')).toHaveText('RadioLocal')
   await page.waitForFunction(() => 'stageControl' in window)
-  expect(binaries).toEqual([])
+  expect(requests).toEqual([])
+  expect(binaries).toHaveLength(4)
 
   await page.evaluate(async () => {
     const { execute } = (window as any).stageControl
@@ -53,7 +61,7 @@ test('the initial project plays before the editor needs a compiler', async ({ pa
   await expect(stage(page).locator('h1[data-edited=yes]')).toHaveText('RadioLocal')
 })
 
-test('text and scoped CSS survive reload without WASM, then markup starts the compiler', async ({ page }) => {
+test('text and scoped CSS survive reload; structural edits reuse the local compiler', async ({ page }) => {
   const binaries: string[] = []
   page.on('request', request => {
     if (request.url().endsWith('.wasm')) binaries.push(request.url())
@@ -67,7 +75,7 @@ test('text and scoped CSS survive reload without WASM, then markup starts the co
   await source.fill((await source.inputValue()).replace('Onda Corta', 'Radio Local'))
   await page.getByRole('button', { name: 'Aplicar' }).click()
   await file.selectOption('station')
-  expect(binaries).toEqual([])
+  expect(binaries).toHaveLength(2)
 
   // A quick delete and replacement emits two inputs. The intermediate empty
   // header alone would require a structural compile.
@@ -88,22 +96,23 @@ test('text and scoped CSS survive reload without WASM, then markup starts the co
   await page.getByRole('button', { name: 'Pausar' }).click()
   await page.getByRole('tab', { name: 'Código' }).click()
   await file.selectOption('station')
-  expect(binaries).toEqual([])
+  expect(binaries).toHaveLength(4)
 
   await source.fill((await source.inputValue()).replace('<h1', '<h1 data-warmed="yes"'))
-  await expect.poll(() => binaries.length).toBe(2)
   await page.getByRole('button', { name: 'Aplicar' }).click()
   await expect(stage(page).locator('h1[data-warmed=yes]')).toHaveText('OndaCorta')
-  expect(binaries).toHaveLength(2)
+  expect(binaries).toHaveLength(4)
 })
 
 test('Apply retries a failed compiler warmup', async ({ page }) => {
   const attempts: string[] = []
+  await trackCompiler(page)
+  await open(page, 'animation')
+  await page.evaluate(() => (window as any).compilerWorker.dispatchEvent(new Event('error')))
   await page.route('**/worker-*.js', route => {
     attempts.push(route.request().url())
     return attempts.length === 1 ? route.abort() : route.continue()
   })
-  await open(page, 'animation')
   await page.getByRole('button', { name: 'Pausar' }).click()
   await page.getByRole('tab', { name: 'Código' }).click()
   await page.getByLabel('Archivo', { exact: true }).selectOption('station')

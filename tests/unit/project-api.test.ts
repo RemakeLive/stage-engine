@@ -4,10 +4,13 @@ import { afterEach, expect, test, vi } from 'vitest'
 import {
   catalog,
   parseCatalog,
+  parseDirectory,
   projectData,
   thumbnail,
   type Project,
 } from '../../playground/src/project-api.ts'
+
+import { readSource } from '../../playground/src/examples.ts'
 
 const root = 'https://remakelive.github.io/stage-assets/api/v1/'
 const json = JSON.stringify({ version: 1, name: 'A future project' })
@@ -27,7 +30,7 @@ const row: Project = {
   sha256,
   file: 'garden-4-' + sha256 + '.bin',
 }
-const index = { version: 1, projects: [row] }
+const index = { version: 2, projects: [row], blocks: [] }
 const response = (data = body) => new Response(new Uint8Array(data))
 afterEach(() => vi.unstubAllGlobals())
 
@@ -38,7 +41,7 @@ test('discover metadata before asking for one validated compressed project', asy
   const [item] = await catalog(signal)
   expect(thumbnail(item!)).toBe(root + row.thumbnail)
   expect(request).toHaveBeenCalledTimes(1)
-  expect(request).toHaveBeenCalledWith(root + 'projects.json', {
+  expect(request).toHaveBeenCalledWith(root.replace('/v1/', '/v2/') + 'projects.json', {
     credentials: 'omit',
     referrerPolicy: 'no-referrer',
     redirect: 'error',
@@ -98,4 +101,80 @@ test('cap streams, check both lengths and reject corrupt content or an aborted r
   request.mockReturnValueOnce(response(Buffer.alloc(65537)))
   await expect(catalog(job.signal)).rejects.toThrow()
   await expect(projectData(row, job.signal, () => job.abort())).rejects.toMatchObject({ name: 'AbortError' })
+})
+
+test('separate typed scenes from source projects and reusable blocks', async () => {
+  const example = {
+    ...row,
+    editor: 'stage-2d',
+    id: 'field',
+    duration: null,
+    category: title,
+    thumbnail: 'field.jpg',
+    file: 'field-' + sha256 + '.bin',
+  } as const
+  const block = {
+    id: 'captionBar',
+    title,
+    thumbnail: 'block-captionBar.jpg',
+    file: 'block-captionBar-' + sha256 + '.bin',
+    bytes: body.length,
+    jsonBytes: json.length,
+    encoding: 'gzip',
+    sha256,
+  } as const
+  const combined = { version: 2, projects: [row, example], blocks: [block] }
+  expect(parseCatalog(combined)).toEqual([row])
+  expect(parseDirectory(combined)).toEqual(combined)
+  for (const invalid of [
+    { ...combined, version: 1 },
+    { ...combined, blocks: [example] },
+    { ...combined, projects: [block] },
+    { ...combined, projects: [{ ...example, category: null }] },
+    { ...combined, projects: [{ ...example, thumbnail: '../field.jpg' }] },
+    { ...combined, blocks: [block, block] },
+    { ...combined, blocks: [{ ...block, bytes: 1024 ** 2 + 1 }] },
+    { ...combined, blocks: [{ ...block, signal: { name: 'go' } }] },
+  ])
+    expect(() => parseDirectory(invalid)).toThrow()
+
+  const request = vi.fn(() => response())
+  vi.stubGlobal('fetch', request)
+  for (const item of [example, block]) {
+    await projectData(item, new AbortController().signal)
+    expect(request).toHaveBeenLastCalledWith(
+      root.replace('/v1/', '/v2/') + item.file,
+      expect.objectContaining({ credentials: 'omit', redirect: 'error' }),
+    )
+  }
+})
+
+test('editable source envelopes allow Vue and samples only, never external audio or compiled artifacts', () => {
+  const scene = { id: 'intro', start: 'load', layers: [{ id: 'tile', component: 'tile' }] }
+  const document = {
+    version: 1,
+    width: 960,
+    height: 540,
+    components: { tile: { source: '<template>Hello</template>' } },
+    scenes: [scene],
+  }
+  const source = { version: 1, document, samples: [{ signal: 'hello', data: {} }] }
+  expect(readSource(source, null)).toEqual(source)
+  expect(() => readSource(source, 500)).toThrow()
+  const timed = { ...source, document: { ...document, scenes: [{ ...scene, duration: 500 }] } }
+  expect(readSource(timed, 500)).toEqual(timed)
+  expect(() => readSource(timed, null)).toThrow()
+  const remote = {
+    ...document,
+    scenes: [{ ...scene, audio: [{ id: 'audio', src: 'https://invalid.example/music.wav' }] }],
+  }
+  for (const invalid of [
+    { ...source, version: 2 },
+    { ...source, document: remote },
+    { ...source, start: remote },
+    { ...source, modules: {} },
+    { ...source, samples: [{}] },
+    { ...source, document: { ...document, components: { tile: { code: 'not Vue' } } } },
+  ])
+    expect(() => readSource(invalid)).toThrow()
 })

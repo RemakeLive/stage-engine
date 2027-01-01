@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './catalog.ts'
 import { build } from 'esbuild'
 import { writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
