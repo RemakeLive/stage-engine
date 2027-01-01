@@ -3,6 +3,8 @@ import { primitiveBatches } from './primitive-batches.ts'
 import { checkObjectBudget, MAX_COMPLEX_OBJECTS, MAX_PARTICLES, ObjectBudgetError } from '../object-budget.ts'
 import { bindMaterials, materialSlots, validateOverrides, validateTextureBudget, type MaterialOverrides } from './model-materials.ts'
 import { bindModelAnimations, modelClips, validateModelAnimation, type AnimationSource, type ModelAnimation } from './model-animation.ts'
+import { bindProceduralLife, validateProceduralLife, type ProceduralLife } from './procedural-life.ts'
+import { validateObjectPhysics, type ObjectPhysics } from './physics-data.ts'
 import * as THREE from 'three'
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import type { Vec3 } from './pose.ts'
@@ -18,6 +20,10 @@ export interface SceneObject {
   reveal?: Reveal
   materialOverrides?: MaterialOverrides
   animation?: ModelAnimation
+  /** Procedural secondary motion for animals without GLB clips. */
+  life?: ProceduralLife
+  /** Optional rigid body. Dynamic bodies are driven by the physics sampler. */
+  physics?: ObjectPhysics
   voxel?:VoxelBuild; keys?: TransformKey[]; material?: SurfaceMaterial; glb?: string; particle?: {count:number; speed:number; spread:number; size:number}
 }
 export const objectKinds: ObjectKind[] = ['group','box','sphere','cylinder','cone','plane','torus','light','model','particles']
@@ -170,6 +176,15 @@ export function validateBuilds(items:SceneObject[]){
  let total=0
  for(const item of items){
   validatePlayback(item)
+  if(item.life!==undefined){
+   if(item.kind!=='model'||item.voxel!==undefined)throw Error('Procedural life requires a GLB model without a voxel build')
+   validateProceduralLife(item.life)
+  }
+  if(item.physics!==undefined){
+   validateObjectPhysics(item.physics)
+   if(item.kind==='group'||item.kind==='light'||item.kind==='particles')
+     throw Error('Physics requires a solid object')
+  }
   if(item.voxel===undefined) continue
   if(item.kind!=='model')throw Error('Voxel build requires model')
   const {plan}=validateVoxelBuild(item.voxel)
@@ -205,6 +220,7 @@ interface Entry {
   glb?: string
   owners?: ModelOwners
   motion?: ReturnType<typeof bindModelAnimations>
+  life?: ReturnType<typeof bindProceduralLife>
   materials?: ReturnType<typeof bindMaterials>
   plan?: VoxelPlan
   reveal?: ReturnType<typeof createVoxelReveal>
@@ -241,6 +257,7 @@ export function createCompositor(scene:THREE.Scene){
   function release(entry: Entry) {
     entry.node.removeFromParent()
     if (entry.surface) return releaseSurface(entry.surface)
+    entry.life?.dispose()
     entry.motion?.dispose()
     entry.materials?.reset()
     if (!entry.owners || --entry.owners.count === 0) disposeMeshTree(entry.node)
@@ -304,7 +321,9 @@ export function createCompositor(scene:THREE.Scene){
             node.add(entry.reveal.object)
           }
           entry.motion = plan ? undefined : bindModelAnimations(gltf)
+          entry.life = plan ? undefined : bindProceduralLife(gltf.scene)
           validatePlayback(item, entry.motion?.clips ?? [])
+          if(item.life!==undefined)validateProceduralLife(item.life)
           entry.materials = bindMaterials(node, gltf)
           entry.materials.update(item.materialOverrides)
           pending.set(id, entry)
@@ -321,12 +340,17 @@ export function createCompositor(scene:THREE.Scene){
     }
     pending.forEach((entry,id)=>entries.set(id,entry))
   }
-  function sync(items:SceneObject[],time:number){
+  function sync(items:SceneObject[],time:number,physicsPose?:Map<string,ObjectTransform>){
     validateHierarchy(items)
     if(disposed)throw Error('Compositor closed')
     if(!Number.isFinite(time))throw Error('Invalid model animation time')
     for(const item of items){
       if(item.animation!==undefined)validatePlayback(item,entries.get(item.id)?.motion?.clips??[])
+      if(item.life!==undefined){
+        if(item.kind!=='model'||item.voxel!==undefined)throw Error('Procedural life requires a GLB model without a voxel build')
+        validateProceduralLife(item.life)
+      }
+      if(item.physics!==undefined)validateObjectPhysics(item.physics)
       if(item.voxel!==undefined && (item.kind!=='model'||!item.voxel?.plan))throw Error('Invalid voxel model')
       if(item.kind!=='model')continue
       const entry=entries.get(item.id)
@@ -363,11 +387,13 @@ export function createCompositor(scene:THREE.Scene){
         entry = { kind: item.kind, node, surface }
         entries.set(item.id, entry)
       }
-      const {node}=entry,transform=revealPose(sampleObject(item,time),item.reveal,time)
+      const simulated = physicsPose?.get(item.id)
+      const {node}=entry,transform=revealPose(simulated ?? sampleObject(item,time),item.reveal,time)
       if (!transform) { node.visible = false; continue }
       node.position.set(...transform.position);node.rotation.set(...transform.rotation.map(n=>n*Math.PI/180) as Vec3);node.scale.set(...transform.scale)
       node.visible=item.visible!==false
       entry.motion?.seek(item.animation,time)
+      entry.life?.seek(item.life,time)
       if(entry.reveal&&item.voxel)entry.reveal.seek(time,item.voxel.start,item.voxel.duration)
       if(node instanceof THREE.Points) {
         const m=node.material as THREE.ShaderMaterial,p=item.particle
