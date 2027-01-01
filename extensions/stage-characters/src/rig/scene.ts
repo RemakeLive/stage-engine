@@ -15,7 +15,7 @@ import { sampleCues, type Clip, type Cue } from './clip.ts'
 import { Character, type Look } from './character.ts'
 import { limbs, parents, toFrame, type Joint, type Vec3 } from './pose.ts'
 import { presets, type PresetName } from './presets.ts'
-import { aimGaze, applyGaze, sampleGaze, type Gaze } from './gaze.ts'
+import { aimGaze, sampleGaze, type Gaze } from './gaze.ts'
 import { createStorm, sampleStorm, validateStorm, type StormOptions } from './storm.ts'
 import { createPhysicsWorld } from './physics.ts'
 
