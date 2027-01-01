@@ -141,6 +141,9 @@ async function recovery() {
   })
   await page.goto(base + 'stage-3d/?project=' + item.id)
   await page.getByRole('alert').waitFor()
+  await page.getByLabel('Language').selectOption('hi')
+  await page.getByRole('alert').filter({ hasText: /[\u0900-\u097f]/ }).waitFor()
+  await page.getByLabel('भाषा').selectOption('en')
   blocked = false
   await page.getByRole('button', { name: 'Retry' }).click()
   await page.locator('nav a').first().waitFor()

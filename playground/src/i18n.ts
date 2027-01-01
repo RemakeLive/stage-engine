@@ -180,6 +180,8 @@ export function t(key: Message, values?: Values): string {
 }
 
 const diagnosticLabels: Readonly<Record<string, string>> = {
+  'No native layer': 'No hay una capa 3D nativa',
+  'Stage 3D unavailable': 'Stage 3D no está disponible',
   'Unsupported Stage source': 'Código fuente de Stage no compatible',
   'Unknown Stage catalog item': 'Elemento desconocido del catálogo de Stage',
   'Stage catalog file not found': 'No se encontró el archivo del catálogo de Stage',
@@ -195,8 +197,29 @@ const diagnosticLabels: Readonly<Record<string, string>> = {
   'Invalid Stage 3D player': 'Reproductor de Stage 3D no válido',
 }
 
+const studioDiagnostics: Readonly<Record<string, string>> = {
+  'No hay cambios que deshacer': 'No changes to undo',
+  'No hay cambios que rehacer': 'No changes to redo',
+  'La velocidad debe ser mayor que 0': 'Speed must be greater than 0',
+  'El tramo debe quedar dentro de una secuencia finita y tener una duración mayor que cero.': 'The range must fit inside a finite sequence and have a duration greater than zero.',
+  'El proyecto cambió antes de reproducir la señal.': 'The project changed before the signal played.',
+}
+
+const diagnosticPatterns = [
+  [/^Invalid Stage 3D (?<field>[\w. -]+)$/, 'Parámetro de Stage 3D no válido: {field}', 'Invalid Stage 3D {field}', 'Invalid Stage 3D {field}'],
+  [/^No existe el componente "(?<id>.*)"$/, 'No existe el componente "{id}"', 'Component "{id}" does not exist', undefined],
+  [/^No existe el movimiento (?<motion>\d+) en la capa "(?<layer>.*)"$/, 'No existe el movimiento {motion} en la capa "{layer}"', 'Motion {motion} does not exist on layer "{layer}"', undefined],
+  [/^La escena "(?<scene>.*)" no está en la secuencia$/, 'La escena "{scene}" no está en la secuencia', 'Scene "{scene}" is outside the sequence', undefined],
+  [/^No existe el comando "(?<name>.*)"$/, 'No existe el comando "{name}"', 'Command "{name}" does not exist', undefined],
+  [/^"(?<name>.*)" requiere el servidor de control JSON o MCP$/, '"{name}" requiere el servidor de control JSON o MCP', '"{name}" requires the JSON or MCP control server', undefined],
+] as const
+
 export function localizeDiagnostic(message: string): string {
   if (Object.hasOwn(diagnosticLabels, message)) return l(diagnosticLabels[message]!, message, undefined, message)
-  const field = /^Invalid Stage 3D ([\w. -]+)$/.exec(message)?.[1]
-  return field ? l('Parámetro de Stage 3D no válido: {field}', 'Invalid Stage 3D {field}', { field }, 'Invalid Stage 3D {field}') : message
+  if (Object.hasOwn(studioDiagnostics, message)) return l(message, studioDiagnostics[message]!)
+  for (const [pattern, es, en, key] of diagnosticPatterns) {
+    const values = pattern.exec(message)?.groups
+    if (values) return l(es, en, values, key)
+  }
+  return message
 }

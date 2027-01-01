@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { translations as studioEnglish } from '../../playground/src/i18n.ts'
+import { localizeDiagnostic, translations as studioEnglish } from '../../playground/src/i18n.ts'
 import { studioLocales } from '../../playground/src/i18n-studio-locales.ts'
 import { nativeLocales } from '../../playground/src/i18n-native-locales.ts'
 import { translations as sceneEnglish } from '../../extensions/stage-characters/src/i18n.ts'
@@ -43,6 +43,15 @@ describe('editor locale behavior', () => {
     setLocale('hi')
     setLocale('__proto__')
     expect(locale.value).toBe('hi')
+  })
+
+  it('localizes editor errors while preserving identifiers and raw diagnostics', () => {
+    setLocale('zh-CN')
+    expect(localizeDiagnostic('No existe el componente "hero-title"')).toBe('组件“hero-title”不存在')
+    expect(localizeDiagnostic('Invalid Stage 3D props.objects')).toBe('无效的 Stage 3D 参数：props.objects')
+    expect(localizeDiagnostic('Unexpected token in Hero.vue:12')).toBe('Unexpected token in Hero.vue:12')
+    setLocale('es')
+    expect(localizeDiagnostic('No existe el componente "hero-title"')).toBe('No existe el componente "hero-title"')
   })
 
   it('formats numeric values for display and preserves string parameters', () => {

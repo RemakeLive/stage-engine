@@ -11,7 +11,7 @@ const editor = shallowRef<typeof Editor>()
 const active = shallowRef<AuthoringProject>()
 const items = shallowRef<Project[]>([])
 const selected = shallowRef<Project>()
-const loading = ref(false), received = ref(0), error = ref('')
+const loading = ref(false), received = ref(0), error = ref<'' | 'catalog' | 'file'>('')
 const requested = new URLSearchParams(location.search).get('project')
 let current: AbortController | undefined
 function cancel() {
@@ -55,7 +55,7 @@ async function start(id: string | null) {
   } catch {
     if (job.signal.aborted) return
     job.abort()
-    error.value = l('No se pudo verificar o abrir el proyecto. Revisa tu conexión.', 'Could not load or verify this project. Check your connection.')
+    error.value = 'catalog'
   } finally {
     if (current === job) loading.value = false
   }
@@ -77,7 +77,7 @@ async function openLocal(event: Event) {
     editor.value = component.default
   } catch {
     if (current !== job) return
-    error.value = l('Elige un JSON guardado en Stage 3D.', 'Choose a JSON file saved in Stage 3D.')
+    error.value = 'file'
   } finally {
     if (current === job) loading.value = false
   }
@@ -100,7 +100,9 @@ void start(requested)
       <button @click="cancel">{{ l('Cancelar','Cancel') }}</button>
     </section>
     <template v-else>
-      <p v-if="error" role="alert">{{ error }}</p>
+      <p v-if="error" role="alert">{{ error === 'catalog'
+        ? l('No se pudo verificar o abrir el proyecto. Revisa tu conexión.', 'Could not load or verify this project. Check your connection.')
+        : l('Elige un JSON guardado en Stage 3D.', 'Choose a JSON file saved in Stage 3D.') }}</p>
       <button v-if="error || !items.length" @click="start(requested)">{{ l('Reintentar','Retry') }}</button>
       <a v-if="requested" href="./">{{ l('Ver todos','All projects') }}</a>
       <p v-if="!error && items.length">{{ l('Elige un proyecto para editar una copia. Guarda los cambios con Exportar Stage.', 'Choose a project to edit a copy. Save changes with Export Stage.') }}</p>
