@@ -1,3 +1,4 @@
+import type { Reveal } from '../../../extensions/stage-characters/src/rig/reveal.ts'
 import { l } from '../i18n.ts'
 import { outdoorDefaults, type Outdoors } from '../../../extensions/stage-characters/src/rig/outdoor-data.ts'
 import type { ModelAnimation } from '../../../extensions/stage-characters/src/rig/animation-data.ts'
@@ -13,6 +14,7 @@ export const kinds = ['box', 'sphere', 'cylinder', 'cone', 'plane', 'torus', 'gr
 export type Kind = typeof kinds[number] | 'model' | 'particles'
 export type Particle = { count: number; speed: number; spread: number; size: number }
 export type Item = {
+  reveal?: Reveal
   id: string; kind: Kind; name?: string; parent?: string; visible?: boolean
   position: Vec3; rotation?: Vec3; scale?: Vec3; keys?: Key[]
   color?: string; intensity?: number; particle?: Particle

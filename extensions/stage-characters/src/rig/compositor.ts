@@ -1,3 +1,4 @@
+import { revealPose, type ObjectTransform, type Reveal } from './reveal.ts'
 import { primitiveBatches } from './primitive-batches.ts'
 import { checkObjectBudget, MAX_COMPLEX_OBJECTS, MAX_PARTICLES, ObjectBudgetError } from '../object-budget.ts'
 import { bindMaterials, materialSlots, validateOverrides, validateTextureBudget, type MaterialOverrides } from './model-materials.ts'
@@ -8,12 +9,13 @@ import type { Vec3 } from './pose.ts'
 import {sameVoxelPlan,createVoxelReveal,validateVoxelBuild,MAX_VOXEL_PIECES,type VoxelBuild,type VoxelPlan} from './voxel-composition.ts'
 
 export type ObjectKind = 'group' | 'box' | 'sphere' | 'cylinder' | 'cone' | 'plane' | 'torus' | 'light' | 'model' | 'particles'
-export interface ObjectTransform { position: Vec3; rotation: Vec3; scale: Vec3 }
+export type { ObjectTransform } from './reveal.ts'
 export interface TransformKey extends ObjectTransform { at: number; interpolation?: 'linear' | 'smooth' | 'hold' }
 export interface SurfaceMaterial { roughness?: number; metalness?: number; emissive?: string; emissiveIntensity?: number; opacity?: number }
 export interface SceneObject {
   id: string; name?: string; kind: ObjectKind; parent?: string
   position: Vec3; scale?: Vec3; rotation?: Vec3; color?: string; intensity?: number; visible?: boolean
+  reveal?: Reveal
   materialOverrides?: MaterialOverrides
   animation?: ModelAnimation
   voxel?:VoxelBuild; keys?: TransformKey[]; material?: SurfaceMaterial; glb?: string; particle?: {count:number; speed:number; spread:number; size:number}
@@ -361,7 +363,8 @@ export function createCompositor(scene:THREE.Scene){
         entry = { kind: item.kind, node, surface }
         entries.set(item.id, entry)
       }
-      const {node}=entry,transform=sampleObject(item,time)
+      const {node}=entry,transform=revealPose(sampleObject(item,time),item.reveal,time)
+      if (!transform) { node.visible = false; continue }
       node.position.set(...transform.position);node.rotation.set(...transform.rotation.map(n=>n*Math.PI/180) as Vec3);node.scale.set(...transform.scale)
       node.visible=item.visible!==false
       entry.motion?.seek(item.animation,time)

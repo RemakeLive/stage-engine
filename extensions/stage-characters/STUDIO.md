@@ -89,3 +89,22 @@ node scripts/measure-3d-capacity.mjs 8192 81920
 ```
 
 The probe uses the assembled Studio in headless Chromium with SwiftShader and a fresh context per box grid. Use the previous checkout’s own probe when comparing older versions. The expanded probe checks the actual WebGL instanced draw size during offline playback. Opening ends when the first tree row and canvas are visible. Selection and hiding end when the corresponding DOM state changes. The heap delta is collected JavaScript heap usage after forced GC in the inspected target. It excludes GPU memory and is not peak process memory. The probe verifies undo at every size and tests JSON save, reopen and offline HTML playback at the largest size. These timings do not measure frame presentation or physical GPU speed.
+
+## Continuous transitions inside one 3D layer
+
+Keep the camera, sky and shared surfaces outside the animated groups. Select a group in Studio, open **Group transition** and enable it. Set the entry and exit start times in layer milliseconds, the duration of each movement, easing, signed entry direction and travel distance. Stagger neighboring groups to bring in individual pieces of scenery. A hidden group is still selectable in the hierarchy. Seek into its active interval to use the gizmo.
+
+For example, this group rises four units over two seconds, holds, then recedes between 10 and 12 seconds.
+
+```json
+{
+  "id": "rocks", "kind": "group", "position": [0, 0, 0],
+  "reveal": { "enter": 2000, "exit": 10000, "duration": 2000,
+              "direction": "up", "distance": 4, "easing": "smooth", "repeatMs": 16000 }
+}
+```
+
+- Direction chooses a parent-space translation and the matching local scale axis. Entry grows from zero to authored size, and exit retraces that offset. Ordinary transform keys remain editable. Linear and smooth interpolation are available.
+- Set exit earlier than entry to show the group across the loop boundary. Overlapping ramps use the smaller amount for an ordinary window and the larger for a wrapped window. Optional repeatMs must accommodate both ramps. The inspector's zero value removes repetition.
+- One absolute-time sample drives composition, viewport, seeking and offline playback. A fully withdrawn group and its children are invisible to drawing and picking. The assets stay decoded for immediate reverse seeks. This controls rendering, without changing model byte limits or streaming assets out of memory.
+- This is a layer feature for newer runtimes. Older Studio versions may reject the additional field. No scene opacity, duplicate camera, second player or executable shader input is involved.
