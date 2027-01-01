@@ -39,4 +39,3 @@ export function modelTimeMs(animation: ModelAnimation, durationMs: number, timeM
   const remainder = t % durationMs
   return remainder < 0 ? (remainder + durationMs) % durationMs : remainder
 }
-

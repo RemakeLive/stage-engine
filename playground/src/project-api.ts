@@ -21,6 +21,7 @@ export interface Project extends FileEntry {
   readonly tour?: { id: string; name: string }
   readonly assetBytes?: number
   readonly layerName?: string
+  readonly outdoors?: unknown
   readonly description: Labels
   readonly duration: number
 }
@@ -71,6 +72,7 @@ function validate(item: Entry, block = !('editor' in item)) {
   if ('editor' in item && item.editor === 'stage-3d') {
     check(models ? item.assetBytes === 0 || size(item.assetBytes!, 32 * MiB) : item.assetBytes === undefined)
     if (item.layerName !== undefined) check(typeof item.layerName === 'string' && item.layerName.length <= 160)
+    if (item.outdoors !== undefined) check((item.outdoors as { version?: number } | null)?.version === 1)
     if (item.tour !== undefined) check(validId(item.tour?.id) && typeof item.tour.name === 'string' &&
       item.tour.name.length && item.tour.name.length <= 160)
   }
@@ -278,8 +280,18 @@ export async function projectData(item: Entry, signal: AbortSignal, progress?: (
   const raw = await read(stream, item.jsonBytes, signal)
   check(raw.length === item.jsonBytes)
   const value = decode(raw)
-  if ('editor' in item && item.editor === 'stage-3d' && item.format === 'models-v2') {
-    await models(value, item, signal, progress)
+  if ('editor' in item && item.editor === 'stage-3d') {
+    if (item.format === 'models-v2') await models(value, item, signal, progress)
+    if (item.outdoors !== undefined) {
+      // Keep the original v1 downloads addressable by their digests. Only
+      // decorate this fresh parse. Both editors validate the full environment
+      // including referenced glTF surfaces before creating a renderer.
+      const props = (value as { props?: { atmosphere?: { outdoors?: unknown } } })?.props
+      check(props && typeof props === 'object' && !Array.isArray(props))
+      const sky = props.atmosphere ??= {}
+      check(sky && typeof sky === 'object' && !Array.isArray(sky) && sky.outdoors === undefined)
+      sky.outdoors = structuredClone(item.outdoors)
+    }
   }
   return value
 }

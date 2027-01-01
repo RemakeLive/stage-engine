@@ -122,9 +122,11 @@ async function testTour(item, mobile, reload) {
     const saved = JSON.parse(readFileSync(target + '.json'))
     const props = saved.scenes[0].layers[0].props
     assert.equal(props.objects[0].name, edit)
+    if (item.outdoors) assert.deepEqual(props.atmosphere.outdoors, item.outdoors)
     if (item.tour) {
       const original = JSON.parse(read('assets/' + source.find(p => p.id === item.tour.id).file))
       const expected = original.scenes[0].layers[0].props
+      if (item.outdoors) (expected.atmosphere ??= {}).outdoors = item.outdoors
       expected.background = original.background
       expected.objects[0].name = edit
       for (const shot of expected.shots) shot.fov ??= 32

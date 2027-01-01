@@ -57,6 +57,8 @@ The [typed editor client](https://github.com/RemakeLive/stage-engine/blob/main/p
 
 The optional `tours.json` supplement is another bounded 64 KiB directory. Both editors merge entries by stable ID and accept the source tour ID as an alias. If the supplement is temporarily unavailable, Studio keeps the base menu and offers a retry. A models-v2 package permits 24 MiB compressed and 48 MiB decoded. It may reuse up to 16 matching GLBs, downloaded four at a time, under the fixed publisher's assets directory. Each file has an exact byte length and digest. The limits are 8 MiB per model and 32 MiB for all placements after expansion. Saved JSON and offline HTML each include all models.
 
+The supplement can supply an [outdoor environment](./outdoors.md) for an existing scene. The loader applies it to the freshly decoded base atmosphere before checking the selected GLB surfaces. Conflicting settings are rejected. This keeps earlier project downloads and their hashes intact.
+
 The base index allows 64 KiB, up to 64 projects and up to 64 blocks. A project can use up to 12 MiB compressed and 32 MiB decoded. A block can use up to 1 MiB compressed and 2 MiB decoded.
 
 The client checks the metadata and exact filenames. It requests data without credentials, refuses redirects, checks the compressed length and SHA-256 before decompressing, then checks the decoded size and validates the content. The digest detects mismatched bytes. Trust in the index comes from the configured publisher and its review process.

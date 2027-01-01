@@ -303,6 +303,23 @@ test('verify selected shared model bytes before reconstructing the self-containe
   await expect(projectData(pack({ ...model, sha256: '0'.repeat(64) }).entry, signal)).rejects.toThrow()
 })
 
+test('supplemental outdoor settings preserve the base atmosphere, digest and directory', async () => {
+  const settings = { version: 1, rain: .4 }
+  const load = (atmosphere: object) => {
+    const json = JSON.stringify({ props: { atmosphere } })
+    const data = gzipSync(json), sha256 = createHash('sha256').update(data).digest('hex')
+    const item = { ...row, outdoors: settings, bytes: data.length, jsonBytes: json.length, sha256,
+      file: row.id + '-' + sha256 + '.bin' }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(response(data)))
+    return projectData(item, new AbortController().signal)
+  }
+  const data = await load({ sky: '#ffeeaa' }) as { props: { atmosphere: { outdoors: unknown } } }
+  expect(data.props.atmosphere).toEqual({ sky: '#ffeeaa', outdoors: settings })
+  expect(data.props.atmosphere.outdoors).not.toBe(settings)
+  await expect(load({ outdoors: settings })).rejects.toThrow()
+  expect(() => parseDirectory({ version: 2, blocks: [], projects: [{ ...row, outdoors: { version: 2 } }] })).toThrow()
+})
+
 test('model sharing caps concurrent reads, preserves indices and reports aggregate bytes', async () => {
   const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex')
   for (const total of [16, 17]) {

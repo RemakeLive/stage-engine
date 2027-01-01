@@ -11,7 +11,7 @@ The [standalone editor](https://remakelive.github.io/stage-engine/stage-3d/) has
 3. If a model already contains a painted sky, select **Sky dome model** and **Sky dome material**. This hides just that material, including unlit domes. Clear the binding to restore it.
 4. Choose **Project → Save as JSON** in Studio or **Export Stage** in the standalone editor. Reopen the file and use **Export HTML** to play it offline. Turning off **Animated outdoors** removes its settings. **Undo** restores them.
 
-For the current [Hanami Pond](./hanami.md) geometry, try the planting model with **Jade pond** at 11 seconds. Set local Y to `0.965753`, ripples to `0.62` and reflectivity to `0.97`. For [Costa](./costa.md), use **Turquoise bay** at `0.04348` and hide **Harbor sky** on the same model. Aim a camera from `[-19, 4.3, 13]` toward `[2, 0.5, 24]` with a 52° field of view during the first four seconds. Try azimuth 115°, elevation 9° and travel 22°. Recheck material indices and heights if the GLBs change. The catalog projects need explicit settings to enable this effect.
+For the current [Hanami Pond](./hanami.md) geometry, try the planting model with **Jade pond** at 11 seconds. Set local Y to `0.965753`, ripples to `0.62` and reflectivity to `0.97`. For [Costa](./costa.md), use **Turquoise bay** at `0.04348` and hide **Harbor sky** on the same model. Aim a camera from `[-19, 4.3, 13]` toward `[2, 0.5, 24]` with a 52° field of view during the first four seconds. Try azimuth 115°, elevation 9° and travel 22°. Recheck material indices and heights if the GLBs change. The current Studio catalog enables these effects by default on the Costa harbor and both Hanami garden projects. Earlier files retain their authored settings.
 
 ## Portable scene data
 
