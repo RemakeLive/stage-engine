@@ -114,7 +114,13 @@ export function trackTab(storage: string, key: string | null) {
     addEventListener('pagehide', leaving)
     if (navigator.locks) {
       const held = new Promise<void>(resolve => {
-        release = () => { removeEventListener('pagehide', leaving); resolve() }
+        release = () => {
+          // A freshly duplicated window may have inherited this pointer but
+          // not yet reached Studio startup to acquire its own shared lock.
+          protect(grace)
+          removeEventListener('pagehide', leaving)
+          resolve()
+        }
       })
       void navigator.locks.request(key, { mode: 'shared' }, () => held).catch(leaving)
       protect(grace)

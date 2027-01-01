@@ -463,6 +463,11 @@ async function duplicateConflict() {
     // Age out the startup grace so the active window's lock is essential.
     await tab.evaluate(() => localStorage.setItem('stage-engine:tab-snapshot:' + sessionStorage.getItem('stage-engine:document'), '1'))
     await edit(popup, 'First')
+    // A delayed duplicate can still be starting up when the opener edits.
+    assert(await tab.evaluate(() => Number(localStorage.getItem(
+      'stage-engine:tab-snapshot:' + sessionStorage.getItem('stage-engine:document'))) > Date.now()))
+    await tab.evaluate(() => localStorage.setItem('stage-engine:tab-snapshot:' + sessionStorage.getItem('stage-engine:document'), '1'))
+    await edit(popup, 'Before reload')
     await reload(tab, 'Private revision')
     // While the tab is away it has no lock. Back must still recover its copy.
     await tab.goto('about:blank')
