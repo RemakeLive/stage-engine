@@ -111,8 +111,9 @@ export function parseDirectory(input: unknown): Directory {
 export function parseCatalog(input: unknown) {
   return parseDirectory(input).projects.filter((item): item is Project => item.editor === 'stage-3d')
 }
-export async function directory(signal: AbortSignal) {
-  return parseDirectory(decode(await download(root + 'projects.json', 65536, signal)))
+export async function directory(signal: AbortSignal, revalidate = false) {
+  const bytes = await download(root + 'projects.json', 65536, signal, undefined, revalidate)
+  return parseDirectory(decode(bytes))
 }
 export async function catalog(signal: AbortSignal) {
   return parseCatalog(decode(await download(root + 'projects.json', 65536, signal)))
@@ -150,13 +151,26 @@ async function read(
     void reader.cancel().catch(() => {})
   }
 }
-async function download(file: string, limit: number, signal: AbortSignal, progress?: (n: number) => void) {
+class MissingFile extends Error {}
+async function download(
+  file: string,
+  limit: number,
+  signal: AbortSignal,
+  progress?: (n: number) => void,
+  revalidate = false,
+) {
+  signal.throwIfAborted()
   const response = await fetch(file, {
+    ...(revalidate && { cache: 'no-cache' as const }),
     credentials: 'omit',
     redirect: 'error',
     referrerPolicy: 'no-referrer',
     signal,
   })
+  if (response.status === 404) {
+    void response.body?.cancel().catch(() => {})
+    throw new MissingFile('Stage catalog file not found')
+  }
   check(response.ok && response.body)
   return read(response.body, limit, signal, progress)
 }
@@ -172,4 +186,32 @@ export async function projectData(item: Entry, signal: AbortSignal, progress?: (
   const raw = await read(stream, item.jsonBytes, signal)
   check(raw.length === item.jsonBytes)
   return decode(raw)
+}
+
+// A Pages rollout can retire a digest while the editor is still open. Retry
+// only that case, once, with the same ID and editor from a revalidated index.
+export async function loadEntry(
+  item: Entry,
+  signal: AbortSignal,
+  progress?: (received: number, entry: Entry) => void,
+): Promise<{ data: unknown; entry: Entry; revised?: Directory }> {
+  const read = (entry: Entry) => {
+    signal.throwIfAborted()
+    progress?.(0, entry)
+    return projectData(entry, signal, (n) => progress?.(n, entry))
+  }
+  try {
+    return { entry: item, data: await read(item) }
+  } catch (error) {
+    signal.throwIfAborted()
+    if (!(error instanceof MissingFile)) throw error
+    const revised = await directory(signal, true)
+    signal.throwIfAborted()
+    const entry =
+      'editor' in item
+        ? revised.projects.find((row) => row.id === item.id && row.editor === item.editor)
+        : revised.blocks.find((row) => row.id === item.id)
+    if (!entry || entry.file === item.file) throw error
+    return { entry, revised, data: await read(entry) }
+  }
 }

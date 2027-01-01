@@ -1,7 +1,7 @@
 import type { Json, Layer, SignalSample, StageDocument } from '../../src/index.ts'
 import { sameJson } from '../../src/core/data.ts'
 import { validateDocument } from '../../src/core/validate.ts'
-import { directory, projectData, validId, type Directory } from './project-api.ts'
+import { directory, loadEntry, validId, type Directory } from './project-api.ts'
 
 export interface Block {
   title: string
@@ -60,21 +60,24 @@ function load(id: string, block: true, signal: AbortSignal, progress?: Progress)
 function load(id: string, block: false, signal: AbortSignal, progress?: Progress): Promise<ExampleSource>
 async function load(id: string, block: boolean, signal: AbortSignal, progress?: Progress) {
   const index = await discover(signal)
-  const entry = block
+  const item = block
     ? index.blocks.find((row) => row.id === id)
     : index.projects.find((row) => row.editor === 'stage-2d' && row.id === id)
-  if (!entry) {
+  if (!item) {
     current = undefined
     throw Error('Unknown Stage catalog item')
   }
   try {
-    progress?.(0, entry.bytes)
-    const data = await projectData(entry, signal, (n) => progress?.(n, entry.bytes))
+    const { data, entry, revised } = await loadEntry(item, signal, (n, row) => progress?.(n, row.bytes))
     signal.throwIfAborted()
-    if ('editor' in entry) return readSource(data, entry.duration)
-    const design = readBlock(data)
-    check(sameJson(entry.signal as Json | undefined, design.signal))
-    return design
+    let source: ExampleSource | Block
+    if ('editor' in entry) source = readSource(data, entry.duration)
+    else {
+      source = readBlock(data)
+      check(sameJson(entry.signal as Json | undefined, source.signal))
+    }
+    if (revised && current === index) current = revised
+    return source
   } catch (error) {
     if (current === index) current = undefined
     throw error

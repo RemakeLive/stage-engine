@@ -3,6 +3,7 @@ import { gzipSync } from 'node:zlib'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
   catalog,
+  loadEntry,
   parseCatalog,
   parseDirectory,
   projectData,
@@ -177,4 +178,75 @@ test('editable source envelopes allow Vue and samples only, never external audio
     { ...source, document: { ...document, components: { tile: { code: 'not Vue' } } } },
   ])
     expect(() => readSource(invalid)).toThrow()
+})
+
+test('a missing file revalidates once, using replacement metadata and the original signal', async () => {
+  const { signal } = new AbortController()
+  const hash = '0'.repeat(64)
+  const old = { ...row, sha256: hash, file: row.id + '-' + hash + '.bin', bytes: 1, duration: 500 }
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(Response.json(index))
+    .mockResolvedValueOnce(response())
+  vi.stubGlobal('fetch', request)
+  const progress = vi.fn()
+  const result = await loadEntry(old, signal, progress)
+  expect(result).toEqual({ entry: row, data: JSON.parse(json), revised: index })
+  expect(progress).toHaveBeenCalledWith(0, old)
+  expect(progress).toHaveBeenCalledWith(0, row)
+  expect(progress).toHaveBeenLastCalledWith(row.bytes, row)
+  expect(request.mock.calls.map((args) => args[0])).toEqual([
+    root + old.file,
+    root.replace('/v1/', '/v2/') + 'projects.json',
+    root + row.file,
+  ])
+  expect(request.mock.calls[1]![1]).toMatchObject({
+    signal,
+    cache: 'no-cache',
+    credentials: 'omit',
+    redirect: 'error',
+  })
+})
+
+test('no retry for unchanged, removed, or changed-editor IDs, no loop after a second 404', async () => {
+  const { signal } = new AbortController()
+  const missing = () => new Response(null, { status: 404 })
+  const hash = '1'.repeat(64)
+  const newer = { ...row, sha256: hash, file: row.id + '-' + hash + '.bin' }
+  for (const projects of [
+    [],
+    [row],
+    [{ ...newer, editor: 'stage-2d', category: title, thumbnail: row.id + '.jpg' }],
+    [newer],
+  ]) {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(missing())
+      .mockResolvedValueOnce(Response.json({ ...index, projects }))
+      .mockResolvedValueOnce(missing())
+    vi.stubGlobal('fetch', request)
+    await expect(loadEntry(row, signal)).rejects.toThrow('not found')
+    expect(request).toHaveBeenCalledTimes(projects[0] === newer ? 3 : 2)
+  }
+})
+
+test('integrity errors, server errors and cancellation do not fetch a replacement', async () => {
+  for (const result of [response(Buffer.alloc(row.bytes)), new Response(null, { status: 500 })]) {
+    const request = vi.fn().mockResolvedValueOnce(result)
+    vi.stubGlobal('fetch', request)
+    await expect(loadEntry(row, new AbortController().signal)).rejects.toThrow('Unsupported')
+    expect(request).toHaveBeenCalledTimes(1)
+  }
+  const job = new AbortController()
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockImplementationOnce(() => {
+      job.abort()
+      return Response.json(index)
+    })
+  vi.stubGlobal('fetch', request)
+  await expect(loadEntry(row, job.signal)).rejects.toMatchObject({ name: 'AbortError' })
+  expect(request).toHaveBeenCalledTimes(2)
 })

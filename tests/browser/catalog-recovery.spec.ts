@@ -1,4 +1,53 @@
+import { readFile } from 'node:fs/promises'
+import type { Directory } from '../../playground/src/project-api.ts'
+import type { StageDocument } from '../../src/index.ts'
 import { expect, test } from './catalog.ts'
+
+test('a retired project file refreshes the gallery once and opens the latest source on the first click', async ({
+  page,
+}) => {
+  const index: Directory = JSON.parse(await readFile('.tmp/catalog/dist/api/v2/projects.json', 'utf8'))
+  const latest = index.projects.find((row) => row.id === 'animation')!
+  const sha256 = '0'.repeat(64)
+  const retired = {
+    ...latest,
+    sha256,
+    file: `animation-${sha256}.bin`,
+    title: { en: 'Old station', es: 'Emisora anterior' },
+    duration: 1000,
+  }
+  const headers = { 'access-control-allow-origin': '*' }
+  const requests: string[] = []
+  await page.route('**/api/v2/projects.json', (route) => {
+    requests.push('index')
+    if (requests.length > 1) return route.fallback()
+    return route.fulfill({ headers, json: { ...index, projects: [retired] } })
+  })
+  await page.route('**/api/v2/animation-*.bin', (route) => {
+    const file = route.request().url().split('/').at(-1)!
+    requests.push(file)
+    if (file === retired.file) return route.fulfill({ headers, status: 404, body: '' })
+    return route.fallback()
+  })
+
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Explorar ejemplos' }).click()
+  await page.getByRole('button', { name: /Emisora anterior/ }).click()
+  await expect(page.frameLocator('.stage iframe').locator('h1')).toHaveText('OndaCorta')
+  const doc: StageDocument = await page.evaluate(() =>
+    (window as any).stageControl.execute('get_document', { sources: true }),
+  )
+  expect(doc.components.station!.source).toContain('RADIO FM')
+  expect(doc.scenes.reduce((sum, scene) => sum + scene.duration!, 0)).toBe(latest.duration)
+  expect(requests).toEqual(['index', retired.file, 'index', latest.file])
+
+  const menu = page.getByRole('button', { name: 'Proyecto', exact: true })
+  await menu.click()
+  await page.getByRole('button', { name: /Onda Corta/ }).click()
+  await expect(menu).toBeEnabled()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(requests).toEqual(['index', retired.file, 'index', latest.file, latest.file])
+})
 
 test('canceling a catalog load rejects the command and stops the HTTP batch', async ({ page, request }) => {
   let release!: () => void
