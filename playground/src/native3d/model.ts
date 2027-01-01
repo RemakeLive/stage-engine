@@ -23,13 +23,10 @@ export function initialModel(): Model {
   return {
     actors: [], background: '#d2e0ed', lighting: { exposure: 1, fill: .74 },
     shots: [{ at: 0, from: [5, 4, 8], to: [0, .72, 0], fov: 34 }],
+    // A new layer starts with one editable primitive. Scenes and examples
+    // belong to the external catalog, independent of this editor tool.
     objects: [
-      { id: 'box', parent: 'group', kind: 'box', position: [0, 1.08, 0], scale: [1.8, 1.8, 1.8], color: '#324572' },
-      { id: 'sphere', parent: 'group', kind: 'sphere', position: [1.75, .86, .65], scale: [1.36, 1.36, 1.36], color: '#ffb342' },
-      { id: 'torus', parent: 'group', kind: 'torus', position: [-1.95, 1.38, .15], rotation: [0, 35, 0], scale: [2.4, 2.4, 2.4], color: '#ea603e' },
-      { id: 'group', kind: 'group', position: [0, 0, 0] },
-      { id: 'cylinder', kind: 'cylinder', position: [0, .09, 0], scale: [6.6, .18, 6.6], color: '#e9ddd3' },
-      { id: 'plane', kind: 'plane', position: [0, .02, 0], rotation: [-90, 0, 0], scale: [300, 300, 1], color: '#7a879f' },
+      { id: 'box', kind: 'box', position: [0, .9, 0], scale: [1.8, 1.8, 1.8], color: '#324572' },
     ],
   }
 }

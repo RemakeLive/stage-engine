@@ -8,7 +8,11 @@ const box = initial.objects[0]!
 test('the native layer is ordinary, independently serializable stage data', () => {
   const roundtrip = JSON.parse(JSON.stringify(initial))
   expect(validateModel(roundtrip, 5000)).toEqual(initial)
-  expect(descendants(initial, 'group')).toEqual(new Set(['box', 'sphere', 'torus', 'group']))
+  expect(initial.objects).toEqual([box])
+  expect(descendants({ ...initial, objects: [
+    { id: 'group', kind: 'group', position: [0, 0, 0] },
+    { ...box, parent: 'group' },
+  ] }, 'group')).toEqual(new Set(['box', 'group']))
   expect(marks(initial, '@world')).toEqual([])
   expect(editable(initial, 'missing', 100, true)).toBe(false)
   const edited = transform(initial, box.id, 1000, moved, false)
@@ -65,7 +69,7 @@ test('host data rejects unsupported capabilities and malformed scene graphs', ()
   for (const patch of [
     { actors: [{}] }, { environment: 'village' }, { shaderPack: {} }, { background: { $from: 'input' } },
     { lighting: { fill: 1, injected: true } }, { shots: [] }, { shots: [shot, shot] }, { shots: [{ ...shot, to: shot.from }] },
-    { objects: [box] }, { objects: [...initial.objects, box] },
+    { objects: [{ ...box, parent: 'missing' }] }, { objects: [...initial.objects, box] },
     { objects: [{ ...box, parent: 'box' }] }, { objects: [{ ...box, kind: 'group', parent: 'box' }] },
     { objects: Array.from({ length: 9 }, (_, i) => ({ kind: 'light', id: 'light' + i, position: [0, 0, 0] })) },
     ...[
