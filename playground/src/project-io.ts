@@ -15,13 +15,11 @@ export async function processProject(job: ProjectJob) {
   switch (job.kind) {
     case 'native': {
       if (import.meta.env.VITE_STAGE_3D !== '1') throw Error('Stage 3D unavailable')
-      const { catalogProject, readFileProject, checkNativeLayers } = await import('./native3d/bridge.ts')
+      const { catalogProject, prepareFile, checkNativeLayers } = await import('./native3d/bridge.ts')
       const { data, catalog } = job
       const project = catalog
         ? await catalogProject(data, catalog.entry, catalog.title)
-        : await readFileProject(data as StageDocument) ?? { document: data as StageDocument }
-      const { validateDocument } = await import('../../src/core/validate.ts')
-      validateDocument(project.document)
+        : await prepareFile(data as StageDocument)
       await checkNativeLayers(project.document)
       return project
     }

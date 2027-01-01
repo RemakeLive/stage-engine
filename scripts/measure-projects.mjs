@@ -1,4 +1,5 @@
 // node scripts/measure-projects.mjs <production preview URL> <stage-assets/dist> [trials]
+// Set RENAME_BURST=1 for ten consecutive Object name edits on Hanami alone.
 // Fresh storage and HTTP cache per selection. Serve the same publisher files
 // from disk on both revisions. Times include actual Studio and worker startup.
 import assert from 'node:assert/strict'
@@ -16,9 +17,10 @@ const browser = await chromium.launch({
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 })
 const hanami = 'hanami-breeze-tour'
+const burst = process.env.RENAME_BURST === '1'
 try {
   for (let trial = 0; trial < +trials; trial++) {
-    for (const id of ['costa-tour', hanami, 'local']) {
+    for (const id of burst ? [hanami] : ['costa-tour', hanami, 'local']) {
       const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'en-US' })
       await page.route('https://**/*', route => {
         const file = route.request().url().match(/^https:\/\/remakelive\.github\.io\/stage-assets\/((?:api\/v[12]|assets)\/[\w-]+\.(?:json|bin|glb))$/)
@@ -47,13 +49,13 @@ try {
       })
       assert(row.start && row.compile && row.ready && row.transfer)
       console.log(JSON.stringify({ trial, id, ...row }))
-      if (id === hanami && !trial) {
+      if (id === hanami && !trial && !burst) {
         await page.getByRole('button', { name: 'Project', exact: true }).click()
         const file = page.waitForEvent('download')
         await page.getByRole('button', { name: /Save as JSON/i }).click()
         await (await file).saveAs(local)
       }
-      if (id === hanami && trial === +trials - 1) await measureSaves(page)
+      if (id === hanami && (burst || trial === +trials - 1)) await measureSaves(page)
       await page.close()
     }
   }
@@ -127,24 +129,32 @@ async function measureSaves(page) {
       return result
     }
   })
-  for (let i = 0; i < 4; i++) {
-    await page.evaluate(async index => {
+  const rename = async ({ start, count, prefix }) => {
+    for (let index = start; index < start + count; index++) {
       const title = document.querySelector('.native-inspector input.title:enabled')
-      title.value = 'Edited ' + index
+      title.value = prefix + index
       title.dispatchEvent(new Event('change', { bubbles: true }))
       await window.stageControl.execute('get_state')
       window.saves.acks.push(performance.now())
-    }, i)
-    await page.waitForFunction(index => window.saves.writes.length > index, i)
+    }
   }
-  await page.evaluate(async () => {
-    await Promise.all(Array.from({ length: 10 }, (_, i) =>
-      window.stageControl.execute('send_signal', { name: 'sample' + i, data: { i } })))
-    window.saves.acks.push(performance.now())
-  })
-  await page.waitForFunction(() => window.saves.writes.length > 4)
+  if (burst) {
+    await page.evaluate(rename, { start: 0, count: 10, prefix: 'Burst ' })
+    await page.waitForFunction(() => window.saves.writes.at(-1)?.[0] > window.saves.acks.at(-1))
+  } else {
+    for (let i = 0; i < 4; i++) {
+      await page.evaluate(rename, { start: i, count: 1, prefix: 'Edited ' })
+      await page.waitForFunction(index => window.saves.writes.length > index, i)
+    }
+    await page.evaluate(async () => {
+      await Promise.all(Array.from({ length: 10 }, (_, i) =>
+        window.stageControl.execute('send_signal', { name: 'sample' + i, data: { i } })))
+      window.saves.acks.push(performance.now())
+    })
+    await page.waitForFunction(() => window.saves.writes.length > 4)
+  }
   await page.waitForTimeout(1200)
-  const stats = await page.evaluate(async () => {
+  const stats = await page.evaluate(async expected => {
     const request = req => new Promise((resolve, reject) => {
       req.onsuccess = () => resolve(req.result)
       req.onerror = () => reject(req.error)
@@ -154,9 +164,16 @@ async function measureSaves(page) {
     const json = await request(db.transaction('snapshots').objectStore('snapshots').get(key))
     db.close()
     const project = JSON.parse(json)
-    return { ...window.saves, large: window.times.large, length: json.length, samples: project.samples.length,
-      credits: !!project.credits, renamed: project.scenes[0].layers[0].props.objects.some(o => o.name === 'Edited 3') }
-  })
+    return { ...window.saves, large: window.times.large, length: json.length, samples: project.samples?.length,
+      credits: !!project.credits, renamed: project.scenes[0].layers[0].props.objects.some(o => o.name === expected) }
+  }, burst ? 'Burst 9' : 'Edited 3')
   console.log(JSON.stringify({ saves: stats }))
-  assert(stats.renamed && stats.credits && stats.samples === 10)
+  assert(stats.renamed && stats.credits && (burst || stats.samples === 10))
+  await page.reload()
+  await page.waitForFunction(() => window.stageControl)
+  assert(await page.evaluate(async rapid => {
+    const doc = await window.stageControl.execute('get_document', { sources: true })
+    return doc.scenes[0].layers[0].props.objects.some(o => o.name === (rapid ? 'Burst 9' : 'Edited 3')) &&
+      (rapid || doc.samples?.length === 10)
+  }, burst))
 }

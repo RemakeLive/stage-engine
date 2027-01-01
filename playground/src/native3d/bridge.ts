@@ -93,6 +93,10 @@ export function readFileProject(input: StageDocument & { credits?: unknown }) {
   return importProject(structuredClone(input))
 }
 
+export async function prepareFile(input: StageDocument) {
+  return await readFileProject(input) ?? { document: validateDocument(input) }
+}
+
 export function insertLayer(doc: StageDocument, scene: string) {
   const { layers } = findScene(doc, scene)
   if (doc.components.Stage3D && !nativeDocument(doc)) throw Error('Component name Stage3D already in use')

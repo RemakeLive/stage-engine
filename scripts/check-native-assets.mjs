@@ -505,8 +505,9 @@ async function nativeAutosave() {
     assert.deepEqual(restored.credits, { characters: { license: 'Fixture license', url: 'https://example.org/' } })
     assert.equal(restored.samples.length, 10)
     // A real storage event from a second tab wins the shared pointer.
-    const other = await tab.context().newPage()
-    await other.goto(base)
+    const opened = tab.waitForEvent('popup')
+    await tab.evaluate(() => { window.open(location.href) })
+    const other = await opened
     await other.waitForFunction(() => !!window.stageControl)
     await other.evaluate(() => window.stageControl.execute('new_document', { name: 'Other tab' }))
     await other.waitForFunction(() => localStorage.getItem('stage-engine:document')?.startsWith('{'))
