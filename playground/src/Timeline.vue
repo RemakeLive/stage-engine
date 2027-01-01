@@ -9,7 +9,7 @@ import { useKeyframes } from './keyframes.ts'
 import { labelOf } from './colors.ts'
 import type { Studio } from './studio.ts'
 
-const { studio } = defineProps<{ studio: Studio }>()
+const { studio, nativeTrack, nativeEnd } = defineProps<{ studio: Studio; nativeEnd?: number; nativeTrack?: { name: string; times: number[]; current: number | undefined } }>()
 const { document, selection, run, state, locked, loading, projectRevision } = studio
 const tracks = ref<HTMLElement>()
 watch([tracks, () => selection.scene, () => selection.layer, () => selection.motion], () => {
@@ -28,7 +28,9 @@ const length = computed(() => {
   if (!scene.value) return 0
   if (scene.value.duration) return scene.value.duration
   const ends = scene.value.layers.map(layer => (layer.end ?? (layer.start ?? 0) + Math.max(0, ...timedMotions(layer).map(motion => (motionLength(motion.repeat === 'infinite' ? { ...motion, repeat: 1 } : motion))))))
-  return Math.max(3000, ...ends) + 500
+  const paused = nativeEnd !== undefined && !state.value?.playing
+    ? state.value?.active.findLast(item => item.scene === selection.scene)?.time : undefined
+  return Math.max(Math.ceil(paused ?? 0), Math.max(3000, nativeEnd ?? 0, ...ends) + 500)
 })
 const now = computed(() => {
   const active = state.value?.active.findLast(item => item.scene === scene.value?.id)
@@ -230,7 +232,12 @@ const folded = ref(new Set<string>())
 const motions = computed(() => selectedLayer.value?.motions ?? [])
 const rows = computed(() => arrangeRows(motions.value, folded.value, selection.motion, lanes.value.length))
 const motionTop = (index: number) => rows.value.tops.get(index) ?? 0
-const rowHeight = (layer: Layer) => selection.layer === layer.id ? rows.value.height : 36
+const rowHeight = (layer: Layer) => selection.layer === layer.id ? rows.value.height + (nativeTrack ? 26 : 0) : 36
+function seekKey(time: number) {
+  const revision = projectRevision.value
+  void run('pause', {}, revision)
+  void run('seek', { scene: selection.scene, time }, revision)
+}
 const part = computed(() => studio.objects.current)
 const groupOf = (target: string) => motions.value.find(m => m.channel && (m.target === target || m.members?.includes(target)))?.target
 const activeTarget = computed(() => part.value && groupOf(part.value.id))
@@ -279,6 +286,7 @@ const targetOf = (motion: Motion) => motion.name ?? motion.channel ?? motion.tar
               <span>{{ targetOf(m) }}</span>
             </button>
           </template>
+          <span v-if="nativeTrack" class="native-name">{{ nativeTrack.name }}</span>
           <div v-if="rows.laneTop" class="lane-labels" :style="{ top: rows.laneTop + 1 + 'px' }">
             <code v-for="lane in lanes" :key="lane.key" :title="lane.key">{{ lane.key }}</code>
           </div>
@@ -315,6 +323,11 @@ const targetOf = (motion: Motion) => motion.name ?? motion.channel ?? motion.tar
             :style="{ top: motionTop(selection.motion) + 18 + 'px', left: percent(tick.at) }"
             :title="t('Elemento {index} · {time} ms', { index: tick.index + 1, time: +tick.at.toFixed(2) })" />
         </template>
+        <div v-if="selection.layer === layer.id && nativeTrack" class="native-keys">
+          <button v-for="at in nativeTrack.times.filter(at => at <= bounds(layer).end)" :key="at" :style="{ left: percent(at) }"
+            :aria-label="nativeTrack.name + ' · ' + at + ' ms'" :title="nativeTrack.name + ' · ' + at + ' ms'"
+            :aria-pressed="nativeTrack.current === at" @click="seekKey(at)" />
+        </div>
         <KeyframeTrack v-if="selection.layer === layer.id && rows.laneTop && lanes.length" :studio="studio" :length="length" :top="rows.laneTop" :interval="interval" />
       </div>
       <div v-for="guide in guides" :key="guide.id" class="marker-guide" :style="{ left: percent(guide.at) }"><span>{{ guide.id }}</span></div>
@@ -346,6 +359,12 @@ const targetOf = (motion: Motion) => motion.name ?? motion.channel ?? motion.tar
 }
 .names { position: sticky; left: 0; z-index: 6; background: var(--panel); border-right: 1px solid var(--line) }
 .layer-name { position: relative }
+.native-name, .native-keys { position: absolute; bottom: 0; inset-inline: 0; height: 26px; line-height: 26px }
+.native-name { padding-inline: 24px 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted) }
+.native-keys { background: linear-gradient(var(--line-strong), var(--line-strong)) center / 100% 1px no-repeat }
+.native-keys button { position: absolute; width: 18px; min-height: 24px; translate: -50% 0; background: none; padding: 0 }
+.native-keys button::before { content: ''; width: 9px; height: 9px; rotate: 45deg; border: 2px solid var(--label); background: var(--ground) }
+.native-keys button[aria-pressed=true]::before { background: var(--label) }
 .layer-name.active { background: var(--raised) }
 .lane-labels { position: absolute; inset-inline: 36px 8px; pointer-events: none }
 .lane-labels code { display: block; line-height: 26px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted) }

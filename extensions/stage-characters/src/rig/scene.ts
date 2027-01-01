@@ -126,8 +126,8 @@ export function createWorld(canvas: HTMLCanvasElement, background = '#cfe0ea') {
   }
 }
 
-/** Every actor, path and camera at an absolute time. */
-export async function createShow(canvas: HTMLCanvasElement, { actors, shots, background, skeleton = false, environment, lighting, objects = [], vfx, atmosphere, atmosphereKeys, renderStyle, terrain, shaderPack }: SceneOptions) {
+/** Every actor, path and camera at an absolute time. An injected editor world is owned and disposed by this show. */
+export async function createShow(canvas: HTMLCanvasElement, { actors, shots, background, skeleton = false, environment, lighting, objects = [], vfx, atmosphere, atmosphereKeys, renderStyle, terrain, shaderPack }: SceneOptions, editorWorld?: ReturnType<typeof createWorld>) {
   const cast: Array<{ actor: Actor; character: Character; nativeHeight: number }> = []
   // A failed asset must release any previously loaded actor.
   try { for (const actor of actors) {
@@ -139,9 +139,9 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
     const nativeHeight=actor.look.kind==='minecraft'?5:bounds.max.y-bounds.min.y
     cast.push({actor,character,nativeHeight:Number.isFinite(nativeHeight)&&nativeHeight>0?nativeHeight:5})
   } }
-  catch (error) { for (const { character } of cast) character.dispose(); throw error }
+  catch (error) { editorWorld?.dispose(); for (const { character } of cast) character.dispose(); throw error }
   let world: ReturnType<typeof createWorld>
-  try { world = createWorld(canvas, background) }
+  try { world = editorWorld ?? createWorld(canvas, background) }
   catch (error) { for (const { character } of cast) character.dispose(); throw error }
   const owned: Array<() => void> = []
   let disposed = false

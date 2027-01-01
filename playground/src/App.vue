@@ -8,6 +8,7 @@ import { bindKeyboard, type StagePlayer } from '../../src/player/index.ts'
 import Control from './Control.vue'
 import { connectControl } from './control.ts'
 import Canvas from './Canvas.vue'
+import { enabled as nativeEnabled, useWorkspace, Tree3D, Inspector3D } from './native3d/useWorkspace.ts'
 import Code from './Code.vue'
 import { pendingExample, recoverDrafts, saveDrafts, type Draft } from './drafts.ts'
 import ProjectLinks from './ProjectLinks.vue'
@@ -39,6 +40,16 @@ const leftAction = computed(() => t(hideLeft.value ? 'Mostrar panel de contenido
 const sideAction = computed(() => t(hideSide.value ? 'Mostrar inspector' : 'Ocultar inspector'))
 const wide = ref(false)
 const mobile = ref<'left' | 'main' | 'side'>('main')
+const native = useWorkspace(studio, {
+  embedded, toggle, help: () => help.value?.showModal(),
+  opened() {
+    left.value = 'layers'
+    tab.value = 'design'
+    bottom.value = 'time'
+    mobile.value = 'main'
+  },
+})
+const { active: in3D, panel: nativePanel } = native
 const file = ref('')
 const declaration = ref<{ name: string }>()
 watch([file, tab, studio.projectRevision], () => { declaration.value = undefined }, { flush: 'sync' })
@@ -313,6 +324,15 @@ async function shortcut(event: KeyboardEvent) {
     return
   }
   if ((event.target as HTMLElement).closest('input, textarea, select, summary, [contenteditable]')) return
+  // A 3D object is not a 2D layer selection for Delete, duplicate or nudge.
+  // Leave toolbar activation, native form keys and the shared history intact.
+  if (in3D.value && !(command && (key === 'z' || key === 'y'))) {
+    if (command && key === 'd') event.preventDefault()
+    if (['arrowleft', 'arrowright', 'home', 'pageup', 'pagedown', 'enter', ' '].includes(key)) {
+      event.stopImmediatePropagation()
+    }
+    return
+  }
   const place = selection.layer && { scene: selection.scene, layer: selection.layer }
   if (key === 'enter' && !command && selection.motion === null && studio.objects.items.length && !(event.target as HTMLElement).closest('button')) {
     event.preventDefault()
@@ -436,7 +456,9 @@ onBeforeUnmount(() => {
         <button role="tab" :aria-selected="left === 'layers'" :tabindex="left === 'layers' ? 0 : -1" @click="left = 'layers'"><Layers />{{ t('Capas') }}</button>
         <button role="tab" :aria-selected="left === 'library'" :tabindex="left === 'library' ? 0 : -1" @click="left = 'library'"><LibraryBig />{{ t('Biblioteca') }}</button>
       </nav>
-      <Outline :inert="loadingProject" v-if="left === 'layers'" :studio="studio" @code="openCode" @library="openLibrary" />
+      <Outline :inert="loadingProject" v-if="left === 'layers'" :studio="studio" @code="openCode" @library="openLibrary">
+        <Tree3D v-if="in3D && nativePanel" v-bind="nativePanel" @select="native.select" @edit="native.edit" @error="native.report" />
+      </Outline>
       <Library :inert="loadingProject" v-else :studio="studio" @added="mobile = 'main'" />
     </aside>
 
@@ -466,7 +488,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-show="!wide && !collapsed" id="bottom-panel" class="bottom">
-        <Timeline v-if="bottom === 'time'" :studio="studio" />
+        <Timeline v-if="bottom === 'time'" :studio="studio" :native-track="native.track.value" :native-end="native.extent.value" />
         <Mixer v-else-if="bottom === 'audio'" :key="`audio-${studio.projectRevision.value}`" :studio="studio" />
         <Signals v-else :key="studio.projectRevision.value" :studio="studio" />
       </div>
@@ -474,7 +496,9 @@ onBeforeUnmount(() => {
 
     <aside id="inspector-panel" class="side">
       <nav role="tablist" :aria-label="t('Panel')"><button v-for="[id, label] in tabs" :key="id" role="tab" :aria-selected="tab === id" :tabindex="tab === id ? 0 : -1" @click="tab = id">{{ t(label) }}</button></nav>
-      <Inspector :inert="loadingProject" v-if="tab === 'design' || tab === 'motion'" :studio="studio" :view="tab" @declaration="openDeclaration" />
+      <Inspector3D v-if="tab === 'design' && in3D && nativePanel" :inert="loadingProject" v-bind="nativePanel"
+        @select="native.select" @edit="native.edit" @seek="native.seek" @error="native.report" />
+      <Inspector :inert="loadingProject" v-else-if="tab === 'design' || tab === 'motion'" :studio="studio" :view="tab" @declaration="openDeclaration" />
       <Control :inert="loadingProject" v-else-if="tab === 'control'" :studio="studio" :connected="connected" />
       <KeepAlive>
         <Code :inert="loadingProject" v-if="tab === 'code'" v-model="file" :declaration="declaration" :studio="studio" :drafts="drafts" @pick="pickFile" />
@@ -491,6 +515,15 @@ onBeforeUnmount(() => {
     <dialog ref="help" :aria-label="t('Atajos de teclado')" @click.self="help?.close()">
       <div>
         <header><h2>{{ t('Atajos de teclado') }}</h2><button class="icon" :aria-label="t('Cerrar')" @click="help?.close()"><X /></button></header>
+        <template v-if="nativeEnabled && !embedded">
+          <h2>{{ locale === 'es' ? 'Con el foco en la vista 3D' : 'With the 3D viewport focused' }}</h2>
+          <dl>
+            <dt>W / E / R</dt><dd>{{ locale === 'es' ? 'Mover, girar o escalar' : 'Move, rotate or scale' }}</dd>
+            <dt>Q / S</dt><dd>{{ locale === 'es' ? 'Cambiar ejes / ajustar' : 'Switch axes / snap' }}</dd>
+            <dt>F / C</dt><dd>{{ locale === 'es' ? 'Encuadrar / volver a cámara' : 'Frame selection / return to camera' }}</dd>
+            <dt>K / Esc</dt><dd>{{ locale === 'es' ? 'Alternar clave / cancelar arrastre' : 'Toggle key / cancel drag' }}</dd>
+          </dl>
+        </template>
         <dl><template v-for="[keys, action] in [['Ctrl Z', 'Deshacer'], ['Ctrl Mayús Z', 'Rehacer'], ['Ctrl S', embedded ? 'Guardar como JSON' : 'Guardar en este navegador'], ['Ctrl D', 'Duplicar la capa'], ['Supr', 'Eliminar la capa'], ['Flechas', 'Mover la capa 1 px, o cambiar de diapositiva si no hay capa elegida'], ['Mayús + flechas', 'Mover la capa 10 px'], ['Espacio', 'Reproducir o pausar; en una secuencia, avanzar'], ['Ctrl Enter', 'Aplicar el código'], ['Alt al arrastrar', 'Ignorar las guías']]" :key="keys"><dt>{{ t(keys as Message) }}</dt><dd>{{ t(action as Message) }}</dd></template></dl>
       </div>
     </dialog>

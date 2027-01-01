@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { enabled as nativeEnabled, useCanvasWorkspace, Workspace3D } from './native3d/useWorkspace.ts'
 import { t, type Message } from './i18n.ts'
 import { FolderOpen, ChevronDown, Grid3X3, Hand, Ratio, Magnet, Maximize, Minimize, Minus, Plus, ScanLine } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
@@ -14,6 +15,8 @@ const area = ref<HTMLElement>()
 const viewport = ref<HTMLElement>()
 const stage = ref<HTMLElement>()
 const size = ref({ width: 1, height: 1 })
+const native = useCanvasWorkspace()
+const { active: in3D, panel: nativePanel, autoKey } = native
 const grid = ref(false)
 const safe = ref(false)
 const magnet = ref(true)
@@ -453,7 +456,17 @@ const handles: Array<[string, number, number]> = [['nw', -1, -1], ['n', 0, -1], 
 
 <template>
   <div class="canvas-panel">
-    <div class="bar">
+    <Workspace3D v-if="in3D && nativePanel" :key="native.key.value" v-bind="nativePanel"
+      :ratio="native.ratio.value" :outside="native.outside.value" :hidden="!!native.layer.value?.hidden"
+      :locked="native.isLocked.value" :playing="native.playing.value" :wide="wide"
+      @close="native.close" @select="native.select" @edit="native.edit" @seek="native.seek" @error="native.report"
+      @auto="autoKey = !autoKey" @help="native.ui.help" @expand="wide = !wide" @toggle="native.ui.toggle" />
+    <div v-else class="bar">
+      <div v-if="nativeEnabled && !native.ui.embedded" class="workspace-modes">
+        <button :aria-pressed="true" :title="native.es.value ? 'Composición' : 'Composition'">2D</button>
+        <button :aria-pressed="false" :disabled="native.entering.value || !scene || studio.busy.value" @click="native.enter"
+          :title="native.es.value ? 'Editar o añadir una capa 3D' : 'Edit or add a 3D layer'">3D</button>
+      </div>
       <div class="canvas-format">
         <span aria-hidden="true"><template v-if="ratio">{{ ratio }}</template><Ratio v-else /><ChevronDown /></span>
         <select :aria-label="t('Formato del lienzo')" :title="t('Formato del lienzo')" :value="format" @change="resizeCanvas">
@@ -476,7 +489,7 @@ const handles: Array<[string, number, number]> = [['nw', -1, -1], ['n', 0, -1], 
       <button class="icon" :aria-label="t('Acercar')" :title="t('Acercar')" @click="zoomBy(25)"><Plus /></button>
       <button class="icon expand" :aria-label="wide ? t('Restaurar el lienzo') : t('Ampliar el lienzo')" :title="wide ? t('Restaurar (Esc)') : t('Ampliar el lienzo')" :aria-pressed="wide" @click="wide = !wide"><Minimize v-if="wide" /><Maximize v-else /></button>
     </div>
-    <div ref="viewport" class="viewport" :class="{ 'pan-mode': panMode }" @pointerdown.self="!panMode && run('select', { scene: selection.scene })" @wheel.ctrl.prevent="zoomBy($event.deltaY < 0 ? 10 : -10)">
+    <div ref="viewport" class="viewport" :inert="in3D" :class="{ 'pan-mode': panMode, 'behind-3d': in3D }" @pointerdown.self="!panMode && run('select', { scene: selection.scene })" @wheel.ctrl.prevent="zoomBy($event.deltaY < 0 ? 10 : -10)">
       <div ref="area" class="area" />
       <div class="canvas" :class="[document.background ? '' : backdrop, { moving: moved }]" :style="{ width: `${document.width * scale}px`, height: `${document.height * scale}px` }" @pointerdown.self="run('select', { scene: selection.scene })">
         <div ref="stage" class="stage" :class="{ movable: hover || moved }" @pointerdown="drag($event)" @pointermove="inspect" @pointerleave="clearHover" />

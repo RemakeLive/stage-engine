@@ -61,7 +61,11 @@ function seekSequence(player: StagePlayer, document: Outline, currentIndex: numb
     // The end of a chapter belongs to the next one.
     const last = index === order.length - 1
     const end = document.scenes.find(row => row.id === scene)!.duration!
-    player.seek(offset(document, index) + Math.min(time, last ? end : end - 1))
+    // Preserve fractional keys inside the last millisecond of a chapter.
+    // Clamp only seeks that would land at or beyond the next chapter.
+    const start = offset(document, index)
+    const target = start + time
+    player.seek(target < start + end ? target : start + (last ? end : end - 1))
   } else {
     if (!step && currentIndex !== index) player.goTo(index)
     player.seek(time)

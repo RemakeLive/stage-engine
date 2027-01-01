@@ -208,9 +208,15 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
       const elapsed = Math.min(now - last, 1000) * rate
       const time = state.time
       const range = previewRange
-      if (range && (time < range.start || time + elapsed >= range.end)) {
-        const overshoot = time >= range.start && time < range.end ? time + elapsed - range.end : 0
-        previewInstance = director.wrapPreview(range.start + overshoot % (range.end - range.start), elapsed)
+      // Director adds elapsed to the chapter clock before the sequence offset.
+      // Allow for roundoff in that sum and in accumulated fractional frames.
+      const delta = range ? time + elapsed - range.end : 0
+      const tolerance = range ? 8 * Number.EPSILON * Math.max(range.end, elapsed) : 0
+      if (range && (time < range.start || delta >= -tolerance)) {
+        const overshoot = time >= range.start && time < range.end ? Math.max(0, delta) : 0
+        // A slow frame can cross more than one loop boundary.
+        const target = range.start + overshoot % (range.end - range.start)
+        previewInstance = director.wrapPreview(range.end - target <= tolerance ? range.start : target, elapsed)
         jumped = true
       } else director.advance(elapsed)
     }

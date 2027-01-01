@@ -65,6 +65,7 @@ jobs:
         run: bun ci && bun run build && bun run typecheck && bun run test
       - run: node scripts/assemble-3d.mjs
       - run: bun x --no-install playwright install --with-deps --only-shell chromium
+      - run: node scripts/check-native-3d.mjs
       - run: node scripts/check-3d.mjs
       - run: bun run setup:catalog-tests
       - run: node scripts/check-catalog.mjs .tmp/catalog/dist/api

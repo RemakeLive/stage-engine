@@ -155,6 +155,7 @@ export function createStudio(inFrame = false) {
   const busy = ref(false)
   const loading = ref(false)
   let pendingLoads = 0
+  const pendingSeeks = ref(0)
   const projectRevision = ref(0)
   const failures = ref<string[]>([])
   const error = ref('')
@@ -218,7 +219,15 @@ export function createStudio(inFrame = false) {
     })
   }
 
+  async function nativeExtension(next: StageDocument) {
+    if (import.meta.env.VITE_STAGE_3D !== '1' || !next.components.Stage3D) return
+    const bridge = await import('./native3d/bridge.ts')
+    if (bridge.nativeDocument(next)) return bridge
+  }
+
   async function compile(next: StageDocument, sources: string): Promise<StageBundle> {
+    const native = await nativeExtension(next)
+    native?.checkNativeLayers(next)
     // Layout, timing and props affect the document, not the generated component code.
     const cached = loaded && sources === loadedSources ? loaded : undefined
     const empty = !Object.keys(next.components).length && !next.theme
@@ -230,7 +239,7 @@ export function createStudio(inFrame = false) {
     if (warming) await warming
     const active = getCompiler()
     const { default: anime } = await import('../../node_modules/animejs/dist/bundles/anime.esm.min.js?raw')
-    return active.compile(next, { modules: { animejs: anime } })
+    return active.compile(next, { modules: { animejs: anime, ...await native?.playerModules() } })
   }
 
   async function show(next: StageDocument, keepPosition: boolean, edit?: Edit) {
@@ -410,6 +419,21 @@ export function createStudio(inFrame = false) {
   async function commit(next: HistoryEntry, edit?: Edit) {
     // The empty placeholder before the first successful load is not a user document.
     const initialized = !!bundle.value
+    if (edit && next.document.components.Stage3D) {
+      const { name, args } = edit
+      const native = await nativeExtension(next.document)
+      if (native && (name === 'set_document' || name === 'remove_layer' || name === 'remove_scene' ||
+        (name === 'update_layer' && args.changes.component))) {
+        native.forgetUnusedAdapter(next.document)
+      }
+      // A complete native prop snapshot uses the existing acknowledged live
+      // update in both directions. Other layers remain mounted during undo.
+      if (native && name === 'update_layer' && args.index === undefined && args.changes.props &&
+        Object.keys(args.changes).length === 1 && findLayer(next.document, args).component === 'Stage3D') {
+        native.readModel(findLayer(next.document, args))
+        next.live = { scene: args.scene, layer: args.layer, kind: 'props' }
+      }
+    }
     const previous = await transition(next, edit)
     if (initialized) past.value = [...past.value, previous].slice(-100)
     future.value = []
@@ -570,6 +594,14 @@ export function createStudio(inFrame = false) {
   }
 
   async function perform(name: string, args: Args) {
+    // Private UI action. Compose two validated edits in one queue item, with
+    // one undo entry and no intermediate project/selection reset.
+    if (name === 'add_stage_3d' && !inFrame && import.meta.env.VITE_STAGE_3D === '1') {
+      const { insertLayer } = await import('./native3d/bridge.ts')
+      const next = insertLayer(document.value, args.scene)
+      await commit({ document: next })
+      return { ok: true }
+    }
     const command = Object.hasOwn(commands, name) ? commands[name]! : undefined
     if (!command) throw new Error(`No existe el comando "${name}"`)
     if (command.remote) throw new Error(`"${name}" requiere el servidor de control JSON o MCP`)
@@ -608,6 +640,9 @@ export function createStudio(inFrame = false) {
     if (guard === undefined) record()
     // Disable edits as soon as a switch is queued, including time spent behind other commands.
     const openingProject = ['load_example', 'new_document', 'set_document', 'add_block'].includes(name)
+    // Authoring tools sample the acknowledged player clock. A seek is pending
+    // from the input event until the isolated player has flushed its new state.
+    if (name === 'seek') pendingSeeks.value++
     if (openingProject) {
       pendingLoads++
       loading.value = true
@@ -626,6 +661,7 @@ export function createStudio(inFrame = false) {
         }
         return await perform(name, args)
       } finally {
+        if (name === 'seek') pendingSeeks.value--
         if (openingProject && --pendingLoads === 0) loading.value = false
       }
     })
@@ -665,6 +701,7 @@ export function createStudio(inFrame = false) {
         audioEnabled.value = true
       } catch (failure) { error.value = String(failure) }
     },
+    seeking: computed(() => pendingSeeks.value > 0),
     document, bundle, state, playbackRange: readonly(playbackRange), past, future, samples, currentExample, busy, loading, projectRevision, failures, error,
     pickedRun,
     // Canvas and inspector share resolved boxes. Save, undo and export keep the source.
