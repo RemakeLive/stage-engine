@@ -209,11 +209,14 @@ export function mountStage(container: HTMLElement, bundle: StageBundle, options:
       const time = state.time
       const range = previewRange
       // Director adds elapsed to the chapter clock before the sequence offset.
-      // The reverse addition order here can miss the exclusive end by one ulp.
+      // Allow for roundoff in that sum and in accumulated fractional frames.
       const delta = range ? time + elapsed - range.end : 0
-      if (range && (time < range.start || delta >= -Number.EPSILON * range.end)) {
+      const tolerance = range ? 8 * Number.EPSILON * Math.max(range.end, elapsed) : 0
+      if (range && (time < range.start || delta >= -tolerance)) {
         const overshoot = time >= range.start && time < range.end ? Math.max(0, delta) : 0
-        previewInstance = director.wrapPreview(range.start + overshoot % (range.end - range.start), elapsed)
+        // A slow frame can cross more than one loop boundary.
+        const target = range.start + overshoot % (range.end - range.start)
+        previewInstance = director.wrapPreview(range.end - target <= tolerance ? range.start : target, elapsed)
         jumped = true
       } else director.advance(elapsed)
     }

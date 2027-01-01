@@ -134,13 +134,23 @@ test('a fractional frame step across chapters wraps before the excluded preview 
     let tick: FrameRequestCallback
     window.requestAnimationFrame = callback => { tick = callback; return 1 }
     player.setPreviewRange({ start: 650, end: 1250 })
-    player.play()
-    const times = [0, 250.3, 374.2, 600, 625].map(at => {
-      tick(at)
-      return player.state.time
-    })
+    const sample = (timestamps: number[]) => {
+      player.seek(650)
+      player.play()
+      const times = timestamps.map(at => {
+        tick(at)
+        return player.state.time
+      })
+      player.pause()
+      return times.slice(-2)
+    }
+    const frames = [
+      sample([0, 250.3, 374.2, 600, 625]),
+      sample([0, 250.3, 374.2, 1200, 1225]),
+      sample([...Array.from({ length: 73 }, (_, i) => Math.round(6000 * i / 72) / 10), 625]),
+    ]
     player.dispose()
-    return times
+    return frames
   })
-  expect(times.map(Math.round)).toEqual([650, 900, 1024, 650, 675])
+  for (const frames of times) expect(frames.map(Math.round)).toEqual([650, 675])
 })
