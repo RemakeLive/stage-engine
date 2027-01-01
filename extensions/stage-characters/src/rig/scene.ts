@@ -184,6 +184,7 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
     return {
       resize: world.resize,
       modelMaterials: primitives.modelMaterials,
+      modelAnimations: primitives.modelAnimations,
       pick(x: number, y: number) {
         raycaster.setFromCamera(new THREE.Vector2(x * 2 - 1, 1 - y * 2), world.camera)
         // Skinned bounds are cached by Three; refresh for the current pose before raycasting.
