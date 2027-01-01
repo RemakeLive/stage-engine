@@ -61,7 +61,18 @@ try {
     console.log({ n, bytes: data.length, openMs, selectMs, editMs, deltaMiB, errors })
     if (n === Math.max(...(sizes.length ? sizes : [8192]))) {
       const nextPage = page.locator('.native-tree nav button').last()
-      if (n > 2048 || await nextPage.count()) await nextPage.click()
+      if (n > 2048 || await nextPage.count()) {
+        await first.click()
+        await nextPage.click()
+        const other = page.locator('[data-node="box128"]')
+        await other.locator('..').locator('button.icon').click()
+        const hidden = page.locator('.item.hidden [data-node="box128"]')
+        await hidden.waitFor({ timeout: 5000 })
+        await page.locator('.native-workspace[data-selection="box0"]').waitFor()
+        await button('Undo').click()
+        await hidden.waitFor({ state: 'detached' })
+        await other.waitFor({ timeout: 5000 })
+      }
       await page.locator('[data-node="box128"]').click()
       await page.locator('.native-workspace[data-selection="box128"]').waitFor()
       const json = page.waitForEvent('download')

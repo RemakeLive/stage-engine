@@ -35,9 +35,10 @@ const pageSize = 128
 const page = ref(0)
 const lastPage = computed(() => Math.max(0, Math.ceil(rows.value.length / pageSize) - 1))
 const visibleRows = computed(() => rows.value.slice(page.value * pageSize, (page.value + 1) * pageSize))
-watch([() => props.id, rows], () => {
+watch(lastPage, last => { page.value = Math.min(page.value, last) })
+watch(() => props.id, () => {
   const index = rows.value.findIndex(row => row.item.id === props.id)
-  page.value = index < 0 ? Math.min(page.value, lastPage.value) : Math.floor(index / pageSize)
+  if (index >= 0) page.value = Math.floor(index / pageSize)
 }, { immediate: true })
 watch(() => props.id, () => {
   tree.value?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' })
