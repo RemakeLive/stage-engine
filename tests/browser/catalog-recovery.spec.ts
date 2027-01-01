@@ -138,3 +138,34 @@ test('retrying a failed switch protects code typed in the retained project', asy
   await retry.click()
   await expect(page.locator('input.name')).toHaveValue('Tribuna Sur')
 })
+
+test('optional tags combine with localized search and load only the selected example', async ({ page }) => {
+  const index: Directory = JSON.parse(await readFile('.tmp/catalog/dist/api/v2/projects.json', 'utf8'))
+  const item = index.projects.find(row => row.id === 'animation')!
+  const tag = { id: 'topic-test', en: 'Broadcast', es: 'Emisión' }
+  const projects = [
+    { ...item, tags: [tag], dimensions: { width: 1920, height: 1080 } },
+    { ...index.projects.find(row => row.id === 'music')!, tags: [null] },
+  ]
+  const downloads: string[] = []
+  page.on('request', r => { if (r.url().endsWith('.bin')) downloads.push(r.url()) })
+  await page.route('**/api/v2/projects.json', route => route.fulfill({
+    headers: { 'access-control-allow-origin': '*' }, json: { version: 2, projects, blocks: [] },
+  }))
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Explorar ejemplos' }).click()
+  const rows = page.locator('.examples button')
+  await expect(rows).toHaveCount(2)
+  await page.getByRole('searchbox').fill('emision')
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('1920×1080')
+  await page.getByRole('combobox', { name: 'Etiqueta' }).selectOption(tag.id)
+  await page.getByRole('searchbox').fill('music')
+  await expect(rows).toHaveCount(0)
+  await page.getByRole('searchbox').clear()
+  await expect(rows).toHaveCount(1)
+  expect(downloads).toEqual([])
+  await rows.press('Enter')
+  await expect(page.frameLocator('.stage iframe').locator('h1')).toHaveText('OndaCorta')
+  expect(downloads).toHaveLength(1)
+})

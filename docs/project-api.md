@@ -93,3 +93,11 @@ node scripts/check-tours.mjs ../stage-assets/dist
 Inspect the saved JSON, standalone HTML and screenshots in `test-results/catalog/` and `test-results/scene-editor/`.
 
 For interactive use after publication, run `node node_modules/vite/bin/vite.js preview --outDir dist-playground --base /stage-engine/ --host 127.0.0.1 --port 4190 --strictPort` and visit `http://127.0.0.1:4190/stage-engine/`.
+
+## Search, filter and group projects
+
+In **Project → Examples**, use the type selector to switch between Vue and Stage 3D on 3D-enabled sites. Combine it with a tag or search for a title, ID, category or tag in English or Spanish. Search ignores accents. Clear a filter by selecting its first option. The counts follow the current filters.
+
+The v2 publisher can supply `dimensions` (canvas width and height) and `tags` (stable ID and English and Spanish labels). The menu highlights the selected tag or a less common one on each card. These hints come from the directory, so filtering requires no project downloads. Their absence leaves the project accessible by title or ID. Validating files, paths and hashes remains mandatory.
+
+Deploy the updated Stage Assets v2 directory before Studio to show all filters immediately. Cached versions of either manifest can omit both fields. A malformed display field is ignored independently. If the tour directory is unavailable, retry from the menu to restore the complete list.
