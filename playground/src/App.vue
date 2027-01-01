@@ -436,6 +436,9 @@ onMounted(async () => {
     if (currentExample.value) return flushSave()
     pendingSave = { source: document.value, file: studio.projectFile() }
     clearTimeout(timer)
+    // A model can take several frames to serialize. Start its transaction
+    // while the page is alive, even if the next action is an immediate reload.
+    if (nativeEnabled && document.value.components.Stage3D) return flushSave()
     timer = setTimeout(flushSave, 600)
   })
   disconnect = connectControl(studio, value => { connected.value = value })
