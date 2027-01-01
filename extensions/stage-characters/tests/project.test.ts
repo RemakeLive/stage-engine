@@ -109,3 +109,31 @@ test('catalog and portable files share the large scene limit without increasing 
   const spheres = objects.slice(0, 2049).map(item => ({ ...item, kind: 'sphere' }))
   expect(() => fromCatalog({ ...source, props: { ...props, objects: spheres } }, 4000, 'Tiles')).toThrow('2048')
 })
+
+test('only a loader-supplied, time-bounded MPEG-1 Layer III stream becomes an embedded scene clip', () => {
+  // Each silent 48 kHz frame occupies 24 ms. Alternate bitrates and padding.
+  const frames = Array.from({ length: 168 }, (_, i) => {
+    const bytes = Buffer.alloc(i % 2 ? 384 : 481)
+    bytes.set([0xff, 0xfb, i % 2 ? 0x94 : 0xa6, 0])
+    return bytes
+  })
+  const id3 = Buffer.from([73, 68, 51, 4, 0, 0, 0, 0, 0, 1, 0])
+  const mp3 = Buffer.concat([id3, ...frames])
+  const read = (audio: unknown) => fromCatalog({ ...data, audio }, 4000, 'Example')
+  const { document } = read(new Uint8Array(mp3))
+  const expected = [{ id: 'soundtrack', src: 'data:audio/mpeg;base64,' + mp3.toString('base64'), loop: true }]
+  expect(document.scenes[0]!.audio).toEqual(expected)
+  expect(openProject(JSON.parse(JSON.stringify(document))).scene.audio).toEqual(expected)
+  expect(fromCatalog(data, 4000, 'Silent').scene.audio).toBeUndefined()
+  const damaged = (offset: number, byte: number) => {
+    const copy = new Uint8Array(mp3)
+    copy[offset] = byte
+    return copy
+  }
+  for (const invalid of [
+    expected, expected[0]!.src, 'https://example.org/audio.mp3', Array.from(id3), null,
+    mp3.subarray(0, mp3.length - 1), Buffer.concat(frames.slice(8)),
+    damaged(3, 5), damaged(7, 128), damaged(11, 0), damaged(12, 0xf9),
+    damaged(13, 0x04), damaged(13, 0xf4), damaged(13, 0x9c), damaged(13, 0xa2),
+  ]) expect(() => read(invalid)).toThrow()
+})

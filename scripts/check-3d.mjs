@@ -180,7 +180,21 @@ async function exercise({ id, file: binary, bytes, duration, title }, es) {
   const errors = [],
     downloads = []
   ctx.on('page', (p) => p.on('pageerror', (err) => errors.push(err.message)))
-  await ctx.route(indexUrl, (r) => r.fulfill({ body: directory, headers }))
+  // Supply an optional silent MP3 through the supplement. All-zero side
+  // information and samples, 48 kHz, 128 kb/s, 24 ms per MPEG-1 frame.
+  let expectedAudio
+  if (!folder && !es) {
+    const audio = Buffer.alloc(Math.ceil(duration / 24) * 384)
+    for (let i = 0; i < audio.length; i += 384) audio.set([0xff, 0xfb, 0x94, 0], i)
+    const sha256 = createHash('sha256').update(audio).digest('hex')
+    const file = id + '-' + sha256 + '.mp3'
+    const item = { ...projects[0], audio: { file, sha256, bytes: audio.length } }
+    expectedAudio = [{ id: 'soundtrack', src: 'data:audio/mpeg;base64,' + audio.toString('base64'), loop: true }]
+    await ctx.route(indexUrl, r => r.fulfill({ headers, json: { ...JSON.parse(directory), tours: 'tours.json' } }))
+    await ctx.route(indexUrl.replace('projects.json', 'tours.json'), r =>
+      r.fulfill({ headers, json: { version: 2, projects: [item] } }))
+    await ctx.route(indexUrl.replace('projects.json', file), r => r.fulfill({ headers, body: audio }))
+  } else await ctx.route(indexUrl, (r) => r.fulfill({ body: directory, headers }))
   await ctx.route(remote + '**', async (r) => {
     const file = r.request().url().slice(remote.length)
     if (file.endsWith('.bin')) downloads.push(file)
@@ -219,6 +233,11 @@ async function exercise({ id, file: binary, bytes, duration, title }, es) {
   await home.locator('.native-surface').waitFor()
   assert.equal(ctx.pages().length, 1)
   assert.equal(home.url(), base + '#' + id)
+  if (expectedAudio) {
+    const scene = await home.evaluate(async () =>
+      (await window.stageControl.execute('get_document', { sources: true })).scenes[0])
+    assert.deepEqual(scene.audio, expectedAudio)
+  }
   assert.equal(await titleField.inputValue(), label(title.en, title.es))
   assert.deepEqual(downloads, [binary])
   await home.getByRole('button', { name: label('Undo', 'Deshacer'), exact: true }).click()
@@ -266,6 +285,7 @@ async function exercise({ id, file: binary, bytes, duration, title }, es) {
   const file = out + id + '-edited.stage.json'
   await save(label('Export Stage', 'Exportar Stage'), file)
   const data = JSON.parse(readFileSync(file))
+  if (expectedAudio) assert.deepEqual(data.scenes[0].audio, expectedAudio)
   assert.equal(data.name, 'Test ' + id)
   assert(data.components.Characters.source.includes('createShow'))
   assert.equal(data.scenes[0].layers[0].props.objects[0].visible, false)
@@ -365,6 +385,22 @@ async function exercise({ id, file: binary, bytes, duration, title }, es) {
   if (!folder)
     assert.equal(await offline.frameLocator('iframe').first().locator('.caption').innerText(), 'Second shot')
   await offline.screenshot({ path: out + 'offline-' + id + '.png' })
+  if (expectedAudio) {
+    await offline.evaluate(() => {
+      const start = AudioBufferSourceNode.prototype.start
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        const result = start.apply(this, args)
+        window.firstSound ??= { offset: args[1], duration: this.buffer.duration, loop: this.loop }
+        return result
+      }
+    })
+    await offline.getByRole('button', { name: 'Activar audio' }).click()
+    await offline.evaluate(() => window.stage.play())
+    await offline.waitForFunction(() => !!window.firstSound)
+    const clip = await offline.evaluate(() => window.firstSound)
+    assert(clip.loop && Math.abs(clip.duration - duration / 1000) <= 0.072)
+    assert(clip.offset >= 6 && clip.offset < 8, 'Resume audio at the requested scene time')
+  }
   assert.deepEqual(errors, [])
   await ctx.close()
 }

@@ -25,6 +25,7 @@ export interface Project extends FileEntry, ProjectMetadata {
   readonly credits?: unknown
   readonly tour?: { id: string; name: string }
   readonly assetBytes?: number
+  readonly audio?: Reference
   readonly layerName?: string
   readonly outdoors?: unknown
   readonly description: Labels
@@ -89,6 +90,14 @@ function validate(item: Entry, block = !('editor' in item)) {
   check(size(item.bytes, block ? MiB : (models ? 24 : 12) * MiB) &&
     size(item.jsonBytes, block ? 2 * MiB : (models ? 48 : 32) * MiB))
   check(typeof item.sha256 === 'string' && /^[a-f0-9]{64}$/.test(item.sha256))
+  if ('audio' in item) {
+    check('editor' in item && item.editor === 'stage-3d' && !item.format && item.duration <= 120000)
+    const ref = item.audio
+    check(ref && typeof ref === 'object' && Object.keys(ref).length === 3 &&
+      typeof ref.sha256 === 'string' && /^[a-f0-9]{64}$/.test(ref.sha256) &&
+      ref.file === item.id + '-' + ref.sha256 + '.mp3' &&
+      size(ref.bytes, Math.min(8 * MiB, 12 * MiB - item.bytes)))
+  }
   check(
     item.file === prefix + item.id + '-' + item.sha256 + '.bin' &&
       item.thumbnail === prefix + item.id + image,
@@ -204,7 +213,7 @@ export function thumbnail(item: Entry) {
 }
 
 export function transferBytes(item: Entry) {
-  return item.bytes + ('editor' in item && item.editor === 'stage-3d' ? item.assetBytes ?? 0 : 0)
+  return item.bytes + ('editor' in item && item.editor === 'stage-3d' ? item.assetBytes ?? item.audio?.bytes ?? 0 : 0)
 }
 async function read(
   stream: ReadableStream<Uint8Array>,
@@ -369,7 +378,7 @@ export async function projectData(item: Entry, signal: AbortSignal, progress?: (
       for (const chapter of chapters) {
         const { project, duration: ms, fadeIn, fadeOut } = chapter
         validate(project)
-        check(project.editor === 'stage-3d' && !project.format && !ids.has(project.id))
+        check(project.editor === 'stage-3d' && !project.format && !project.audio && !ids.has(project.id))
         ids.add(project.id)
         check(size(ms, project.duration) && ms >= 16 && [fadeIn, fadeOut].every(n => Number.isInteger(n) && n >= 0))
         check(fadeIn + fadeOut <= ms && Array.isArray(chapter.shots) && chapter.shots.length > 0 && chapter.shots.length <= 1024)
@@ -400,6 +409,14 @@ export async function projectData(item: Entry, signal: AbortSignal, progress?: (
       check(sky && typeof sky === 'object' && !Array.isArray(sky) && sky.outdoors === undefined)
       sky.outdoors = structuredClone(item.outdoors)
     }
+    if (item.audio) {
+      // Keep the immutable v1 JSON unchanged. Only the loader can supply a
+      // Uint8Array to the adapter, including across the Studio worker boundary.
+      check(value && typeof value === 'object' && !Array.isArray(value) && !('audio' in value))
+      const audio = await verified(item.audio, root, signal, n => progress?.(item.bytes + n))
+      signal.throwIfAborted()
+      return { ...value, audio }
+    }
   }
   return value
 }
@@ -428,7 +445,9 @@ export async function loadEntry(
       'editor' in item
         ? revised.projects.find((row) => row.id === item.id && row.editor === item.editor)
         : revised.blocks.find((row) => row.id === item.id)
-    if (!entry || entry.file === item.file) throw error
+    const replacedAudio = entry && 'audio' in entry && 'audio' in item &&
+      entry.audio && item.audio && entry.audio.file !== item.audio.file
+    if (!entry || (entry.file === item.file && !replacedAudio)) throw error
     return { entry, revised, data: await read(entry) }
   }
 }
