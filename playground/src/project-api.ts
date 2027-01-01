@@ -445,9 +445,12 @@ export async function loadEntry(
       'editor' in item
         ? revised.projects.find((row) => row.id === item.id && row.editor === item.editor)
         : revised.blocks.find((row) => row.id === item.id)
-    const replacedAudio = entry && 'audio' in entry && 'audio' in item &&
-      entry.audio && item.audio && entry.audio.file !== item.audio.file
-    if (!entry || (entry.file === item.file && !replacedAudio)) throw error
+    if (!entry) throw error
+    // A publisher can retire a soundtrack without changing the scene digest.
+    // A partial index cannot confirm whether the sound was removed.
+    const changedAudio = 'audio' in item && item.audio && !('partial' in revised && revised.partial) &&
+      (!('audio' in entry) || entry.audio?.file !== item.audio.file)
+    if (entry.file === item.file && !changedAudio) throw error
     return { entry, revised, data: await read(entry) }
   }
 }

@@ -495,3 +495,29 @@ test('abort or reject a broken soundtrack, retry once for a changed audio digest
     .mockResolvedValueOnce(response()).mockResolvedValueOnce(response())
   expect((await loadEntry(old, signal)).entry).toEqual(fresh)
 })
+
+test('a retired soundtrack can leave the same scene silent after revalidation', async () => {
+  const signal = new AbortController().signal
+  const cached = { ...row, audio: { file: row.id + '-' + sha256 + '.mp3', sha256, bytes: body.length } }
+  const request = vi.fn()
+  vi.stubGlobal('fetch', request)
+  const missing = () => new Response(null, { status: 404 })
+  const revalidate = (supplement: Response) => request.mockResolvedValueOnce(response())
+    .mockResolvedValueOnce(missing())
+    .mockResolvedValueOnce(Response.json({ ...index, tours: 'tours.json' }))
+    .mockResolvedValueOnce(supplement)
+
+  for (const stale of [missing(), Response.json({ version: 2, projects: [cached] })]) {
+    revalidate(stale)
+    await expect(loadEntry(cached, signal)).rejects.toThrow()
+    expect(request).toHaveBeenCalledTimes(4)
+    request.mockClear()
+  }
+
+  revalidate(Response.json({ version: 2, projects: [row] })).mockResolvedValueOnce(response())
+  const result = await loadEntry(cached, signal)
+  expect(result.entry).toEqual(row)
+  expect(result.data).toEqual(JSON.parse(json))
+  expect(request).toHaveBeenCalledTimes(5)
+  expect(request).toHaveBeenLastCalledWith(root + row.file, expect.objectContaining({ signal }))
+})
