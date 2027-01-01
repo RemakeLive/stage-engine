@@ -238,6 +238,12 @@ async function desktop() {
   const { bundle } = JSON.parse(/globalThis\.stageExport=(.*?)<\/script>/s.exec(file)[1])
   assert.deepEqual(Object.keys(bundle.components), ['lowerThird'])
   assert(!Object.hasOwn(bundle.modules, 'stage-characters'))
+  // A JSON edit can remove all 3D layers but retain the component map.
+  const withoutLayer = structuredClone(saved)
+  withoutLayer.name = 'Title only'
+  withoutLayer.scenes[0].layers = withoutLayer.scenes[0].layers.filter(l => l.component !== 'Stage3D')
+  await open(page, withoutLayer)
+  assert(!Object.hasOwn((await snapshot(page)).components, 'Stage3D'))
   assert.equal(page.context().pages().length, 1)
   await page.close()
   await offline()

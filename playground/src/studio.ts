@@ -423,7 +423,8 @@ export function createStudio(inFrame = false) {
     if (edit && next.document.components.Stage3D) {
       const { name, args } = edit
       const native = await nativeExtension(next.document)
-      if (native && (name === 'remove_layer' || name === 'remove_scene' || (name === 'update_layer' && args.changes.component))) {
+      if (native && (name === 'set_document' || name === 'remove_layer' || name === 'remove_scene' ||
+        (name === 'update_layer' && args.changes.component))) {
         native.forgetUnusedAdapter(next.document)
       }
       // A complete native prop snapshot uses the existing acknowledged live
