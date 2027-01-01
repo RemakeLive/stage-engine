@@ -41,15 +41,15 @@ const hint = (row: Scene) => {
   return place >= 0 ? String(place + 1) : row.start === 'load' ? t('Al cargar') : ''
 }
 
-async function open(id: string) {
-  const revision = studio.projectRevision.value
+async function open(id: string, revision = studio.projectRevision.value) {
   if (await run('select', { scene: id }, revision)) await run('preview_scene', { scene: id }, revision)
 }
 async function addScene() {
+  const revision = studio.projectRevision.value
   const id = free('escena', document.value.scenes.map(row => row.id))
-  if (!await run('add_scene', { scene: { id, duration: 4000 } })) return
-  if (document.value.sequence) await run('set_sequence', { scenes: [...document.value.sequence.scenes, id], loop: document.value.sequence.loop })
-  await open(id)
+  if (!await run('add_scene', { scene: { id, duration: 4000 } }, revision)) return
+  if (document.value.sequence && !await run('set_sequence', { scenes: [...document.value.sequence.scenes, id], loop: document.value.sequence.loop }, revision)) return
+  await open(id, revision)
 }
 async function addComponent() {
   const id = free('componente', components.value)
@@ -57,17 +57,17 @@ async function addComponent() {
   if (await run('set_component', { id, source })) emit('code', id)
 }
 async function addLayer(name: string) {
+  const revision = studio.projectRevision.value
   const id = free(name, layers.value.map(layer => layer.id))
   const place = selection.scene
   component.value = ''
   if (name === 'Stage3D' && native.installed.value) {
-    const revision = studio.projectRevision.value
     if (await run('add_stage_3d', { scene: place }, revision)) {
       void run('select', { scene: place, layer: layers.value[0]!.id }, revision)
     }
     return
   }
-  if (await run('add_layer', { scene: place, layer: { id, component: name } })) run('select', { scene: place, layer: id })
+  if (await run('add_layer', { scene: place, layer: { id, component: name } }, revision)) run('select', { scene: place, layer: id }, revision)
 }
 function drop(kind: 'scene' | 'layer', id: string) {
   const from = dragged.value

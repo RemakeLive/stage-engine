@@ -411,3 +411,20 @@ test('a catalog switch ignores stale scene changes but still validates explicit 
   await command(page, 'select', { scene: 'route' })
   expect((await command(page, 'get_state')).selection.scene).toBe('route')
 })
+
+test('adding a scene cannot append to or preview in a queued replacement', async ({ page }) => {
+  await page.goto('/#presentation')
+  await ready(page)
+  const replacement = {
+    version: 1, name: 'Next', width: 800, height: 450, components: {},
+    scenes: ['other', 'escena'].map(id => ({ id, duration: 8000, layers: [], start: 'manual' })),
+    sequence: { scenes: ['other', 'escena'], loop: true },
+  }
+  await page.getByRole('button', { name: 'Añadir escena', exact: true }).evaluate(async (button: HTMLButtonElement, document) => {
+    button.click()
+    await (window as any).stageControl.execute('set_document', { document })
+  }, replacement)
+  expect((await command(page, 'get_document')).sequence).toEqual(replacement.sequence)
+  expect((await command(page, 'get_state')).selection.scene).toBe('other')
+  await expect(page.locator('main [role=alert]')).toHaveCount(0)
+})
