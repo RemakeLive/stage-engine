@@ -151,9 +151,10 @@ const triggers = computed(() => samples.value.map((sample, i) => {
           </label>
           <button type="submit">{{ t('Pausar e ir') }}</button>
         </form>
-        <label>{{ t('Inicio (ms)') }} <input type="number" min="0" :max="endTime - 1" :value="start" @change="setPoint('start', ($event.target as HTMLInputElement).valueAsNumber, $event.target as HTMLInputElement)"></label>
+        <!-- The player clock rerenders this component while a draft is focused. Only patch each input when its bounds or committed value change. -->
+        <label>{{ t('Inicio (ms)') }} <input v-memo="[projectRevision, start, endTime]" type="number" min="0" :max="endTime - 1" :value="start" @change="setPoint('start', ($event.target as HTMLInputElement).valueAsNumber, $event.target as HTMLInputElement)"></label>
         <button type="button" @click="setPoint('start', Math.floor(displayedTime))">{{ t('Inicio en el cabezal') }}</button>
-        <label>{{ t('Fin (ms)') }} <input type="number" :min="start + 1" :max="duration" :value="endTime" @change="setPoint('end', ($event.target as HTMLInputElement).valueAsNumber, $event.target as HTMLInputElement)"></label>
+        <label>{{ t('Fin (ms)') }} <input v-memo="[projectRevision, start, endTime, duration]" type="number" :min="start + 1" :max="duration" :value="endTime" @change="setPoint('end', ($event.target as HTMLInputElement).valueAsNumber, $event.target as HTMLInputElement)"></label>
         <button type="button" @click="setPoint('end', Math.ceil(displayedTime))">{{ t('Fin en el cabezal') }}</button>
         <button type="button" class="range-toggle" :aria-pressed="Boolean(playbackRange)" @click="toggleRange">{{ t('Repetir tramo') }}</button>
         <button type="button" @click="stepFrame(-1)">{{ t('Fotograma anterior') }}</button>
