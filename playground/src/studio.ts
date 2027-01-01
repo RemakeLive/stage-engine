@@ -597,16 +597,16 @@ export function createStudio(inFrame = false) {
     },
   }
 
-  async function perform(name: string, args: Args) {
+  async function perform(name: string, args: Args, source: LogEntry['source']) {
     // Private UI action. Compose two validated edits in one queue item, with
     // one undo entry and no intermediate project/selection reset.
-    if (name === 'add_stage_3d' && !inFrame && import.meta.env.VITE_STAGE_3D === '1') {
+    if (source === 'user' && name === 'add_stage_3d' && !inFrame && import.meta.env.VITE_STAGE_3D === '1') {
       const { insertLayer } = await import('./native3d/bridge.ts')
       const next = insertLayer(document.value, args.scene)
       await commit({ document: next })
       return { ok: true }
     }
-    if (name === 'edit_stage_3d' && !inFrame && import.meta.env.VITE_STAGE_3D === '1') {
+    if (source === 'user' && name === 'edit_stage_3d' && !inFrame && import.meta.env.VITE_STAGE_3D === '1') {
       // Immutable inspector snapshots can share models and tracks with the
       // previous history entry. Avoid parsing all embedded GLBs on each drag.
       const doc = document.value
@@ -685,7 +685,7 @@ export function createStudio(inFrame = false) {
         if (source === 'user' && revision !== projectRevision.value && (name === 'send_signal' || name === 'play')) {
           throw new Error('El proyecto cambió antes de reproducir la señal.')
         }
-        return await perform(name, args)
+        return await perform(name, args, source)
       } finally {
         if (name === 'seek') pendingSeeks.value--
         if (openingProject && --pendingLoads === 0) loading.value = false

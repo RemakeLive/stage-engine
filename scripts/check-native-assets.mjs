@@ -8,7 +8,7 @@ import { preview } from 'vite'
 
 // Duplicate material and clip names force the editor to preserve slot and
 // animation indices. Clip 0 slides sideways, clip 1 lifts the same card.
-function card(uri) {
+function card(uri, offset = 36) {
   const bin = Buffer.from(new Float32Array([
     -1, 0, 0, 1, 0, 0, 1, 2, 0,
     -1, 0, 0, 1, 2, 0, -1, 2, 0,
@@ -22,7 +22,7 @@ function card(uri) {
     materials: [0, 1].map(() => ({ name: 'Paper', doubleSided: true, pbrMetallicRoughness: { metallicFactor: 0 } })),
     buffers: [{ byteLength: bin.length, uri }], bufferViews: [{ buffer: 0, byteLength: bin.length }],
     accessors: [
-      ...[0, 36].map(byteOffset => ({
+      ...[0, offset].map(byteOffset => ({
         bufferView: 0, byteOffset, count: 3, componentType: 5126, type: 'VEC3', min: [-1, 0, 0], max: [1, 2, 0],
       })),
       { bufferView: 0, byteOffset: 72, count: 2, componentType: 5126, type: 'SCALAR', min: [0], max: [2] },
@@ -129,6 +129,14 @@ async function animateModel({ field, input, button, timeline, props }) {
   const reversed = { clip: 1, enabled: true, loop: true, rate: -1.5, phaseMs: 2375 }
   await expect.poll(async () => (await props()).objects[1].animation).toEqual(reversed)
   await page.screenshot({ path: out + 'animation.png' })
+  await button('Hold pose').click()
+  await expect(field('Rate (×)')).toHaveValue('0')
+  await page.locator('[data-node="box"]').click()
+  await page.locator('[data-node="model"]').click()
+  await button('2D').click()
+  await button('3D').click()
+  await button('Resume').click()
+  await expect.poll(async () => (await props()).objects[1].animation).toEqual(reversed)
   await timeline.fill('0')
   await expect(timeline).toHaveValue('0')
   return reversed
@@ -161,6 +169,9 @@ async function studio() {
   const external = 'https://assets.invalid/card.bin'
   page.on('request', r => { if (r.url() === external) errors.push(r.url()) })
   const original = await snapshot()
+  await expect(button('Import GLB')).toBeEnabled()
+  await assert.rejects(page.evaluate(() =>
+    window.stageControl.execute('edit_stage_3d', {}, 'user')), /No existe el comando/)
   await page.locator('input[accept*=".glb"]').setInputFiles({
     name: 'external.glb', mimeType: 'model/gltf-binary', buffer: card(external),
   })
@@ -172,6 +183,16 @@ async function studio() {
   await button('Import GLB').click()
   await (await chooser).setFiles({ name: 'Paper.glb', mimeType: 'model/gltf-binary', buffer: bytes })
   await selection('model')
+  // Misaligned and truncated POSITION accessors must never enter history.
+  const current = await snapshot()
+  for (const offset of [99, 104]) {
+    await page.locator('input[accept*=".glb"]').setInputFiles({
+      name: 'malformed.glb', mimeType: 'model/gltf-binary', buffer: card(undefined, offset),
+    })
+    await expect(page.locator('main [role=alert]')).toContainText('Could not import model')
+    await button('Dismiss notice').click()
+    assert.deepEqual(await snapshot(), current)
+  }
   const material = field('Model material')
   await expect(material).toHaveValue('material:0')
   await material.selectOption('material:1')

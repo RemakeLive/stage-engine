@@ -20,16 +20,21 @@ afterEach(() => {
   clearAssetCache()
 })
 
-function glb(patch: Record<string, unknown> = {}) {
+function glb(patch: Record<string, unknown> = {}, bin?: Uint8Array) {
   const json = new TextEncoder().encode(JSON.stringify({
-    asset: { version: '2.0' }, scenes: [{ nodes: [] }], ...patch,
+    asset: { version: '2.0' }, scenes: [{ nodes: [] }], ...(bin && { buffers: [{ byteLength: bin.length }] }), ...patch,
   }))
   const length = Math.ceil(json.length / 4) * 4
-  const data = new Uint8Array(20 + length)
+  const data = new Uint8Array(20 + length + (bin ? 8 + bin.length : 0))
   const view = new DataView(data.buffer)
   for (const [i, value] of [0x46546c67, 2, data.length, length, 0x4e4f534a].entries()) view.setUint32(i * 4, value, true)
   data.fill(32, 20)
   data.set(json, 20)
+  if (bin) {
+    view.setUint32(20 + length, bin.length, true)
+    view.setUint32(24 + length, 0x004e4942, true)
+    data.set(bin, 28 + length)
+  }
   return data.buffer
 }
 
@@ -81,6 +86,39 @@ test('reject external and malformed binary resources before an editor renderer o
     { nodes: [{ children: [1] }, { children: [0] }] },
     { nodes: [{ extras: { stageObjectId: 'spoof' } }] },
   ]) expect(() => encodeNativeGLB(glb(patch))).toThrow()
+})
+
+test('GLB accessor checks cover packed and interleaved arrays, including their last stride', () => {
+  const bin = new Uint8Array(128)
+  const encode = (accessor = {}, slice = {}) => encodeNativeGLB(glb({
+    bufferViews: [{ buffer: 0, byteLength: 128, ...slice }],
+    accessors: [{ type: 'VEC3', componentType: 5126, count: 3, bufferView: 0, ...accessor }],
+  }, bin))
+  expect(encode({ byteOffset: 92 })).toBeTruthy()
+  expect(encode({ byteOffset: 4 }, { byteStride: 16, byteLength: 48 })).toBeTruthy()
+  for (const accessor of [
+    { byteOffset: 99 }, { byteOffset: 1 }, { byteOffset: 96 }, { byteOffset: -4 }, { bufferView: 1 },
+    { count: 11 }, { type: 'VECTOR' }, { componentType: 5124 }, { normalized: true },
+  ]) expect(() => encode(accessor)).toThrow()
+  for (const slice of [
+    { byteOffset: 1, byteLength: 64 }, { byteStride: 8 }, { byteStride: 13 }, { byteStride: 16, byteLength: 44 },
+  ]) expect(() => encode({}, slice)).toThrow()
+})
+
+test('sparse GLB replacements need valid, ordered indices and sufficient data', () => {
+  const encode = (tail: number, byteLength = 24) => {
+    const bin = new Uint8Array(28)
+    bin[1] = tail
+    return encodeNativeGLB(glb({
+      bufferViews: [{ buffer: 0, byteLength: 2 }, { buffer: 0, byteOffset: 4, byteLength }],
+      accessors: [{ type: 'VEC3', componentType: 5126, count: 3,
+        sparse: { count: 2, indices: { bufferView: 0, componentType: 5121 }, values: { bufferView: 1 } } }],
+    }, bin))
+  }
+  expect(encode(2)).toBeTruthy()
+  expect(() => encode(0)).toThrow()
+  expect(() => encode(3)).toThrow()
+  expect(() => encode(2, 20)).toThrow()
 })
 
 test('cached model bytes survive cloning but mutable overrides and changed assets are always rechecked', () => {

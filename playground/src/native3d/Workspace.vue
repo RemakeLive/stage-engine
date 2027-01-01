@@ -20,7 +20,7 @@ const tools = [
   ['scale', Scale3D, 'R', 'Escalar', 'Scale'],
 ] as const
 type Mode = (typeof tools)[number][0]
-const { mounted, materialsReady } = useCanvasWorkspace()
+const { mounted, materialsReady: refreshMaterials } = useCanvasWorkspace()
 const caption = ref('')
 const viewport = shallowRef<Viewport>()
 const canvas = ref<HTMLCanvasElement>()
@@ -73,7 +73,11 @@ onMounted(async () => {
       orbit(active: boolean) { free.value = active },
       drag(active: boolean) { dragging.value = active },
       error: problem,
-      materialsReady,
+      materialsReady() {
+        // A rebuild (including Undo) supersedes the previous scene's error.
+        failed.value = false
+        refreshMaterials()
+      },
       caption(text) { caption.value = text },
       commit(id: string, value: Transform) {
         if (props.disabled || props.id !== id) return

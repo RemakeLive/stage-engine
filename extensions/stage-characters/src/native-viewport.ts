@@ -128,7 +128,10 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
         }
         break
       }
-    } finally { loading = false }
+    } finally {
+      loading = false
+      if (disposed) renderer.forceContextLoss()
+    }
   }
 
   function draw() {
@@ -335,6 +338,9 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
       gizmo.dispose()
       orbit.dispose()
       if (firstBuild) world.dispose()
+      // Only a full workspace unmount retires the canvas. Wait for any
+      // in-flight show to dispose before releasing its context.
+      if (!loading) renderer.forceContextLoss()
       clearAssetCache()
     },
   }

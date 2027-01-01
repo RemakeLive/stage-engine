@@ -49,12 +49,61 @@ function imagePixels(image: Uint8Array, mime: string) {
   throw Error('Unsupported embedded texture')
 }
 
+type BufferSlice = { buffer: number; byteOffset?: number; byteLength: number; byteStride?: number }
+type AccessorRange = { bufferView: number; byteOffset?: number }
+type Accessor = {
+  type: string; componentType: number; count: number; normalized?: boolean
+  bufferView?: number; byteOffset?: number
+  sparse?: { count: number; indices: AccessorRange & { componentType: number }; values: AccessorRange }
+}
 type GLB = Parameters<typeof materialSlots>[0] & {
   asset: { version: string }
   images?: { uri?: string; bufferView?: number; mimeType?: string }[]
   buffers?: { byteLength: number }[]
-  bufferViews?: { buffer: number; byteOffset?: number; byteLength: number }[]
-  accessors?: { count: number; bufferView?: number }[]
+  bufferViews?: BufferSlice[]
+  accessors?: Accessor[]
+}
+
+const componentBytes = new Map([[5120, 1], [5121, 1], [5122, 2], [5123, 2], [5125, 4], [5126, 4]])
+const widths = new Map([['SCALAR', 1], ['VEC2', 2], ['VEC3', 3], ['VEC4', 4], ['MAT2', 4], ['MAT3', 9], ['MAT4', 16]])
+
+// Check the exact typed-array ranges the loader will construct, before a
+// malformed file can enter the document, history or autosave.
+function checkAccessor(a: Accessor, slices: BufferSlice[], bin: DataView) {
+  const bytes = componentBytes.get(a.componentType), width = widths.get(a.type)
+  check(bytes && width && (a.normalized === undefined || a.normalized === false || (a.normalized === true && bytes < 4)))
+  // Three reads matrices as contiguous components, without column padding.
+  if (a.type.startsWith('MAT')) check(Math.sqrt(width) * bytes % 4 === 0)
+  function range(index: number, offset = 0, count: number, unit: number, size: number, sparse = false) {
+    const slice = slices[index]
+    check(Number.isSafeInteger(index) && slice && Number.isSafeInteger(offset) && offset >= 0 &&
+      offset % unit === 0 && (slice.byteOffset ?? 0) % unit === 0)
+    const stride = slice.byteStride
+    if (stride === undefined || stride === size) {
+      check((!sparse || stride === undefined) && offset + count * size <= slice.byteLength)
+    } else {
+      // An InterleavedBuffer reads the complete last stride too.
+      check(!sparse && offset % stride + size <= stride &&
+        (Math.floor(offset / stride) + count) * stride <= slice.byteLength)
+    }
+    return (slice.byteOffset ?? 0) + offset
+  }
+  if (a.bufferView === undefined) check(a.byteOffset === undefined)
+  else range(a.bufferView, a.byteOffset, a.count, bytes, width * bytes)
+  if (a.sparse === undefined) return
+  const { count, indices, values } = a.sparse
+  check(width <= 4 && Number.isSafeInteger(count) && count > 0 && count <= a.count)
+  const unit = componentBytes.get(indices.componentType)
+  check(unit && [5121, 5123, 5125].includes(indices.componentType))
+  const start = range(indices.bufferView, indices.byteOffset, count, unit, unit, true)
+  range(values.bufferView, values.byteOffset, count, bytes, width * bytes, true)
+  let previous = -1
+  for (let i = 0; i < count; i++) {
+    const at = start + i * unit
+    const index = unit === 1 ? bin.getUint8(at) : unit === 2 ? bin.getUint16(at, true) : bin.getUint32(at, true)
+    check(index > previous && index < a.count)
+    previous = index
+  }
 }
 
 function inspect(data: ArrayBuffer) {
@@ -85,12 +134,16 @@ function inspect(data: ArrayBuffer) {
     const offset = slice.byteOffset ?? 0
     check(slice.buffer === 0 && Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(slice.byteLength) &&
       slice.byteLength > 0 && offset + slice.byteLength <= bin)
+    const stride = slice.byteStride
+    check(stride === undefined || (Number.isInteger(stride) && stride >= 4 && stride <= 252 && stride % 4 === 0))
   }
+  const binary = new DataView(data, bin ? start : 0, bin)
   let samples = 0, pixels = 0
   for (const accessor of gltf.accessors ?? []) {
     check(Number.isSafeInteger(accessor.count) && accessor.count > 0 && accessor.count <= 2_097_152)
-    if (accessor.bufferView !== undefined) check(gltf.bufferViews?.[accessor.bufferView])
     samples += accessor.count
+    check(samples <= 16 * 1024 * 1024)
+    checkAccessor(accessor, gltf.bufferViews ?? [], binary)
   }
   const nodes = gltf.nodes ?? []
   const parents = new Map<number, number>()

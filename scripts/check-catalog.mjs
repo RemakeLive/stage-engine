@@ -172,6 +172,9 @@ async function exercise(item, mobile) {
   await button(reopened, label('Open a JSON file', 'Abrir un archivo JSON')).click()
   await (await chooser).setFiles(saved)
   await reopened.frameLocator('.stage iframe').locator(probe).first().waitFor({ state: 'attached' })
+  // The player can paint the new component before Studio finishes restoring
+  // the document's sample signals and clears its busy state.
+  await ready(reopened)
   assert.equal(await reopened.locator('.triggers button').count(), samples.length)
   const path = out + id + '.html'
   await download(reopened, label('Export HTML', 'Exportar HTML'), path)
@@ -214,7 +217,11 @@ async function blocks() {
   await page.goto(base)
   await ready(page)
   assert(index.blocks.length >= 15)
-  assert.deepEqual((await control(page, 'list_catalog')).projects, index.projects)
+  const all = new Map(index.projects.map(row => [row.id, row]))
+  if (index.tours) {
+    for (const row of JSON.parse(read('v2/' + index.tours)).projects) all.set(row.id, row)
+  }
+  assert.deepEqual((await control(page, 'list_catalog')).projects, [...all.values()])
   assert.deepEqual((await control(page, 'get_document')).components, [])
   await page.getByRole('tab', { name: 'Library', exact: true }).click()
   await page
