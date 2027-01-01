@@ -31,17 +31,23 @@ export function mergeDraft(base: Json, draft: Json, current: Json) {
       return result
     }
     if (Array.isArray(before) && Array.isArray(local) && Array.isArray(latest)) {
-      // Keep a single reorder and merge fields by identity. Ambiguous membership
-      // or competing orders still require an explicit choice.
       const original = byId(before), mine = byId(local), theirs = byId(latest)
-      if (original && mine && theirs && original.size === mine.size && original.size === theirs.size &&
-        [...original.keys()].every(id => mine.has(id) && theirs.has(id))) {
+      if (original && mine && theirs) {
         const ids = [...original.keys()], localIds = [...mine.keys()], currentIds = [...theirs.keys()]
-        const order = sameJson(ids, localIds) ? currentIds : localIds
-        if (!sameJson(ids, localIds) && !sameJson(ids, currentIds) && !sameJson(localIds, currentIds)) {
-          conflicts.push(path || 'document.json')
+        // Accept one structural edit only when the other side edits fields
+        // on retained rows. A rename or deletion of an edited ID is ambiguous.
+        const unchanged = (rows: Map<string, Row>, other: Map<string, Row>) =>
+          sameJson(ids, [...rows.keys()]) && ids.every(id => other.has(id) || sameJson(original.get(id), rows.get(id)))
+        const order = unchanged(mine, theirs) ? currentIds : unchanged(theirs, mine) ? localIds : undefined
+        if (order) {
+          return order.map((id, i) => merge(original.get(id), mine.get(id), theirs.get(id), path + '[' + i + ']')!)
         }
-        return order.map((id, i) => merge(original.get(id), mine.get(id), theirs.get(id), path + '[' + i + ']')!)
+        // Identical reorders and conflicting reorders can both preserve
+        // unrelated fields. Ask before choosing between competing orders.
+        if (original.size === mine.size && original.size === theirs.size && ids.every(id => mine.has(id) && theirs.has(id))) {
+          if (!sameJson(localIds, currentIds)) conflicts.push(path || 'document.json')
+          return localIds.map((id, i) => merge(original.get(id), mine.get(id), theirs.get(id), path + '[' + i + ']')!)
+        }
       }
     }
     conflicts.push(path || 'document.json')

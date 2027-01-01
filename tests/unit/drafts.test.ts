@@ -56,3 +56,17 @@ test('SFC conflict decisions are scoped to the edited blocks and preserve format
     expect(mergeComponentDraft({ base: file, text: file }, file)).toBeUndefined()
   }
 })
+
+test('a one-sided change to list membership preserves edits to retained rows', () => {
+  const a = { id: 'a', gap: 10 }, b = { id: 'b', gap: 15 }, c = { id: 'c' }
+  const edit = { ...a, gap: 24 }
+  const expected = { document: [c, edit], conflicts: [] }
+  expect(mergeDraft([a, b], [edit, b], [c, a])).toEqual(expected)
+  expect(mergeDraft([a, b], [c, a], [edit, b])).toEqual(expected)
+  expect(mergeDraft([a, b], [edit, b], [c, { ...a, gap: 32 }])).toEqual({
+    document: [c, edit], conflicts: ['[1].gap'],
+  })
+  // A removed or renamed draft target must not get attached to a new ID.
+  expect(mergeDraft([a, b], [edit, b], [b, c]).conflicts).toEqual(['document.json'])
+  expect(mergeDraft([a, b], [edit, b, c], [b, a]).conflicts).toEqual(['document.json'])
+})
