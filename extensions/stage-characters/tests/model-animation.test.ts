@@ -10,7 +10,7 @@ import {
 
 // A triangle with nonzero bind values, a translation clip and a morph clip.
 // Deliberately duplicate the clip names to catch name-based selection.
-function fixture(animated = true) {
+function fixture(animated = true, variant: 'normal' | 'step' | 'inactive' | 'mixed' | 'bad-count' | 'bad-type' = 'normal') {
   const values: number[] = [], bufferViews: object[] = [], accessors: object[] = []
   function floats(type: 'SCALAR' | 'VEC3', data: number[], min?: number[], max?: number[]) {
     const bufferView = bufferViews.length
@@ -23,22 +23,29 @@ function fixture(animated = true) {
   const position = floats('VEC3', [0,0,0, 1,0,0, 0,1,0], [0,0,0], [1,1,0])
   const target = floats('VEC3', [0,0,0, 0,0,0, 0,2,0], [0,0,0], [0,2,0])
   function clip(path: string, duration: number, output: number, loop?: boolean) {
-    const input = floats('SCALAR', [0, duration], [0], [duration])
+    const step = variant === 'step' && path === 'translation'
+    const input = floats('SCALAR', step ? [0, .4, duration] : [0, duration], [0], [duration])
+    const channels = [{ sampler: 0, target: { node: 0, path } }]
+    if (variant === 'inactive' || variant === 'mixed') {
+      if (variant === 'inactive') channels.pop()
+      channels.push({sampler: 0, target: {node: 1, path}})
+    }
     return {
       name: 'Move',
       extras: loop === undefined ? undefined : { loop },
-      samplers: [{ input, output, interpolation: 'LINEAR' }],
-      channels: [{ sampler: 0, target: { node: 0, path } }],
+      samplers: [{ input, output, interpolation: step ? 'STEP' : 'LINEAR' }],
+      channels,
     }
   }
   const animations = animated ? [
-    clip('translation', 1, floats('VEC3', [0,0,0, 4,0,0])),
+    clip('translation', 1, variant === 'bad-type' ? floats('SCALAR',[0,4]) :
+      floats('VEC3', variant === 'step' || variant === 'bad-count' ? [0,0,0, 1,0,0, 4,0,0] : [0,0,0, 4,0,0])),
     clip('weights', 1.6, floats('SCALAR', [0, 1]), false),
   ] : undefined
   const bin = new Float32Array(values)
   const json = new TextEncoder().encode(JSON.stringify({
-    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }],
-    nodes: [{ name: 'Wing', mesh: 0, translation: [2,0,0] }],
+    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }, {nodes:[1]}],
+    nodes: [{ name: 'Wing', mesh: 0, translation: [2,0,0] }, {name:'Other',mesh:0}],
     meshes: [{ weights: [0.25], primitives: [{
       attributes: { POSITION: position }, material: 0, targets: [{ POSITION: target }],
     }] }],
@@ -232,4 +239,28 @@ test('reload and deletion retire the previous animated mesh once and release its
   c.dispose()
   expect(disposeCurrent).toHaveBeenCalledTimes(1)
   expect(scene.children).toHaveLength(0)
+})
+
+test('STEP keys start on the intended millisecond when seeking both directions', async () => {
+  const c = createCompositor(new T.Scene())
+  const item = { ...base, glb: fixture(true, 'step'), animation: { ...motion, loop:false } }
+  await c.loadModels([item])
+  const x = (t:number) => { c.sync([item], t); return wing(c.group).position.x }
+  expect([399,400,401,1000,400,399].map(x)).toEqual([0,1,1,4,1,0])
+  c.dispose()
+})
+
+test('only active scene targets with compatible accessor shapes can play', async () => {
+  const c = createCompositor(new T.Scene())
+  for (const variant of ['inactive','bad-count','bad-type'] as const) {
+    const item = { ...base, glb:fixture(true,variant), animation:motion }
+    expect(listModelAnimations(item.glb).some(clip => clip.index === 0)).toBe(false)
+    expect(() => open(item)).toThrow()
+    await expect(c.loadModels([item])).rejects.toThrow()
+  }
+  const mixed = { ...base, glb:fixture(true,'mixed'), animation:motion }
+  await c.loadModels([mixed])
+  c.sync([mixed],250)
+  expect(wing(c.group).position.x).toBeCloseTo(1)
+  c.dispose()
 })

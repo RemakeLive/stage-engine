@@ -1,5 +1,5 @@
 import { bindMaterials, materialSlots, validateOverrides, validateTextureBudget, type MaterialOverrides } from './model-materials.ts'
-import { bindModelAnimations, modelClips, validateModelAnimation, type ModelAnimation } from './model-animation.ts'
+import { bindModelAnimations, modelClips, validateModelAnimation, type AnimationSource, type ModelAnimation } from './model-animation.ts'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { Vec3 } from './pose.ts'
@@ -58,6 +58,11 @@ export function descendants(objects: SceneObject[],id:string):Set<string>{
   return result
 }
 
+type ModelSource = AnimationSource & Parameters<typeof materialSlots>[0] & {
+  buffers?: { uri?: string }[]
+  images?: { uri?: string }[]
+  extensionsRequired?: string[]
+}
 /** GLB-only offline contract. External buffers and image URIs are disallowed. */
 export function validateGLB(bytes:ArrayBuffer,plan?:VoxelPlan,overrides?:MaterialOverrides,animation?:ModelAnimation) {
   if(bytes.byteLength<20 || bytes.byteLength>8*1024*1024)throw Error('GLB must be under 8 MiB')
@@ -65,7 +70,7 @@ export function validateGLB(bytes:ArrayBuffer,plan?:VoxelPlan,overrides?:Materia
   if(view.getUint32(0,true)!==0x46546c67 || view.getUint32(4,true)!==2 || view.getUint32(8,true)!==bytes.byteLength)throw Error('Expected a GLB 2.0 file')
   const len=view.getUint32(12,true)
   if(view.getUint32(16,true)!==0x4e4f534a || len>bytes.byteLength-20)throw Error('Malformed GLB JSON')
-  const gltf=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,len))) as Parameters<typeof modelClips>[0] & {materials?:Array<{name?:string}>;buffers?:Array<{uri?:string}>;images?:Array<{uri?:string}>;extensionsRequired?:string[]}
+  const gltf=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,len))) as ModelSource
   for(const row of gltf.buffers??[])if(row.uri!==undefined)throw Error('GLB must be self-contained, with embedded BIN buffers')
   for(const row of gltf.images??[])if(row.uri!==undefined&&!/^data:image\/(png|jpeg|webp);base64,/i.test(row.uri))throw Error('GLB must be self-contained')
   if(gltf.extensionsRequired?.some(x=>['KHR_draco_mesh_compression','KHR_texture_basisu','EXT_meshopt_compression'].includes(x)))throw Error('Compressed GLB requires a decoder; export a standard GLB')
@@ -172,7 +177,7 @@ export function createCompositor(scene:THREE.Scene){
         const loader=new GLTFLoader(manager).register(parser=>{parser.textureLoader=new THREE.TextureLoader(manager);return {name:'stage-embedded-textures'}})
         const {glb,id}=item
         const plan:VoxelPlan|undefined=item.voxel ? JSON.parse(JSON.stringify(item.voxel.plan)) : undefined
-        const gltf=await loader.parseAsync(decodeGLB(glb),'')
+        const gltf=await loader.parseAsync(decodeGLB(glb,undefined,undefined,item.animation),'')
         if(disposed || current!==revision || id!==item.id || glb!==item.glb || !sameVoxelPlan(plan,item.voxel?.plan)){
           disposeMeshTree(gltf.scene);throw Error('Model load superseded')
         }
