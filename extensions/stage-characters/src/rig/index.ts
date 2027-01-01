@@ -22,3 +22,8 @@ export * from './shader-pack.ts'
 export {colorPixels,readColorPixels,type ColorPixels,type MaterialId,type ModelMaterial,type MaterialEdit,type MaterialOverrides} from './model-materials.ts'
 
 export * from './outdoors.ts'
+
+export * from './procedural-life.ts'
+export * from './storm.ts'
+export * from './gaze.ts'
+export * from './physics.ts'

@@ -50,6 +50,7 @@ The guides cover current source. The [API guide](docs/api.md) identifies differe
 | Automate edits | <a name="control-it-from-another-program"></a>[CLI, HTTP and MCP](docs/cli.md) · [Signals and Studio integration](docs/integrations.md) |
 | Embed the editor | <a name="embed-an-independent-project"></a>[Host protocol and persistence](docs/integrations.md#embed-the-editor) |
 | Export a project | [Offline HTML](docs/export.md) · <a name="export-png-frames-from-the-local-editor"></a>[PNG sequence](docs/export.md#export-png-frames-from-the-local-editor) · <a name="wait-for-a-rendered-frame"></a>[Frame readiness](docs/export.md#wait-for-a-frame) · <a name="encode-a-local-video"></a>[Video](docs/export.md#encode-a-local-video) |
+| Stage 3D showreel | [Procedural life, storm, gaze and physics](docs/showreel-runtime.md) · [GLB clips](docs/model-animation.md) · [Outdoors](docs/outdoors.md) |
 
 ## Development
 

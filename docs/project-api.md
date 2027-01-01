@@ -14,7 +14,7 @@ Open the [playground](https://remakelive.github.io/stage-engine/). A fresh sessi
 
 **Vue projects.** Save your work before switching. Choose **Play** or scrub the timeline. Open **Code**, edit a component and choose **Apply**. To keep the Vue source, use **Project → Save as JSON**. Reopen the file with **Project → Open a JSON file**.
 
-**Stage 3D.** Use a WebGL 2 browser. Choose **Play**, pause and select an object in the scene tree. Drag it in the viewport, [play its GLB clips](./model-animation.md) or [edit its materials](./model-materials.md). Use **Undo** to compare. Switch to **2D** for the full composition or **3D** for the current layer. Save and reopen JSON from **Project**. Original single-layer Characters downloads with the bundled adapter also open here. The [standalone editor](https://remakelive.github.io/stage-engine/stage-3d/) remains available for custom shader packs and legacy tools.
+**Stage 3D.** Use a WebGL 2 browser. Choose **Play**, pause and select an object in the scene tree. Drag it in the viewport, [play its GLB clips](./model-animation.md) or [edit its materials](./model-materials.md). Use **Undo** to compare. Switch to **2D** for the full composition or **3D** for the current layer. Save and reopen JSON from **Project**. Original single-layer Characters downloads with the bundled adapter also open here. The [standalone editor](https://remakelive.github.io/stage-engine/stage-3d/) remains available for custom shader packs and legacy tools. For birds without clips, storms, character gaze and deterministic debris, see the [showreel runtime](./showreel-runtime.md).
 
 ## Offline use
 
