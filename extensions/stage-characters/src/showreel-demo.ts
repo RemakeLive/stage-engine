@@ -1,103 +1,161 @@
 import type { AuthoringProps } from './scene-authoring.ts'
 import type { SceneObject } from './rig/compositor.ts'
 
-/** Portable showreel props used by docs and schema tests. Swap in a real bird GLB for production. */
-export function showreelDemo(birdGlb?: string): AuthoringProps {
-  const bird: SceneObject | undefined = birdGlb
-    ? {
-        id: 'bird',
-        kind: 'model',
-        name: 'Sparrow',
-        position: [1.2, 4.2, -1],
-        glb: birdGlb,
-        life: { mode: 'flap', rate: 1.15, amplitude: 1, phaseMs: 40 },
-        keys: [
-          { at: 0, position: [1.2, 4.2, -1], rotation: [12, -20, 0], scale: [1, 1, 1] },
-          { at: 8000, position: [-1.4, 5.1, 1.5], rotation: [8, 35, 0], scale: [1, 1, 1], interpolation: 'smooth' },
-        ],
-      }
-    : {
-        id: 'bird-proxy',
-        kind: 'cone',
-        name: 'Bird proxy',
-        position: [1.2, 4.2, -1],
-        scale: [0.35, 0.55, 0.35],
-        color: '#6e8f6a',
-        rotation: [90, 0, 0],
-        keys: [
-          { at: 0, position: [1.2, 4.2, -1], rotation: [90, -20, 0], scale: [0.35, 0.55, 0.35] },
-          { at: 8000, position: [-1.4, 5.1, 1.5], rotation: [90, 35, 0], scale: [0.35, 0.55, 0.35], interpolation: 'smooth' },
-        ],
-      }
+/** Portable showreel props used by docs and schema tests. Pass real bird GLBs for production renders. */
+export function showreelDemo(birdGlb?: string, extraBirds?: Array<{ id: string; name: string; glb: string; position: [number, number, number] }>): AuthoringProps {
+  const birds: SceneObject[] = []
+  if (birdGlb) {
+    birds.push({
+      id: 'bird',
+      kind: 'model',
+      name: 'Sparrow',
+      position: [1.4, 4.4, -0.6],
+      glb: birdGlb,
+      life: { mode: 'flap', rate: 1.05, amplitude: 1, phaseMs: 40 },
+      keys: [
+        { at: 0, position: [1.4, 4.4, -0.6], rotation: [10, -28, 0], scale: [1, 1, 1] },
+        { at: 10000, position: [-1.8, 5.4, 1.8], rotation: [6, 42, 0], scale: [1, 1, 1], interpolation: 'smooth' },
+      ],
+    })
+  } else {
+    birds.push({
+      id: 'bird-proxy',
+      kind: 'cone',
+      name: 'Bird proxy',
+      position: [1.4, 4.4, -0.6],
+      scale: [0.35, 0.55, 0.35],
+      color: '#6e8f6a',
+      rotation: [90, 0, 0],
+      keys: [
+        { at: 0, position: [1.4, 4.4, -0.6], rotation: [90, -28, 0], scale: [0.35, 0.55, 0.35] },
+        { at: 10000, position: [-1.8, 5.4, 1.8], rotation: [90, 42, 0], scale: [0.35, 0.55, 0.35], interpolation: 'smooth' },
+      ],
+    })
+  }
+  for (const [i, bird] of (extraBirds ?? []).entries()) {
+    birds.push({
+      id: bird.id,
+      kind: 'model',
+      name: bird.name,
+      position: bird.position,
+      glb: bird.glb,
+      life: { mode: 'flap', rate: 0.9 + i * 0.12, amplitude: 1, phaseMs: 80 * i },
+      keys: [
+        { at: 0, position: bird.position, rotation: [8, -15 + i * 20, 0], scale: [1, 1, 1] },
+        {
+          at: 10000,
+          position: [bird.position[0] - 1.2, bird.position[1] + 0.7, bird.position[2] + 1.1],
+          rotation: [5, 30 + i * 15, 0],
+          scale: [1, 1, 1],
+          interpolation: 'smooth',
+        },
+      ],
+    })
+  }
   return {
-    background: '#141c28',
-    lighting: { exposure: 1.05, fill: 0.7, fog: 0.85 },
+    background: '#101722',
+    lighting: { exposure: 1.12, fill: 0.55, fog: 0.9 },
     storm: {
-      intensity: 1.2,
-      position: [0, 0, -5],
-      radius: 20,
+      intensity: 1.35,
+      position: [0, 0, -4.5],
+      radius: 22,
       seed: 9,
       keys: [
-        { at: 0, intensity: 0.25 },
-        { at: 2200, intensity: 1.35 },
-        { at: 7000, intensity: 0.7 },
+        { at: 0, intensity: 0.35, position: [2, 0, -3] },
+        { at: 1800, intensity: 1.45, position: [0, 0, -4.5] },
+        { at: 6200, intensity: 1.6, position: [-1.2, 0, -5] },
+        { at: 9500, intensity: 0.85, position: [-2, 0, -5.5] },
       ],
     },
     shots: [
-      { at: 0, from: [10, 5.2, 14], to: [0, 3.2, -2], fov: 36 },
-      { at: 7500, from: [7.5, 4.2, 11], to: [0, 4, -3], fov: 32 },
+      { at: 0, from: [11.5, 5.6, 15], to: [0, 3.4, -2], fov: 34 },
+      { at: 4200, from: [8.2, 4.0, 10.5], to: [0, 3.8, -3.5], fov: 30 },
+      { at: 9000, from: [6.5, 3.4, 9.2], to: [-0.5, 4.2, -4], fov: 28 },
     ],
     actors: [
       {
         id: 'sam',
         look: { kind: 'minecraft' },
         height: 5,
-        path: [{ at: 0, x: -3.4, z: 6.2, yaw: 28 }],
+        path: [
+          { at: 0, x: -3.6, z: 6.4, yaw: 18 },
+          { at: 10000, x: -3.1, z: 5.8, yaw: 8 },
+        ],
         cues: [
           { at: 0, play: 'idle' },
-          { at: 1600, play: 'amaze', fade: 220 },
-          { at: 5200, play: 'cower', fade: 280 },
+          { at: 1400, play: 'amaze', fade: 320 },
+          { at: 5600, play: 'cower', fade: 380 },
         ],
-        gaze: { target: { point: [0, 10, -5] }, strength: 1 },
+        gaze: {
+          target: { point: [0, 11, -4.5] },
+          strength: 1,
+          keys: [
+            { at: 0, point: [0, 11, -4.5], strength: 0.85 },
+            { at: 2500, point: [0, 12, -5], strength: 1 },
+            { at: 7000, point: [-1, 8, -4], strength: 1 },
+          ],
+        },
       },
       {
         id: 'alex',
         look: { kind: 'minecraft', slim: true },
         height: 4.8,
-        path: [{ at: 0, x: -1.2, z: 7.1, yaw: 18 }],
+        path: [
+          { at: 0, x: -1.1, z: 7.2, yaw: 12 },
+          { at: 10000, x: -0.6, z: 6.5, yaw: 0 },
+        ],
         cues: [
           { at: 0, play: 'idle' },
-          { at: 2100, play: 'point', fade: 200 },
-          { at: 5600, play: 'amaze', fade: 250 },
+          { at: 1900, play: 'point', fade: 260 },
+          { at: 5200, play: 'amaze', fade: 300 },
+          { at: 7800, play: 'cower', fade: 340 },
         ],
-        gaze: { target: { point: [0, 9, -5] }, strength: 0.95 },
+        gaze: {
+          target: { point: [0, 10, -4.5] },
+          strength: 0.95,
+          keys: [
+            { at: 0, point: [0, 10, -4.5], strength: 0.8 },
+            { at: 3000, point: [1, 11, -5], strength: 1 },
+            { at: 7500, point: [-2, 7, -3], strength: 1 },
+          ],
+        },
       },
     ],
     objects: [
-      bird,
+      ...birds,
       {
         id: 'plank',
         kind: 'box',
-        position: [2.4, 0.55, 1.1],
-        scale: [0.95, 0.14, 0.32],
+        position: [2.6, 0.55, 1.3],
+        scale: [1.1, 0.12, 0.28],
+        rotation: [0, 18, 12],
         color: '#6b4a2b',
-        physics: { body: 'dynamic', mass: 0.4, friction: 0.3, restitution: 0.12 },
+        physics: { body: 'dynamic', mass: 0.35, friction: 0.28, restitution: 0.14, angularDamping: 0.35 },
       },
       {
         id: 'crate',
         kind: 'box',
-        position: [-0.8, 0.7, 0.4],
-        scale: [0.7, 0.7, 0.7],
+        position: [-0.9, 0.75, 0.5],
+        scale: [0.65, 0.65, 0.65],
         color: '#8b5a2b',
-        physics: { body: 'dynamic', mass: 0.9, friction: 0.45 },
+        physics: { body: 'dynamic', mass: 0.85, friction: 0.42, restitution: 0.1 },
       },
       {
         id: 'barrel',
         kind: 'cylinder',
-        position: [1.1, 0.6, 2.2],
-        scale: [0.55, 0.9, 0.55],
+        position: [1.2, 0.65, 2.4],
+        scale: [0.5, 0.85, 0.5],
         color: '#4d5a3c',
-        physics: { body: 'dynamic', mass: 1.1, angularDamping: 0.2 },
+        physics: { body: 'dynamic', mass: 1.05, angularDamping: 0.25, friction: 0.4 },
+      },
+      {
+        id: 'board',
+        kind: 'box',
+        position: [-2.2, 0.4, 1.8],
+        scale: [0.85, 0.08, 0.35],
+        rotation: [0, -25, -8],
+        color: '#7a5a38',
+        physics: { body: 'dynamic', mass: 0.28, friction: 0.25, restitution: 0.16, angularDamping: 0.3 },
       },
     ],
   }

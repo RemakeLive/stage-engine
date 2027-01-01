@@ -107,29 +107,37 @@ export const presets = {
   kick: P('Patada', 'Combate', 1, true, kickKeys),
   hurt: P('Recibir golpe', 'Combate', 0.8, false, (t) => { const d = smooth(t / 0.08) * Math.exp(-4 * max(0, t - 0.08)) * smooth((0.8 - t) / 0.2), v = (a: Vec3, b?: Vec3) => a.map((x, i) => x * d + (b?.[i] ?? 0) * (1 - d)) as Vec3; return { torso: v([0.55, 0.25, 0]), head: v([0.5, 0, 0.2]), armR: v([1.1, 0, 0.7], rest.armR), armL: v([0.9, 0, -0.7], rest.armL), foreR: v([0.6, 0, 0], rest.foreR), foreL: v([0.6, 0, 0], rest.foreL), legR: v([-0.55, 0, 0]), legL: v([0.35, 0, 0]), shinR: v([-0.3, 0, 0]), shinL: v([-0.2, 0, 0]), root: v([0.12, 0, 0]) }; }),
   death: P('Caer derrotado', 'Combate', 1.4, false, deathKeys),
-  amaze: P('Asombro', 'Gestos', 1.6, true, (t) => {
-    const w = smooth(min(1, t / 0.35)), b = sin(TAU * t / 1.6)
+  amaze: P('Asombro', 'Gestos', 2.1, true, (t) => {
+    // Ease in, hold the awe, then a soft breath — not a snap to arms-up.
+    const enter = smooth(min(1, t / 0.55))
+    const breath = sin(TAU * t / 2.1)
+    const hold = 0.85 + 0.15 * smooth(min(1, max(0, t - 0.55) / 0.35))
+    const w = enter * hold
     const v = (a: Vec3) => a.map(x => x * w) as Vec3
     return {
-      head: v([0.55 + 0.05 * b, 0, 0]), torso: v([-0.12, 0, 0]),
-      armR: v([2.55, 0, 0.55]), armL: v([2.55, 0, -0.55]),
-      foreR: v([0.85, 0, 0]), foreL: v([0.85, 0, 0]),
-      legR: v([-0.2, 0, 0.08]), legL: v([0.15, 0, -0.08]),
-      shinR: v([-0.15, 0, 0]), shinL: v([-0.2, 0, 0]),
-      y: -0.04 * w,
+      head: v([0.62 + 0.04 * breath, 0.08 * breath, 0]),
+      torso: v([-0.18 + 0.03 * breath, 0.12, 0]),
+      armR: v([2.65, 0.08, 0.62]), armL: v([2.65, -0.08, -0.62]),
+      foreR: v([0.95, 0, 0]), foreL: v([0.95, 0, 0]),
+      legR: v([-0.18, 0, 0.1]), legL: v([0.12, 0, -0.1]),
+      shinR: v([-0.18, 0, 0]), shinL: v([-0.22, 0, 0]),
+      y: -0.05 * w + 0.015 * breath,
     }
   }),
-  cower: P('Encogerse', 'Gestos', 1.4, true, (t) => {
-    const w = smooth(min(1, t / 0.3)), shiver = sin(TAU * t * 3.2) * 0.04
+  cower: P('Encogerse', 'Gestos', 1.8, true, (t) => {
+    const enter = smooth(min(1, t / 0.45))
+    const shiver = sin(TAU * t * 2.6) * 0.035 * enter
+    const deepen = 0.75 + 0.25 * smooth(min(1, max(0, t - 0.4) / 0.5))
+    const w = enter * deepen
     const v = (a: Vec3) => a.map(x => x * w) as Vec3
     return {
-      ...crouch,
-      torso: v([-0.7 + shiver, 0.1, 0]), head: v([0.55, shiver * 2, 0.08]),
-      armR: v([1.5, 0.2, 0.45]), armL: v([1.5, -0.2, -0.45]),
-      foreR: v([1.35, 0, 0]), foreL: v([1.35, 0, 0]),
-      legR: v([1.05, 0, 0.12]), legL: v([1.05, 0, -0.12]),
-      shinR: v([-1.55, 0, 0]), shinL: v([-1.55, 0, 0]),
-      y: -0.35 * w,
+      torso: v([-0.78 + shiver, 0.18, 0.04 * shiver]),
+      head: v([0.62, shiver * 2.2, 0.1]),
+      armR: v([1.65, 0.28, 0.55]), armL: v([1.65, -0.28, -0.55]),
+      foreR: v([1.45, 0, 0]), foreL: v([1.45, 0, 0]),
+      legR: v([1.12, 0, 0.14]), legL: v([1.12, 0, -0.14]),
+      shinR: v([-1.62, 0, 0]), shinL: v([-1.62, 0, 0]),
+      y: -0.42 * w,
     }
   }),
 } satisfies Record<string, Preset> as Record<PresetName, Preset>

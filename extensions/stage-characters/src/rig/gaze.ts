@@ -24,7 +24,7 @@ function samplePath(actor: GazeActorRef, time: number) {
   const read = (row: typeof a) => [row.x, row.y ?? 0, row.z ?? 0, row.yaw ?? 0]
   const from = read(a)
   if (!b || time <= a.at) return { x: from[0]!, y: from[1]!, z: from[2]!, yaw: from[3]! }
-  const t = (time - a.at) / (b.at - a.at), to = read(b)
+  const t = ease((time - a.at) / Math.max(1, b.at - a.at)), to = read(b)
   return {
     x: from[0]! + (to[0]! - from[0]!) * t,
     y: from[1]! + (to[1]! - from[1]!) * t,
@@ -97,9 +97,16 @@ export function sampleGaze(
   return { target: resolveTarget(target, time, actor, actors, objects, poses), strength: clamp(strength, 0, 1) }
 }
 
+export interface GazePose {
+  frame: Frame
+  /** Extra body yaw in degrees, applied on top of the actor path yaw. */
+  bodyYaw: number
+}
+
 /**
- * Bend the head (and a little torso) toward a world point after the cue pose.
- * Eyes on Minecraft/Roblox meshes are painted; head pitch/yaw sells the glance.
+ * Bend head, torso and body toward a world point after the cue pose.
+ * Eyes on Minecraft/Roblox meshes are painted; pitch/yaw sells the glance.
+ * Returns a body yaw offset so the whole character eases toward the target.
  */
 export function applyGaze(
   frame: Frame,
@@ -108,7 +115,18 @@ export function applyGaze(
   worldTarget: Vec3 | undefined,
   strength: number,
 ): Frame {
-  if (!worldTarget || strength <= 0) return frame
+  return aimGaze(frame, place, height, worldTarget, strength).frame
+}
+
+/** Full gaze solve including body turn. Prefer this from the live draw loop. */
+export function aimGaze(
+  frame: Frame,
+  place: { x: number; y: number; z: number; yaw: number },
+  height: number,
+  worldTarget: Vec3 | undefined,
+  strength: number,
+): GazePose {
+  if (!worldTarget || strength <= 0) return { frame, bodyYaw: 0 }
   const headHeight = place.y + height * 0.85
   const origin = new THREE.Vector3(place.x, headHeight, place.z)
   const target = new THREE.Vector3(...worldTarget)
@@ -118,18 +136,29 @@ export function applyGaze(
   const lx = local.x * cos - local.z * sin
   const lz = local.x * sin + local.z * cos
   const ly = local.y
-  const yaw = clamp(Math.atan2(lx, Math.max(0.05, lz)), -0.9, 0.9)
-  const pitch = clamp(-Math.atan2(ly, Math.hypot(lx, lz)), -0.7, 0.55)
+  const desiredYaw = Math.atan2(lx, Math.max(0.05, lz))
+  // Body takes most of the turn; head finishes the glance within a softer clamp.
+  const bodyShare = 0.62
+  const bodyYawRad = clamp(desiredYaw * bodyShare, -0.75, 0.75) * strength
+  const headYaw = clamp(desiredYaw - bodyYawRad / Math.max(strength, 1e-6), -0.55, 0.55) * strength
+  const pitch = clamp(-Math.atan2(ly, Math.hypot(lx, lz)), -0.7, 0.55) * strength
   const head = toAngles(frame.rotations.head, 'head')
   const torso = toAngles(frame.rotations.torso, 'torso')
-  const aimedHead: Vec3 = [head[0] + pitch * strength, head[1] + yaw * strength, head[2]]
-  const aimedTorso: Vec3 = [torso[0] + pitch * 0.2 * strength, torso[1] + yaw * 0.35 * strength, torso[2]]
+  const aimedHead: Vec3 = [head[0] + pitch, head[1] + headYaw, head[2]]
+  const aimedTorso: Vec3 = [
+    torso[0] + pitch * 0.45,
+    torso[1] + headYaw * 0.55 + bodyYawRad * 0.25,
+    torso[2],
+  ]
   return {
-    ...frame,
-    rotations: {
-      ...frame.rotations,
-      head: toQuaternion(aimedHead),
-      torso: toQuaternion(aimedTorso),
+    frame: {
+      ...frame,
+      rotations: {
+        ...frame.rotations,
+        head: toQuaternion(aimedHead),
+        torso: toQuaternion(aimedTorso),
+      },
     },
+    bodyYaw: bodyYawRad * 180 / Math.PI,
   }
 }

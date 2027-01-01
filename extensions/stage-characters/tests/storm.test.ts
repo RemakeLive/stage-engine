@@ -42,8 +42,8 @@ describe('storm', () => {
     const effects = createStorm(scene)
     const root = scene.getObjectByName('Stage storm')!
     const snap = () => ({
-      funnel: root.children.find(c => c instanceof THREE.Mesh && (c.material as THREE.MeshStandardMaterial).opacity !== undefined)!.rotation.y,
-      light: root.children.find(c => c instanceof THREE.PointLight)!.intensity,
+      funnel: root.getObjectByName('Storm funnel')!.rotation.y,
+      light: (root.getObjectByName('Storm bolt light') as THREE.PointLight).intensity,
     })
     effects.draw(sampleStorm({ intensity: 1, seed: 3 }, 7100))
     const expected = snap()

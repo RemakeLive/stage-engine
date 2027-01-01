@@ -15,7 +15,7 @@ import { sampleCues, type Clip, type Cue } from './clip.ts'
 import { Character, type Look } from './character.ts'
 import { limbs, parents, toFrame, type Joint, type Vec3 } from './pose.ts'
 import { presets, type PresetName } from './presets.ts'
-import { applyGaze, sampleGaze, type Gaze } from './gaze.ts'
+import { aimGaze, applyGaze, sampleGaze, type Gaze } from './gaze.ts'
 import { createStorm, sampleStorm, validateStorm, type StormOptions } from './storm.ts'
 import { createPhysicsWorld } from './physics.ts'
 
@@ -320,10 +320,10 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
           const { frame, active } = sampleCues(actor.cues, time, actor.clips, character.reach)
           const place = sampleActorPath(actor,time)
           const gaze = sampleGaze(actor, time, actors, objects, physicsPose)
-          const posed = applyGaze(frame, place, actor.height ?? nativeHeight, gaze.target, gaze.strength)
+          const aimed = aimGaze(frame, place, actor.height ?? nativeHeight, gaze.target, gaze.strength)
           character.object.position.set(place.x, place.y, place.z)
-          character.object.rotation.y = place.yaw * Math.PI / 180
-          character.pose(posed, { prop: active && (actor.clips?.[active.play] ?? presets[active.play as PresetName]).prop })
+          character.object.rotation.y = (place.yaw + aimed.bodyYaw) * Math.PI / 180
+          character.pose(aimed.frame, { prop: active && (actor.clips?.[active.play] ?? presets[active.play as PresetName]).prop })
         }
         for (const view of views) view.update()
         const shot = editorView ?? sampleShot(shots,time)

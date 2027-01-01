@@ -82,6 +82,12 @@ function resolveGround(body: BodyState) {
   body.velocity[0] *= 1 - body.friction
   body.velocity[2] *= 1 - body.friction
   body.angular = scale(body.angular, 1 - body.friction * 0.5)
+  // Settle thin resting contacts so planks stop jittering.
+  const speed = Math.hypot(body.velocity[0], body.velocity[1], body.velocity[2])
+  if (speed < 0.12 && Math.hypot(body.angular[0], body.angular[1], body.angular[2]) < 0.25) {
+    body.velocity = [0, 0, 0]
+    body.angular = scale(body.angular, 0.35)
+  }
 }
 
 function resolvePair(a: BodyState, b: BodyState) {
@@ -130,27 +136,42 @@ export function dampingScale(damping: number, dt: number) {
   return Math.exp(-rate * step)
 }
 
+function integrateBody(body: BodyState, storm: StormSample, dt: number) {
+  const wind = sampleStormWind(storm, body.position)
+  const accel = add([0, -9.81, 0], scale(wind.force, 1 / body.mass))
+  body.velocity = add(body.velocity, accel, dt)
+  body.angular = add(body.angular, wind.torque, dt)
+  const damp = dampingScale(body.linearDamping, dt)
+  const adamp = dampingScale(body.angularDamping, dt)
+  body.velocity = scale(body.velocity, damp)
+  body.angular = scale(body.angular, adamp)
+  // Soft clamp keeps extreme storms from exploding the cache.
+  if (length(body.velocity) > 80) body.velocity = scale(body.velocity, 80 / length(body.velocity))
+  if (length(body.angular) > 40) body.angular = scale(body.angular, 40 / length(body.angular))
+  body.position = add(body.position, body.velocity, dt)
+  body.rotation = add(body.rotation, scale(body.angular, 180 / Math.PI), dt)
+  body.half = halfExtents(body.kind, body)
+}
+
 function step(bodies: BodyState[], storm: StormSample, dt: number) {
   for (const body of bodies) {
     if (!body.dynamic) continue
-    const wind = sampleStormWind(storm, body.position)
-    const accel = add([0, -9.81, 0], scale(wind.force, 1 / body.mass))
-    body.velocity = add(body.velocity, accel, dt)
-    body.angular = add(body.angular, wind.torque, dt)
-    const damp = dampingScale(body.linearDamping, dt)
-    const adamp = dampingScale(body.angularDamping, dt)
-    body.velocity = scale(body.velocity, damp)
-    body.angular = scale(body.angular, adamp)
-    // Soft clamp keeps extreme storms from exploding the cache.
-    if (length(body.velocity) > 80) body.velocity = scale(body.velocity, 80 / length(body.velocity))
-    if (length(body.angular) > 40) body.angular = scale(body.angular, 40 / length(body.angular))
-    body.position = add(body.position, body.velocity, dt)
-    body.rotation = add(body.rotation, scale(body.angular, 180 / Math.PI), dt)
-    body.half = halfExtents(body.kind, body)
+    // Subdivide fast movers so thin AABBs do not tunnel through the ground or each other.
+    const travel = length(body.velocity) * dt
+    const limit = Math.max(body.half[0], body.half[1], body.half[2]) * 0.45
+    const slices = travel > limit ? Math.min(8, Math.ceil(travel / Math.max(limit, 1e-4))) : 1
+    const slice = dt / slices
+    for (let i = 0; i < slices; i++) {
+      integrateBody(body, storm, slice)
+      resolveGround(body)
+    }
   }
   for (const body of bodies) if (body.dynamic) resolveGround(body)
-  for (let i = 0; i < bodies.length; i++) {
-    for (let j = i + 1; j < bodies.length; j++) resolvePair(bodies[i]!, bodies[j]!)
+  // Two passes make stacked / tumbling contacts settle more believably within one tick.
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < bodies.length; i++) {
+      for (let j = i + 1; j < bodies.length; j++) resolvePair(bodies[i]!, bodies[j]!)
+    }
   }
 }
 
