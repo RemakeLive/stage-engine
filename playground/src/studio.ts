@@ -768,7 +768,7 @@ export function createStudio(inFrame = false) {
         error.value = entry.error
         if (failure instanceof DocumentError) {
           if (isDocumentDraft(name, args, document.value)) draftValidationError.value = entry.error
-          else if (name !== 'set_document') validationError.value = entry.error
+          else if (name !== 'set_document' && name !== 'open_file') validationError.value = entry.error
         }
       }
       throw failure
