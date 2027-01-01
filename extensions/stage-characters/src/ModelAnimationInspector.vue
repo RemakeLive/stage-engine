@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { locale } from './i18n.ts'
-import { MAX_MODEL_PHASE_MS, modelTimeMs, type ModelAnimation, type ModelClip } from './rig/model-animation.ts'
+import { computed, ref, toRaw } from 'vue'
+import { MAX_MODEL_PHASE_MS, modelTimeMs, type ModelAnimation, type ModelClip } from './rig/animation-data.ts'
+import { heldRates } from './rig/held-rates.ts'
 
-const props = defineProps<{ clips: readonly ModelClip[]; animation?: ModelAnimation; time: number }>()
+const props = defineProps<{ es: boolean; clips: readonly ModelClip[]; animation?: ModelAnimation; time: number }>()
 const emit = defineEmits<{ change: [value: ModelAnimation | undefined] }>()
-const l = (es: string, en: string) => (locale.value === 'es' ? es : en)
+const l = (es: string, en: string) => (props.es ? es : en)
 const clip = computed(() => props.clips.find(c => c.index === props.animation?.clip))
 const phaseWarning = ref(false)
-let resumeRate = 1
+const resumeRate = computed(() => props.animation && (props.animation.rate || heldRates.get(toRaw(props.animation))) || 1)
 
 function select(event: Event) {
   phaseWarning.value = false
@@ -16,13 +16,15 @@ function select(event: Event) {
   if (value === '') return emit('change', undefined)
   const next = props.clips.find(c => c.index === Number(value))
   if (!next) return
-  resumeRate = 1
   emit('change', { clip: next.index, enabled: true, loop: next.loop, rate: 1, phaseMs: 0 })
 }
 
 function change(update: Partial<ModelAnimation>) {
   phaseWarning.value = false
-  if (props.animation) emit('change', { ...props.animation, ...update })
+  if (!props.animation) return
+  const next = { ...props.animation, ...update }
+  if (next.rate === 0) heldRates.set(next, resumeRate.value)
+  emit('change', next)
 }
 
 function number(key: 'rate' | 'phaseMs', event: Event) {
@@ -33,7 +35,6 @@ function number(key: 'rate' | 'phaseMs', event: Event) {
     return
   }
   if (input.valueAsNumber === props.animation[key]) return
-  if (key === 'rate' && props.animation.rate) resumeRate = props.animation.rate
   change({ [key]: input.valueAsNumber })
 }
 
@@ -44,8 +45,7 @@ function transport(reverse: boolean) {
   if (!animation?.enabled || !clip.value) return
   const duration = clip.value.durationMs
   let at = modelTimeMs(animation, duration, props.time)
-  if (animation.rate) resumeRate = animation.rate
-  const rate = reverse ? -animation.rate : animation.rate ? 0 : resumeRate
+  const rate = reverse ? -animation.rate : animation.rate ? 0 : resumeRate.value
   if (reverse && !animation.loop) {
     if (rate < 0 && at === 0) at = duration
     else if (rate > 0 && at === duration) at = 0
@@ -105,6 +105,7 @@ function transport(reverse: boolean) {
           {{ l('Invertir', 'Reverse') }}
         </button>
       </div>
+      <small v-if="animation.enabled && !animation.rate">{{ l('Reanudar a', 'Resume at') }} {{ resumeRate }}×</small>
       <small v-if="phaseWarning" role="alert">
         {{ l('El cambio requiere una fase fuera del límite de ±24 h.', 'This change requires a phase outside the ±24 h limit.') }}
       </small>

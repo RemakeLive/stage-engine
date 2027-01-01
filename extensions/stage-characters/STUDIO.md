@@ -28,11 +28,13 @@ The inspector edits parent-relative position, XYZ Euler angles in degrees and po
 
 ## Integration boundary
 
-Studio owns the document, command queue, history, transport, persistence and export. Only validated primitive shapes, groups, point lights, lighting and camera shots reach the optional viewport. The host recognizes the exact bundled adapter and loads its own fixed same-origin editor module. Arbitrary layer source remains in the normal isolated Stage player. The player module is linked only for documents using the adapter. Neither editor controls nor an editor camera are serialized. HTML export includes the renderer and works offline.
+Studio owns the document, command queue, history, transport, persistence and export. The optional viewport accepts validated primitives, groups, embedded GLBs, per-instance clips and material overrides, actor rigs, lighting, atmosphere tracks, camera shots, captions and two reviewed color grades. The native layer shares its material and clip inspectors with the standalone editor. The host recognizes the exact bundled adapter and loads its own fixed same-origin editor module. Arbitrary layer source remains in the normal isolated Stage player. The player module is linked only for documents using the adapter. Neither editor controls nor an editor camera are serialized. HTML export includes the renderer and works offline.
 
 The prototype matches a specific adapter version. Future source changes need an explicit migration for existing JSON projects.
 
-The optional package is built separately. The core and regular 2D development build need neither Three nor BlockRig. The feature is off for the embedded Studio UI. The standalone `/stage-3d/` entry and catalog links remain available for advanced scenes, including GLB models, materials, actors and effects. Those projects are not yet imported into the native workspace. Retire the standalone editor after the data-only adapter supports those features, legacy files and credits round-trip, and the catalog and material browser checks pass through Studio. Keep old URLs as compatibility routes at that point.
+The optional package is built separately. The core and regular 2D development build need neither Three nor BlockRig. The feature is off for the embedded Studio UI. Studio opens the full tour catalog in place. The existing `/stage-3d/` entry supports older links, custom shaders and tools outside this workspace. The native inspector preserves embedded motion clips and supports editing cues and actor paths. Use the dedicated rig editor for bone-level clip authoring.
+
+Large snapshots use IndexedDB. Wait for the saved indicator before leaving the page. Project JSON remains the portable copy. Opening a gallery item leaves the previous autosave intact until the first edit. The shared undo history can restore the previous project. The Project menu's search includes the source tour's ID and name as well as the localized display title.
 
 ## Browser verification
 
@@ -43,6 +45,7 @@ VITE_STAGE_STATIC=1 VITE_STAGE_3D=1 bun run build:playground
 node scripts/assemble-3d.mjs
 bun x --no-install playwright install --only-shell chromium
 node scripts/check-native-3d.mjs
+node scripts/check-native-assets.mjs
 node scripts/check-3d.mjs
 node extensions/stage-characters/scripts/check-materials.mjs
 ```

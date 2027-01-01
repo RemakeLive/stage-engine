@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import OutdoorInspector from './OutdoorInspector.vue'
-import { outdoorDefaults, type Outdoors } from './rig/outdoors.ts'
+import { outdoorDefaults, outdoorSlots, type Outdoors } from './rig/outdoors.ts'
 import MaterialInspector from './MaterialInspector.vue'
 import ModelAnimationInspector from './ModelAnimationInspector.vue'
 import type { ModelAnimation } from './rig/model-animation.ts'
@@ -674,9 +674,9 @@ function pointerUp(event: PointerEvent) {
         <label class="field">{{ l('Nombre','Name') }}<input :value="selectedObject.name ?? selectedObject.id" maxlength="100" @change="remember();selectedObject.name=($event.target as HTMLInputElement).value"></label>
         <label class="field">{{ l('Grupo padre','Parent group') }}<select :value="selectedObject.parent ?? ''" @change="setParent"><option value="">{{ l('Raíz','Root') }}</option><option v-for="item in parentChoices" :key="item.id" :value="item.id">{{ item.name ?? item.id }}</option></select></label>
         <div class="row-actions"><button @click="remember();selectedObject.visible=selectedObject.visible===false"><EyeOff v-if="selectedObject.visible===false"/><Eye v-else/>{{ l('Visibilidad','Visibility') }}</button><button @click="duplicateObject"><Copy/>{{ l('Duplicar','Duplicate') }}</button></div>
-        <ModelAnimationInspector v-if="modelClips?.length" :key="'animation-' + selectedObject.id"
+        <ModelAnimationInspector v-if="modelClips?.length" :es="locale === 'es'" :key="'animation-' + selectedObject.id"
           :clips="modelClips" :animation="selectedObject.animation" :time="time" @change="editAnimation" />
-        <MaterialInspector v-if="surface" :key="selectedObject.id" :slots="surface.slots" :preview="surface.preview"
+        <MaterialInspector v-if="surface" :es="locale === 'es'" :key="selectedObject.id" :slots="surface.slots" :preview="surface.preview"
           :overrides="selectedObject.materialOverrides" @change="editMaterials" />
         <fieldset :disabled="transformFull" v-for="field in transforms" :key="field">
           <legend>{{ transformLabel(field) }}</legend>
@@ -750,7 +750,7 @@ function pointerUp(event: PointerEvent) {
           </template>
         </template>
         <template v-if="props.environment !== 'cinematic'">
-          <OutdoorInspector :settings="outdoors" :objects="objects" @change="editOutdoors" />
+          <OutdoorInspector :es="locale === 'es'" :read-slots="outdoorSlots" :settings="outdoors" :objects="objects" @change="editOutdoors" />
           <p class="tree-label">{{ l('Atmósfera · animable','Atmosphere · keyframed') }}</p>
           <label v-for="field in (['sky','horizon','fogColor','sunColor'] as const)" :key="field" class="field">{{ {sky:l('Cielo','Sky'),horizon:l('Horizonte','Horizon'),fogColor:l('Color niebla','Fog color'),sunColor:l('Color sol','Sun color')}[field] }}<input :disabled="transformFull" type="color" :value="atmosphere[field]" @change="remember();setAtmosphere({[field]:($event.target as HTMLInputElement).value})"></label>
           <label v-for="field in (['fogNear','fogFar','sunPower'] as const)" :key="field" class="field">{{ {fogNear:l('Inicio niebla','Fog start'),fogFar:l('Fin niebla','Fog end'),sunPower:l('Potencia sol','Sun power')}[field] }}<input :disabled="transformFull" type="number" min="0" :max="field==='sunPower'?20:200" step=".1" :value="pretty(atmosphere[field])" @change="updateNumeric($event,n=>setAtmosphere({[field]:n}),atmosphere[field],0,field==='sunPower'?20:200)"></label>

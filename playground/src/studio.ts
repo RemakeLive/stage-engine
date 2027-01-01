@@ -9,7 +9,7 @@ import { matchesSignal, sceneSteps, type Json, type Layer, type SceneInput, type
 import { createPlayer, type IsolatedPlayer, type Placement, type PlaybackRange } from '../../src/player/index.ts'
 import { layerControls } from '../../src/control/commands.ts'
 import { checkArgs, commands, editDocument, emptyDocument, findLayer, findScene, restoreStyles, shortenStyles } from './commands.ts'
-import { discover, loadBlock, loadExample } from './examples.ts'
+import { discover, loadBlock, loadExample, type ExampleSource } from './examples.ts'
 import { isTimeline, positionCalls, readPosition, restTime, seekScene, previewDuration } from './position.ts'
 
 export interface LogEntry {
@@ -31,7 +31,7 @@ const normalizeSamples = (samples: SignalSample[] = []): Sample[] => samples.map
   signal, data: data === undefined ? {} : data, ...(button !== undefined && { button }),
 }))
 // Record samples for project switches and explicit edits to the sample list.
-type HistoryEntry = { document: StageDocument; samples?: Sample[]; replaceProject?: true; example?: string; rename?: Edit; live?: LiveLayerEdit }
+type HistoryEntry = { document: StageDocument; samples?: Sample[]; replaceProject?: true; credits?: ExampleSource['credits']; example?: string; rename?: Edit; live?: LiveLayerEdit }
 
 function isDocumentDraft(name: string, args: Args, document: StageDocument) {
   // Only the in-editor document.json tab passes through the current component map.
@@ -152,6 +152,8 @@ export function createStudio(inFrame = false) {
   const future = shallowRef<HistoryEntry[]>([])
   const samples = shallowRef<Sample[]>([])
   const currentExample = ref('')
+  // Attribution belongs to the project file, outside the executable bundle.
+  let credits: ExampleSource['credits']
   const busy = ref(false)
   const loading = ref(false)
   let pendingLoads = 0
@@ -227,7 +229,7 @@ export function createStudio(inFrame = false) {
 
   async function compile(next: StageDocument, sources: string): Promise<StageBundle> {
     const native = await nativeExtension(next)
-    native?.checkNativeLayers(next)
+    await native?.checkNativeLayers(next)
     // Layout, timing and props affect the document, not the generated component code.
     const cached = loaded && sources === loadedSources ? loaded : undefined
     const empty = !Object.keys(next.components).length && !next.theme
@@ -395,7 +397,7 @@ export function createStudio(inFrame = false) {
     const previous: HistoryEntry = {
       document: document.value,
       ...(next.samples !== undefined && { samples: samples.value }),
-      ...(replacing && { replaceProject: true, example: currentExample.value }),
+      ...(replacing && { replaceProject: true, example: currentExample.value, credits }),
       ...(live && { live }),
     }
     // Record the inverse for both directions of travel. Restore the live playhead,
@@ -410,6 +412,7 @@ export function createStudio(inFrame = false) {
       await show(next.document, !replacing, edit)
     }
     if (next.samples !== undefined) samples.value = next.samples
+    if (replacing) credits = next.credits
     currentExample.value = next.example ?? ''
     validationError.value = ''
     draftValidationError.value = ''
@@ -422,6 +425,12 @@ export function createStudio(inFrame = false) {
     if (edit && next.document.components.Stage3D) {
       const { name, args } = edit
       const native = await nativeExtension(next.document)
+      if (native && !next.replaceProject) {
+        const rename = (name === 'update_scene' || name === 'update_layer') && args.changes.id
+          ? { scene: args.scene, layer: name === 'update_layer' ? args.layer : undefined, to: args.changes.id }
+          : undefined
+        native.carryHeldRates(document.value, next.document, rename)
+      }
       if (native && (name === 'set_document' || name === 'remove_layer' || name === 'remove_scene' ||
         (name === 'update_layer' && args.changes.component))) {
         native.forgetUnusedAdapter(next.document)
@@ -466,7 +475,7 @@ export function createStudio(inFrame = false) {
     .filter(({ start }) => typeof start === 'object' && matchesSignal(start, name, data))
   const projectFile = (): StageDocument => {
     const { samples: _, ...project } = document.value
-    return samples.value.length ? { ...project, samples: samples.value } : project
+    return { ...project, ...(samples.value.length && { samples: samples.value }), ...(credits && { credits }) }
   }
 
   const actions: Record<string, (args: Args) => unknown> = {
@@ -481,9 +490,10 @@ export function createStudio(inFrame = false) {
     get_state: summary,
     list_catalog: async () => structuredClone(await discover(AbortSignal.timeout(10000))),
     async load_example({ name }) {
-      const example = await download((signal, progress) => loadExample(name, signal, progress))
+      const example = await download((signal, progress) => loadExample(name, signal, progress, !inFrame))
       await commit({
         document: example.document,
+        credits: example.credits,
         replaceProject: true,
         example: name,
         samples: normalizeSamples(example.samples),
@@ -593,13 +603,29 @@ export function createStudio(inFrame = false) {
     },
   }
 
-  async function perform(name: string, args: Args) {
+  async function perform(name: string, args: Args, source: LogEntry['source']) {
     // Private UI action. Compose two validated edits in one queue item, with
     // one undo entry and no intermediate project/selection reset.
-    if (name === 'add_stage_3d' && !inFrame && import.meta.env.VITE_STAGE_3D === '1') {
+    if (source === 'user' && name === 'add_stage_3d' && !inFrame && import.meta.env.VITE_STAGE_3D === '1') {
       const { insertLayer } = await import('./native3d/bridge.ts')
       const next = insertLayer(document.value, args.scene)
       await commit({ document: next })
+      return { ok: true }
+    }
+    if (source === 'user' && name === 'edit_stage_3d' && !inFrame && import.meta.env.VITE_STAGE_3D === '1') {
+      // Immutable inspector snapshots can share models and tracks with the
+      // previous history entry. Avoid parsing all embedded GLBs on each drag.
+      const doc = document.value
+      const native = await nativeExtension(doc)
+      const layer = findLayer(doc, args)
+      if (!native || layer.component !== 'Stage3D') throw Error('No native layer')
+      const replacement = { ...layer, props: args.props }
+      const scenes = doc.scenes.map(s => s.id !== args.scene ? s : {
+        ...s, layers: s.layers.map(row => row === layer ? replacement : row),
+      })
+      const next = validateDocument({ ...doc, scenes })
+      await native.checkNativeLayers(next)
+      await commit({ document: next, live: { scene: args.scene, layer: args.layer, kind: 'props' } })
       return { ok: true }
     }
     const command = Object.hasOwn(commands, name) ? commands[name]! : undefined
@@ -614,14 +640,17 @@ export function createStudio(inFrame = false) {
     }
     const before = document.value
     const design = name === 'add_block' ? await download((signal, progress) => loadBlock(args.block, signal, progress)) : undefined
-    const next = editDocument(before, name, design ? { ...args, design } : args, measured(args.scene))
     const applyingDraft = isDocumentDraft(name, args, before)
+    const incoming = name === 'set_document' && !applyingDraft && !inFrame && import.meta.env.VITE_STAGE_3D === '1'
+      && (args.document?.components?.Characters || args.document?.credits)
+      ? await (await import('./native3d/bridge.ts')).readFileProject(args.document) : undefined
+    const next = incoming?.document ?? editDocument(before, name, design ? { ...args, design } : args, measured(args.scene))
     if (applyingDraft && next.styles) next.styles = restoreStyles(next.styles, before.styles)
     const replacing = name === 'new_document' || (name === 'set_document' && !applyingDraft)
     const changesSamples = applyingDraft && JSON.stringify(next.samples) !== JSON.stringify(before.samples)
     await commit({
       document: next,
-      ...(replacing && { replaceProject: true }),
+      ...(replacing && { replaceProject: true, credits: incoming?.credits }),
       samples: replacing || changesSamples ? normalizeSamples(next.samples) : undefined,
     }, { name, args })
     const signal = args.scene === undefined ? design?.signal : undefined
@@ -631,7 +660,10 @@ export function createStudio(inFrame = false) {
 
   /** Runs one command at a time, in order, whether it comes from the interface or from outside. */
   function execute(name: string, args: Args = {}, source: LogEntry['source'] = 'program', guard?: EditGuard): Promise<unknown> {
-    const entry = reactive<LogEntry>({ id: ++count, source, name, args, done: false })
+    const summary = name === 'edit_stage_3d' || (name === 'update_layer' && args.changes?.props)
+      ? { scene: args.scene, layer: args.layer }
+      : name === 'set_document' ? { document: args.document?.name } : args
+    const entry = reactive<LogEntry>({ id: ++count, source, name, args: summary, done: false })
     const record = () => {
       const last = log.value.at(-1)
       const repeated = last && last.name === name && last.source === source && ['seek', 'get_state'].includes(name)
@@ -659,7 +691,7 @@ export function createStudio(inFrame = false) {
         if (source === 'user' && revision !== projectRevision.value && (name === 'send_signal' || name === 'play')) {
           throw new Error('El proyecto cambió antes de reproducir la señal.')
         }
-        return await perform(name, args)
+        return await perform(name, args, source)
       } finally {
         if (name === 'seek') pendingSeeks.value--
         if (openingProject && --pendingLoads === 0) loading.value = false

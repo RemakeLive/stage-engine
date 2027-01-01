@@ -1,25 +1,51 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { ChevronDown, ChevronLeft, ChevronRight, DiamondMinus, DiamondPlus, RotateCcw, Trash2 } from '@lucide/vue'
-import { camera, descendants, editable, marks, pose, replace, setShot, title, toggleKey, transform,
-  type Item, type Key, type Model, type Shot, type Transform, type Vec3 } from './model.ts'
+import { computed, defineAsyncComponent, inject, shallowRef, watch } from 'vue'
+import { ChevronDown, ChevronLeft, ChevronRight, Copy, DiamondMinus, DiamondPlus, RotateCcw, Trash2 } from '@lucide/vue'
+import { actorPose, camera, descendants, duplicate, editable, editOutdoors, marks, maxActors, maxLights, maxObjects,
+  pose, removeObject, replace, setShot, title, toggleKey, transform,
+  type Item, type Key, type Model, type Particle, type Shot, type Transform, type Vec3 } from './model.ts'
+import type { ModelClip } from '../../../extensions/stage-characters/src/rig/animation-data.ts'
+import type { OutdoorSlot } from '../../../extensions/stage-characters/src/rig/outdoor-data.ts'
+import { runtime, type Materials } from './runtime.ts'
+import ActorOptions from './ActorOptions.vue'
+const OutdoorInspector = defineAsyncComponent(() => import('../../../extensions/stage-characters/src/OutdoorInspector.vue'))
+const ModelAnimationInspector = defineAsyncComponent(() => import('../../../extensions/stage-characters/src/ModelAnimationInspector.vue'))
+const MaterialInspector = defineAsyncComponent(() => import('../../../extensions/stage-characters/src/MaterialInspector.vue'))
 
 const props = defineProps<{ model: Model; id: string; time: number; autoKey: boolean; es: boolean; disabled: boolean }>()
 const emit = defineEmits<{ select: [id: string]; edit: [model: Model, select?: string]; seek: [time: number]; error: [message: string] }>()
 const l = (es: string, en: string) => props.es ? es : en
 const item = computed(() => props.model.objects.find(o => o.id === props.id))
+const actor = computed(() => props.model.actors.find(a => a.id === props.id))
+const modelMaterials = inject<(id: string) => Materials | undefined>('nativeModelMaterials')
+const modelClips = inject<(id: string) => ModelClip[] | undefined>('nativeModelClips')
+const clips = computed(() => item.value?.kind === 'model' ? modelClips?.(item.value.id) : undefined)
+const surface = computed(() => item.value?.kind === 'model' ? modelMaterials?.(item.value.id) : undefined)
+const readSlots = shallowRef<(encoded: string) => OutdoorSlot[]>()
+watch(() => props.id, async id => {
+  if (id !== '@world' || readSlots.value) return
+  try { readSlots.value = (await runtime()).outdoorSlots }
+  catch (error) { emit('error', String(error)) }
+}, { immediate: true })
 const children = computed(() => descendants(props.model, props.id))
 const groups = computed(() => props.model.objects.filter(o => o.kind === 'group' && !children.value.has(o.id)))
-const value = computed(() => item.value && pose(item.value, props.time))
+const value = computed(() => actor.value ? actorPose(actor.value, props.time) : item.value && pose(item.value, props.time))
 const shot = computed(() => camera(props.model, props.time))
 const track = computed(() => marks(props.model, props.id))
 const key = computed(() => item.value?.keys?.find(k => k.at === props.time))
-const atKey = computed(() => track.value.some(k => k.at === props.time))
+const atKey = computed(() => (actor.value ? actor.value.path ?? [] : track.value).some(k => k.at === props.time))
 const previous = computed(() => track.value.findLast(k => k.at < props.time))
 const next = computed(() => track.value.find(k => k.at > props.time))
 const canEdit = computed(() => editable(props.model, props.id, props.time, props.autoKey))
-const canToggle = computed(() => atKey.value ? !!item.value || track.value.length > 1 : editable(props.model, props.id, props.time, true))
+const canToggle = computed(() => atKey.value ? !!item.value || !!actor.value || track.value.length > 1 : editable(props.model, props.id, props.time, true))
 const removeTitle = computed(() => children.value.size === 1 ? l('Eliminar objeto', 'Delete object') : l('Mueve los objetos fuera del grupo para eliminarlo', 'Move children out before deleting the group'))
+const duplicateTitle = computed(() => actor.value ? l('Duplicar actor', 'Duplicate actor') : l('Duplicar objeto', 'Duplicate object'))
+const canDuplicate = computed(() => {
+  if (actor.value) return props.model.actors.length < maxActors
+  const lights = props.model.objects.filter(o => o.kind === 'light')
+  return props.model.objects.length + children.value.size <= maxObjects
+    && lights.length + lights.filter(o => children.value.has(o.id)).length <= maxLights
+})
 const axes = ['X', 'Y', 'Z'] as const
 type VectorField = keyof Transform | 'from' | 'to'
 const vectors = computed<{ field: VectorField; label: string; data: Vec3 }[]>(() => {
@@ -28,7 +54,7 @@ const vectors = computed<{ field: VectorField; label: string; data: Vec3 }[]>(()
     { field: 'to', label: l('Objetivo', 'Target'), data: shot.value.to },
   ]
   const position = { field: 'position' as const, label: l('Posición', 'Position'), data: value.value.position }
-  return item.value?.kind === 'light' ? [position] : [
+  return actor.value || item.value?.kind === 'light' ? [position] : [
     position,
     { field: 'rotation', label: l('Rotación (°)', 'Rotation (°)'), data: value.value.rotation },
     { field: 'scale', label: l('Escala', 'Scale'), data: value.value.scale },
@@ -40,14 +66,25 @@ const lighting = computed(() => [
   { name: 'fog', label: l('Densidad de niebla', 'Fog density'), min: .25 },
 ] as const)
 const material = computed(() => [
-  { name: 'roughness', label: l('Rugosidad', 'Roughness'), fallback: .6 },
-  { name: 'metalness', label: l('Metalizado', 'Metalness'), fallback: 0 },
+  { name: 'roughness', label: l('Rugosidad', 'Roughness'), fallback: .6, max: 1 },
+  { name: 'metalness', label: l('Metalizado', 'Metalness'), fallback: 0, max: 1 },
+  { name: 'opacity', label: l('Opacidad', 'Opacity'), fallback: 1, max: 1 },
+  { name: 'emissiveIntensity', label: l('Emisión', 'Emission'), fallback: 0, max: 10 },
 ] as const)
+const particles = computed(() => [
+  { name: 'count', label: l('Cantidad', 'Count'), min: 0, max: 4096 },
+  { name: 'speed', label: l('Velocidad', 'Speed'), min: -10, max: 10 },
+  { name: 'spread', label: l('Dispersión', 'Spread'), min: .1, max: 100 },
+  { name: 'size', label: l('Tamaño', 'Size'), min: .1, max: 32 },
+] as const)
+const particle = computed<Particle>(() => item.value?.particle ?? { count: 256, speed: .5, spread: 3, size: 4 })
 
 function patch(changes: Partial<Item>) {
   const updated = { ...item.value!, ...changes }
   if (!updated.parent) delete updated.parent
   if (!updated.name) delete updated.name
+  if (!updated.animation) delete updated.animation
+  if (!updated.materialOverrides) delete updated.materialOverrides
   emit('edit', replace(props.model, updated))
 }
 function interpolation(value: Key['interpolation']) {
@@ -84,8 +121,15 @@ function axis(event: Event, field: VectorField, data: Vec3, i: number) {
   })
 }
 function remove() {
+  if (actor.value) {
+    emit('edit', { ...props.model, actors: props.model.actors.filter(a => a !== actor.value) }, '')
+    return
+  }
   if (children.value.size !== 1 || !item.value) return
-  emit('edit', { ...props.model, objects: props.model.objects.filter(o => o !== item.value) }, item.value.parent ?? '')
+  emit('edit', removeObject(props.model, item.value.id), item.value.parent ?? '')
+}
+function copy() {
+  if (canDuplicate.value && !props.disabled) emit('edit', ...duplicate(props.model, props.id))
 }
 function onEnter(event: KeyboardEvent) {
   if (event.target instanceof HTMLInputElement && ['number', 'text'].includes(event.target.type)) event.target.blur()
@@ -94,14 +138,17 @@ function onEnter(event: KeyboardEvent) {
 
 <template>
   <section class="panel native-inspector" :aria-label="l('Inspector 3D', '3D inspector')" @keydown.enter="onEnter">
-    <header v-if="item">
-      <input class="title" type="text" maxlength="100" :aria-label="l('Nombre del objeto', 'Object name')" :value="title(item, es)" :disabled="disabled"
+    <header v-if="item || actor">
+      <input v-if="item" class="title" type="text" maxlength="100" :aria-label="l('Nombre del objeto', 'Object name')" :value="title(item, es)" :disabled="disabled"
         @change="patch({ name: ($event.target as HTMLInputElement).value.trim() })">
-      <button class="icon" :title="removeTitle" :aria-label="removeTitle" :disabled="disabled || children.size > 1" @click="remove"><Trash2 /></button>
+      <h2 v-else>{{ actor?.id }}</h2>
+      <button class="icon" :title="duplicateTitle" :aria-label="duplicateTitle" :disabled="disabled || !canDuplicate" @click="copy"><Copy /></button>
+      <button class="icon" :title="actor ? l('Eliminar actor', 'Delete actor') : removeTitle"
+        :aria-label="actor ? l('Eliminar actor', 'Delete actor') : removeTitle" :disabled="disabled || children.size > 1" @click="remove"><Trash2 /></button>
     </header>
     <header v-else><h2>{{ id === '' ? l('Cámara', 'Camera') : l('Iluminación', 'Lighting') }}</h2></header>
 
-    <template v-if="item || id === ''">
+    <template v-if="item || actor || id === ''">
       <div class="native-keys">
         <button class="icon" :disabled="!previous || disabled" :aria-label="l('Clave anterior', 'Previous key')" @click="emit('seek', previous!.at)"><ChevronLeft /></button>
         <button :disabled="disabled || !canToggle" @click="emit('edit', toggleKey(model, id, time))">
@@ -119,7 +166,7 @@ function onEnter(event: KeyboardEvent) {
       <p v-if="!canEdit" class="hint">{{ canToggle ? l('Añade una clave o activa Auto para editar aquí.', 'Add a key or enable Auto to edit here.') : l('Se alcanzó el límite de claves.', 'Key limit reached.') }}</p>
 
       <details open>
-        <summary><ChevronDown /><h3>{{ item ? l('Transformación local', 'Local transform') : l('Encuadre', 'Framing') }}</h3></summary>
+        <summary><ChevronDown /><h3>{{ actor ? l('Transformación', 'Transform') : item ? l('Transformación local', 'Local transform') : l('Encuadre', 'Framing') }}</h3></summary>
         <label v-if="item && groups.length" class="prop-row">{{ l('Grupo', 'Parent') }}
           <select :aria-label="l('Grupo', 'Parent')" :title="l('Conserva las coordenadas locales al cambiar de grupo', 'Changing parent preserves local coordinates')"
             :value="item.parent ?? ''" :disabled="disabled" @change="patch({ parent: ($event.target as HTMLSelectElement).value })">
@@ -133,12 +180,16 @@ function onEnter(event: KeyboardEvent) {
             <label v-for="(name, i) in axes" :key="name">
               <span>{{ name }}</span>
               <input type="number" :aria-label="row.label + ' ' + name" :value="pretty(row.data[i]!)"
-                :min="row.field === 'scale' ? .001 : -1e6" :max="row.field === 'scale' ? 1000 : 1e6" step="any"
+                :min="row.field === 'scale' ? .0001 : -1e6" :max="row.field === 'scale' ? 1000 : 1e6" step="any"
                 @change="axis($event, row.field, row.data, i)">
             </label>
           </div>
         </fieldset>
-        <button v-if="item" class="reset" :disabled="disabled || !canEdit" @click="updatePose({ position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] })">
+        <label v-if="actor && value" class="prop-row">{{ l('Giro Y (°)', 'Yaw (°)') }}
+          <input type="number" min="-1e6" max="1e6" step="any" :disabled="disabled || !canEdit" :value="pretty(value.rotation[1])"
+            @change="axis($event, 'rotation', value.rotation, 1)">
+        </label>
+        <button v-if="item || actor" class="reset" :disabled="disabled || !canEdit" @click="updatePose({ position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] })">
           <RotateCcw />{{ l('Restablecer transformación', 'Reset transform') }}
         </button>
         <template v-else>
@@ -153,17 +204,36 @@ function onEnter(event: KeyboardEvent) {
       </details>
     </template>
 
-    <details v-if="item && item.kind !== 'group'" open>
+    <ActorOptions v-if="actor" :model="model" :actor="actor" :time="time" :disabled="disabled" :es="es"
+      @edit="emit('edit', $event)" @error="emit('error', $event)" />
+    <fieldset v-else-if="item?.kind === 'model'" :disabled="disabled">
+      <ModelAnimationInspector v-if="clips?.length" :key="'clip-' + item.id" :clips="clips" :es="es"
+        :animation="item.animation" :time="time" @change="patch({ animation: $event })" />
+      <MaterialInspector v-if="surface" :key="item.id" :slots="surface.slots" :preview="surface.preview"
+        :es="es" :overrides="item.materialOverrides" @change="patch({ materialOverrides: $event })" />
+      <p v-else class="hint">{{ l('Cargando materiales…', 'Loading materials…') }}</p>
+    </fieldset>
+    <details v-else-if="item && item.kind !== 'group'" open>
       <summary><ChevronDown /><h3>{{ item.kind === 'light' ? l('Luz puntual', 'Point light') : l('Material', 'Material') }}</h3></summary>
       <label class="prop-row">{{ l('Color', 'Color') }}<input type="color" :disabled="disabled" :value="item.color ?? (item.kind === 'light' ? '#ffffff' : '#d6c7ad')" @change="patch({ color: ($event.target as HTMLInputElement).value })"></label>
       <label v-if="item.kind === 'light'" class="prop-row">{{ l('Intensidad', 'Intensity') }}
         <input type="number" min="0" max="100" step="1" :value="item.intensity ?? 15" :disabled="disabled"
           @change="numeric($event, item.intensity ?? 15, intensity => patch({ intensity }))">
       </label>
+      <template v-else-if="item.kind === 'particles'">
+        <label v-for="m in particles" :key="m.name" class="prop-row">{{ m.label }}
+          <input type="number" :min="m.min" :max="m.max" :step="m.name === 'count' ? 1 : .1" :value="particle[m.name]" :disabled="disabled"
+            @change="numeric($event, particle[m.name], n => patch({ particle: { ...particle, [m.name]: m.name === 'count' ? Math.round(n) : n } }))">
+        </label>
+      </template>
       <template v-else>
         <label v-for="m in material" :key="m.name" class="prop-row">{{ m.label }}
-          <input type="number" min="0" max="1" step=".05" :value="item.material?.[m.name] ?? m.fallback" :disabled="disabled"
+          <input type="number" min="0" :max="m.max" step=".05" :value="item.material?.[m.name] ?? m.fallback" :disabled="disabled"
             @change="numeric($event, item.material?.[m.name] ?? m.fallback, n => patch({ material: { ...item!.material, [m.name]: n } }))">
+        </label>
+        <label class="prop-row">{{ l('Color de emisión', 'Emission color') }}
+          <input type="color" :value="item.material?.emissive ?? '#000000'" :disabled="disabled"
+            @change="patch({ material: { ...item.material, emissive: ($event.target as HTMLInputElement).value } })">
         </label>
       </template>
     </details>
@@ -175,6 +245,10 @@ function onEnter(event: KeyboardEvent) {
         <input type="number" :min="m.min" max="2" step=".05" :value="model.lighting[m.name] ?? 1" :disabled="disabled"
           @change="numeric($event, model.lighting[m.name] ?? 1, n => emit('edit', { ...model, lighting: { ...model.lighting, [m.name]: n } }))">
       </label>
+      <fieldset v-if="readSlots && model.environment !== 'cinematic'" :disabled="disabled">
+        <OutdoorInspector :es="es" :objects="model.objects" :settings="model.atmosphere?.outdoors"
+          :read-slots="readSlots" @change="emit('edit', editOutdoors(model, $event))" />
+      </fieldset>
     </template>
   </section>
 </template>
@@ -182,6 +256,7 @@ function onEnter(event: KeyboardEvent) {
 <style scoped>
 .native-inspector > * { flex: none }
 .native-inspector header { padding-bottom: 6px }
+.native-inspector header :is(.title, h2) { flex: 1; min-width: 0; text-overflow: ellipsis; overflow: hidden }
 .native-keys, .prop-row { display: flex; align-items: center; justify-content: space-between; gap: 4px }
 .native-keys button:not(.icon) { flex: 1; padding-inline: 6px }
 .native-keys output { font: 11px 'JetBrains Mono Variable', monospace }

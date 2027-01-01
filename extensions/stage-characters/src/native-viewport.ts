@@ -1,10 +1,20 @@
 import { Box3, Color, Fog, MathUtils, Object3D, Scene, Vector3 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { TransformControls, type TransformControlsMode } from 'three/addons/controls/TransformControls.js'
-import { createShow, createWorld, sampleShot, type Lighting, type SceneObject } from './rig/scene.ts'
+import { createShow, createWorld, sampleShot, sampleActorPath, sampleCaption, type Actor, type SceneObject } from './rig/scene.ts'
 import type { ObjectTransform } from './rig/compositor.ts'
 import type { AuthoringProps } from './scene-authoring.ts'
 import { changedTransform, gizmoFrame } from './native-transform.ts'
+import { villageCaption } from './rig/village.ts'
+import { presets } from './rig/presets.ts'
+import { validateNativeProps } from './native-validation.ts'
+import { clearAssetCache } from './native-assets.ts'
+import { liveScene, refreshScene } from './native-scene.ts'
+
+export { validateNativeProps }
+export { encodeNativeGLB as encodeGLB, outdoorSlots } from './native-assets.ts'
+export const presetNames = Object.keys(presets)
+type Show = Awaited<ReturnType<typeof createShow>>
 
 export interface ViewportOptions {
   mode: TransformControlsMode
@@ -21,10 +31,14 @@ interface ViewportCallbacks {
   error(message: string): void
   drag(active: boolean): void
   orbit(active: boolean): void
+  caption?(text: string): void
+  materialsReady?(): void
 }
 
 export interface NativeViewport {
   update(props: AuthoringProps, time: number, id: string | undefined, options: ViewportOptions): void
+  modelMaterials(id: string): ReturnType<Show['modelMaterials']>
+  modelAnimations(id: string): ReturnType<Show['modelAnimations']>
   resetView(): void
   frame(): void
   cancel(): void
@@ -38,11 +52,13 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
   try { world = createWorld(canvas) }
   catch (error) {
     callbacks.error(error instanceof Error ? error.message : 'WebGL 2 unavailable')
-    return { update() {}, resetView() {}, frame() {}, cancel() {}, dispose() {} }
+    return { update() {}, modelMaterials() { return undefined }, modelAnimations() { return undefined }, resetView() {}, frame() {}, cancel() {}, dispose() {} }
   }
-  const { camera, renderer } = world
-  const objects: SceneObject[] = []
-  const lighting: Lighting = {}
+  let { camera, renderer } = world
+  let scene: ReturnType<typeof liveScene>
+  let firstBuild = true, loading = false
+  let actor: Actor | undefined, target: SceneObject | undefined
+  let objects: SceneObject[] = []
   const overlay = new Scene()
   const proxy = new Object3D()
   // Handle gizmo hits first. A transform turns orbit off synchronously before
@@ -55,22 +71,68 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
   gizmo.setColors('#ff535e', '#4ce78a', '#498cff', '#ffcf54')
   const listeners = new AbortController()
   const { signal } = listeners
-  let show: Awaited<ReturnType<typeof createShow>> | undefined
+  let show: Show | undefined
   let props: AuthoringProps | undefined
   let options: ViewportOptions | undefined
   let time = 0, index = -1, pending = 0
   let freeView = false, disposed = false
   let selection: ReturnType<typeof gizmoFrame>
-  let gesture: { pointer: number; item: SceneObject; preview: ObjectTransform } | undefined
+  let gesture: { pointer: number; item: SceneObject; path?: Actor['path']; preview: ObjectTransform } | undefined
   let tap: { pointer: number; x: number; y: number } | undefined
 
-  // Feed the same bounded primitive array to the compositor throughout edits.
-  // Never load external rigs, assets or shader programs from the layer here.
-  void createShow(canvas, { actors: [], shots: [], objects, lighting }, world).then(result => {
-    if (disposed) { result.dispose(); return }
-    show = result
-    resize()
-  }, error => { if (!disposed) callbacks.error(String(error)) })
+  function releaseShow() {
+    if (!show) return
+    // This canvas keeps its WebGL context. Restore pixel unpack flags before
+    // Three initializes the next renderer's textures on that same context.
+    renderer.resetState()
+    renderer.clear()
+    gizmo.getHelper().dispose()
+    show.dispose()
+    show = undefined
+  }
+
+  // A structural update can arrive while textures or rigs are loading. Serialize
+  // WebGL ownership and discard stale completions before they can draw or pick.
+  async function rebuild() {
+    if (loading) return
+    loading = true
+    releaseShow()
+    gizmo.detach()
+    callbacks.materialsReady?.()
+    try {
+      while (!disposed) {
+        const source = scene
+        try {
+          if (!firstBuild) {
+            world = createWorld(canvas, source.background)
+            world.camera.position.copy(camera.position)
+            world.camera.fov = camera.fov
+            camera = world.camera
+            renderer = world.renderer
+            orbit.object = camera
+            gizmo.camera = camera
+          }
+          firstBuild = false
+          const background = source.background ?? '#cfe0ea'
+          if (world.scene.background instanceof Color) world.scene.background.set(background)
+          if (world.scene.fog instanceof Fog) world.scene.fog.color.set(background)
+          const result = await createShow(canvas, source, world)
+          if (disposed || scene !== source) { result.dispose(); continue }
+          show = result
+          resize()
+          placeProxy()
+          callbacks.materialsReady?.()
+        } catch (error) {
+          if (disposed || scene !== source) continue
+          callbacks.error(String(error))
+        }
+        break
+      }
+    } finally {
+      loading = false
+      if (disposed) renderer.forceContextLoss()
+    }
+  }
 
   function draw() {
     pending = 0
@@ -94,7 +156,7 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
   }
 
   function resize() {
-    if (disposed || !canvas.clientWidth || !canvas.clientHeight) return
+    if (disposed || !show || !canvas.clientWidth || !canvas.clientHeight) return
     world.resize(canvas.clientWidth, canvas.clientHeight, Math.min(devicePixelRatio, 1.5))
     gizmo.setSize(MathUtils.clamp(430 / canvas.clientHeight, 1, 1.75))
     invalidate()
@@ -112,7 +174,7 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
   orbit.addEventListener('change', () => setFreeView(true))
 
   function placeProxy() {
-    if (!selection || !options?.enabled || options.transformable === false) { gizmo.detach(); return }
+    if (!show || !selection || !options?.enabled || options.transformable === false) { gizmo.detach(); return }
     proxy.position.copy(selection.position)
     proxy.quaternion.copy(selection.quaternion)
     proxy.scale.fromArray(selection.sample.scale)
@@ -122,25 +184,33 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
   function update(next: AuthoringProps, at: number, id: string | undefined, settings: ViewportOptions) {
     if (disposed) return
     const nextIndex = next.objects?.findIndex(item => item.id === id) ?? -1
-    if (props === next && index === nextIndex && time === at && options?.mode === settings.mode &&
+    if (props === next && target?.id === id && index === nextIndex && time === at && options?.mode === settings.mode &&
       options.space === settings.space && options.snap === settings.snap && options.enabled === settings.enabled &&
       options.transformable === settings.transformable) return
     cancel()
     if (props !== next) {
+      validateNativeProps(next, 3600000)
       props = next
-      objects.splice(0, objects.length, ...next.objects ?? [])
-      lighting.exposure = next.lighting?.exposure
-      lighting.fill = next.lighting?.fill
-      lighting.fog = next.lighting?.fog
-      const background = next.background ?? '#cfe0ea'
-      if (world.scene.background instanceof Color) world.scene.background.set(background)
-      if (world.scene.fog instanceof Fog) world.scene.fog.color.set(background)
+      if (!scene || !refreshScene(scene, next) || (!loading && !show)) {
+        scene = liveScene(next)
+        void rebuild()
+      }
+      objects = scene.objects
     }
+    callbacks.caption?.(next.captions ? sampleCaption(next.captions, at) :
+      next.environment === 'village' ? villageCaption(at) : '')
     time = at
     index = nextIndex
     options = { ...settings }
-    selection = gizmoFrame(objects, index, time)
-    gizmo.setMode(settings.mode)
+    actor = scene.actors.find(a => a.id === id)
+    target = objects[index]
+    if (actor) {
+      const { x, y, z, yaw } = sampleActorPath(actor, time)
+      // Actor paths support translation and yaw. The inspector owns yaw.
+      target = { id: actor.id, kind: 'group', position: [x, y, z], rotation: [0, yaw, 0] }
+      selection = gizmoFrame([target], 0, time)
+    } else selection = gizmoFrame(objects, index, time)
+    gizmo.setMode(actor ? 'translate' : settings.mode)
     gizmo.setSpace(settings.mode === 'scale' ? 'local' : settings.space)
     gizmo.setTranslationSnap(settings.snap ? .25 : null)
     gizmo.setRotationSnap(settings.snap ? Math.PI / 12 : null)
@@ -155,8 +225,8 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
     invalidate()
   })
   gizmo.addEventListener('mouseDown', () => {
-    if (!selection || !tap) return
-    gesture = { pointer: tap.pointer, item: objects[index]!, preview: selection.sample }
+    if (!selection || !tap || !target) return
+    gesture = { pointer: tap.pointer, item: target, path: actor?.path, preview: selection.sample }
     tap = undefined
     orbit.enabled = false
     callbacks.drag(true)
@@ -168,7 +238,10 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
     gesture.preview = preview
     proxy.scale.fromArray(preview.scale)
     // The temporary pose takes precedence over authored keys only while dragging.
-    objects[index] = { ...gesture.item, ...preview, keys: undefined }
+    if (actor) {
+      const [x, y, z] = preview.position
+      actor.path = [{ at: 0, x, y, z, yaw: preview.rotation[1] }]
+    } else objects[index] = { ...gesture.item, ...preview, keys: undefined }
     invalidate()
   })
 
@@ -176,7 +249,8 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
     const edit = gesture
     gesture = undefined
     if (!edit || !selection) return
-    objects[index] = edit.item
+    if (actor) actor.path = edit.path
+    else objects[index] = edit.item
     orbit.enabled = true
     placeProxy()
     invalidate()
@@ -229,27 +303,29 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
 
   function frame() {
     cancel()
-    if (!selection || !show) return
-    const target = selection.position.clone()
+    if (!selection || !show || !target) return
+    const center = selection.position.clone()
     let radius = 1
     world.scene.traverse(node => {
-      if (node.userData.stageObjectId !== objects[index]?.id) return
+      if (node.userData.stageObjectId !== target?.id) return
       const bounds = new Box3().setFromObject(node)
       if (bounds.isEmpty()) return
-      bounds.getCenter(target)
+      bounds.getCenter(center)
       radius = bounds.getSize(new Vector3()).length() * .5
     })
     const halfAngle = MathUtils.degToRad(camera.fov / 2)
     const distance = Math.max(1, 1.25 * radius / Math.sin(Math.min(halfAngle, Math.atan(Math.tan(halfAngle) * camera.aspect))))
     const offset = camera.position.clone().sub(orbit.target).setLength(distance)
-    orbit.target.copy(target)
-    camera.position.copy(target).add(offset)
+    orbit.target.copy(center)
+    camera.position.copy(center).add(offset)
     orbit.update()
     setFreeView(true)
   }
 
   return {
     update, frame, cancel,
+    modelMaterials(id) { return show?.modelMaterials(id) },
+    modelAnimations(id) { return show?.modelAnimations(id) },
     resetView() { cancel(); setFreeView(false) },
     dispose() {
       if (disposed) return
@@ -258,10 +334,14 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
       listeners.abort()
       observer.disconnect()
       cancelAnimationFrame(pending)
+      releaseShow()
       gizmo.dispose()
       orbit.dispose()
-      show?.dispose()
-      show = undefined
+      if (firstBuild) world.dispose()
+      // Only a full workspace unmount retires the canvas. Wait for any
+      // in-flight show to dispose before releasing its context.
+      if (!loading) renderer.forceContextLoss()
+      clearAssetCache()
     },
   }
 }

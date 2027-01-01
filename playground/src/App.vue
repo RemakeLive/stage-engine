@@ -13,6 +13,7 @@ import Code from './Code.vue'
 import { pendingExample, recoverDrafts, saveDrafts, type Draft } from './drafts.ts'
 import ProjectLinks from './ProjectLinks.vue'
 import { validId } from './project-api.ts'
+import { committed, discardSnapshot, prepareStorage, readSnapshot, recoverWrite, trackTab, writeLarge } from './large-project.ts'
 import Inspector from './Inspector.vue'
 import Library from './Library.vue'
 import LoadingStatus from './LoadingStatus.vue'
@@ -161,6 +162,17 @@ async function example(name: string) {
   }
   bottom.value = document.value.scenes.some(scene => scene.audio?.length) ? 'audio' : 'time'
   mobile.value = 'main'
+  await openNativeScene()
+}
+
+// Enter only when the incoming project really is a single authored 3D layer.
+// Mixed compositions open in their full 2D layout. Never add a layer on load.
+async function openNativeScene() {
+  const doc = document.value
+  if (!nativeEnabled || embedded || doc.scenes.length !== 1 || doc.scenes[0]?.layers.length !== 1 ||
+    doc.scenes[0].layers[0]?.component !== 'Stage3D') return
+  const { nativeDocument } = await import('./native3d/bridge.ts')
+  if (document.value === doc && nativeDocument(doc) && await native.enter()) native.seek(0)
 }
 async function create() {
   closeProject()
@@ -183,7 +195,7 @@ async function openFile(event: Event) {
   mobile.value = 'main'
   readingFile.value = true
   try {
-    await run('set_document', { document: JSON.parse(await source.text()) as StageDocument })
+    if (await run('set_document', { document: JSON.parse(await source.text()) as StageDocument })) await openNativeScene()
   } catch (failure) {
     error.value = (failure as Error).message
   } finally {
@@ -201,6 +213,9 @@ async function exportHtml() {
   if (await run('export_html')) say(hasDrafts.value ? 'El HTML solo incluye los cambios aplicados.' : 'Se solicitó la descarga del HTML.')
 }
 function flushSave() { if (pendingSave) store(pendingSave.file, pendingSave.source) }
+function onVisibility() {
+  if (globalThis.document.visibilityState === 'hidden') flushSave()
+}
 function onPageHide() {
   flushSave()
   if (embedded || !initialized) return
@@ -212,28 +227,44 @@ function onPageHide() {
   }
   saveDrafts(project, file.value, drafts, currentExample.value)
 }
-function store(project: StageDocument, source: StageDocument) {
+let saveRevision = 0
+async function store(project: StageDocument, source: StageDocument) {
   clearTimeout(timer)
   pendingSave = undefined
   if (embedded) return
   saved.value = false
+  const revision = ++saveRevision
+  let snapshot: string | null = null
   try {
-    const snapshot = JSON.stringify(project)
+    const json = JSON.stringify(project)
+    snapshot = json.length > 4 * 1024 * 1024
+      ? await writeLarge(json, saveConflict.value ? undefined : savedSnapshot)
+      : json
+    if (revision !== saveRevision) return discardSnapshot(snapshot)
     const shared = localStorage.getItem(storage)
     // A stale tab can keep editing and recovering its own copy without replacing the shared one.
     if (saveConflict.value || (shared !== savedSnapshot && shared !== snapshot)) {
       try {
         sessionStorage.setItem(storage, snapshot)
+        committed()
+        trackTab(storage, snapshot)
         saveConflict.value = 'saved'
       } catch {
+        discardSnapshot(snapshot)
+        committed()
         saveConflict.value = 'failed'
       }
       return
     }
     localStorage.setItem(storage, snapshot)
+    committed()
+    if (shared !== snapshot) discardSnapshot(shared)
     savedSnapshot = snapshot
     saved.value = source === document.value
   } catch {
+    discardSnapshot(snapshot)
+    if (revision !== saveRevision) return
+    committed()
     say('No se pudo guardar. Usa Proyecto → Guardar como JSON.')
   }
 }
@@ -319,7 +350,7 @@ async function shortcut(event: KeyboardEvent) {
     notice.value = ''
     await studio.currentDocument()
     if (error.value) return
-    store(studio.projectFile(), document.value)
+    await store(studio.projectFile(), document.value)
     if (saved.value) say(hasDrafts.value ? 'Hay cambios de código sin aplicar' : 'Guardado en este navegador')
     return
   }
@@ -369,12 +400,16 @@ onMounted(async () => {
     return
   }
   addEventListener('storage', onStorage)
+  globalThis.document.addEventListener('visibilitychange', onVisibility)
+  if (nativeEnabled) void prepareStorage().catch(() => {})
+  const interrupted = await recoverWrite(storage)
   savedSnapshot = storedValue(storage)
   let stored: StageDocument | undefined
   let tabSnapshot: string | null = null
   try { tabSnapshot = sessionStorage.getItem(storage) } catch { /* The shared autosave is still available. */ }
   if (tabSnapshot) saveConflict.value = 'saved'
-  try { stored = JSON.parse(tabSnapshot ?? savedSnapshot ?? 'null') } catch { say('No se pudo leer el proyecto guardado.') }
+  trackTab(storage, tabSnapshot)
+  try { stored = JSON.parse(interrupted ?? await readSnapshot(tabSnapshot ?? savedSnapshot ?? 'null')) } catch { say('No se pudo leer el proyecto guardado.') }
   if (validId(name)) {
     const draft = pendingExample(name)
     if (draft && await run('set_document', { document: draft })) currentExample.value = name
@@ -401,6 +436,9 @@ onMounted(async () => {
     if (currentExample.value) return flushSave()
     pendingSave = { source: document.value, file: studio.projectFile() }
     clearTimeout(timer)
+    // A model can take several frames to serialize. Start its transaction
+    // while the page is alive, even if the next action is an immediate reload.
+    if (nativeEnabled && document.value.components.Stage3D) return flushSave()
     timer = setTimeout(flushSave, 600)
   })
   disconnect = connectControl(studio, value => { connected.value = value })
@@ -410,6 +448,7 @@ onBeforeUnmount(() => {
   clearTimeout(noticeTimer)
   removeEventListener('pagehide', onPageHide)
   removeEventListener('storage', onStorage)
+  globalThis.document.removeEventListener('visibilitychange', onVisibility)
   removeEventListener('keydown', shortcut)
   removeEventListener('pointerdown', closeMenu)
   unbind()

@@ -16,6 +16,12 @@ interface FileEntry {
 }
 export interface Project extends FileEntry {
   readonly editor: 'stage-3d'
+  readonly format?: 'models-v2'
+  readonly credits?: unknown
+  readonly tour?: { id: string; name: string }
+  readonly assetBytes?: number
+  readonly layerName?: string
+  readonly outdoors?: unknown
   readonly description: Labels
   readonly duration: number
 }
@@ -31,6 +37,8 @@ export interface BlockEntry extends FileEntry {
 type Entry = Example | Project | BlockEntry
 export interface Directory {
   version: 2
+  tours?: 'tours.json'
+  partial?: true
   projects: (Example | Project)[]
   blocks: BlockEntry[]
 }
@@ -59,7 +67,17 @@ function validate(item: Entry, block = !('editor' in item)) {
   check(item && typeof item === 'object' && labels(item.title) && item.encoding === 'gzip')
   const prefix = block ? 'block-' : ''
   const image = 'editor' in item && item.editor === 'stage-3d' ? '.webp' : '.jpg'
-  check(size(item.bytes, block ? MiB : 12 * MiB) && size(item.jsonBytes, block ? 2 * MiB : 32 * MiB))
+  const models = 'editor' in item && item.editor === 'stage-3d' && item.format === 'models-v2'
+  check(!('format' in item) || models)
+  if ('editor' in item && item.editor === 'stage-3d') {
+    check(models ? item.assetBytes === 0 || size(item.assetBytes!, 32 * MiB) : item.assetBytes === undefined)
+    if (item.layerName !== undefined) check(typeof item.layerName === 'string' && item.layerName.length <= 160)
+    if (item.outdoors !== undefined) check((item.outdoors as { version?: number } | null)?.version === 1)
+    if (item.tour !== undefined) check(validId(item.tour?.id) && typeof item.tour.name === 'string' &&
+      item.tour.name.length && item.tour.name.length <= 160)
+  }
+  check(size(item.bytes, block ? MiB : (models ? 24 : 12) * MiB) &&
+    size(item.jsonBytes, block ? 2 * MiB : (models ? 48 : 32) * MiB))
   check(typeof item.sha256 === 'string' && /^[a-f0-9]{64}$/.test(item.sha256))
   check(
     item.file === prefix + item.id + '-' + item.sha256 + '.bin' &&
@@ -96,7 +114,7 @@ function validate(item: Entry, block = !('editor' in item)) {
 
 export function parseDirectory(input: unknown): Directory {
   const data = input as Directory
-  check(data?.version === 2)
+  check(data?.version === 2 && (data.tours === undefined || data.tours === 'tours.json'))
   for (const list of [data.projects, data.blocks]) {
     check(Array.isArray(list) && list.length <= 64)
     const ids = new Set<string>()
@@ -104,6 +122,10 @@ export function parseDirectory(input: unknown): Directory {
       validate(item, list === data.blocks)
       check(!ids.has(item.id))
       ids.add(item.id)
+      if ('editor' in item && item.editor === 'stage-3d' && item.tour && item.tour.id !== item.id) {
+        check(!ids.has(item.tour.id))
+        ids.add(item.tour.id)
+      }
     }
   }
   return data
@@ -113,18 +135,41 @@ export function parseCatalog(input: unknown) {
 }
 export async function directory(signal: AbortSignal, revalidate = false) {
   const bytes = await download(root + 'projects.json', 65536, signal, undefined, revalidate)
-  return parseDirectory(decode(bytes))
+  const index = parseDirectory(decode(bytes))
+  if (!index.tours) return index
+  // Only this fixed sibling may extend the index. Older clients can still
+  // decode all entries in the base file during a staggered Pages rollout.
+  let extra
+  try {
+    extra = decode(await download(root + 'tours.json', 65536, signal, undefined, revalidate)) as Directory
+  } catch {
+    signal.throwIfAborted()
+    return { ...index, partial: true as const }
+  }
+  check(extra?.version === 2 && Array.isArray(extra.projects) && extra.projects.every(p => p?.editor === 'stage-3d'))
+  const { projects } = parseDirectory({ version: 2, projects: extra.projects, blocks: [] })
+  const byId = new Map(index.projects.map(project => [project.id, project]))
+  for (const project of projects) {
+    const previous = byId.get(project.id)
+    check(!previous || (previous.editor === project.editor && previous.file === project.file))
+    byId.set(project.id, project)
+  }
+  return parseDirectory({ ...index, projects: [...byId.values()] })
 }
 export async function catalog(signal: AbortSignal) {
-  return parseCatalog(decode(await download(root + 'projects.json', 65536, signal)))
+  return parseCatalog(await directory(signal))
 }
 // v2 references existing immutable v1 scene files. 2D items are always v2.
 function publisher(item: Entry) {
   validate(item)
-  return 'editor' in item && item.editor === 'stage-3d' ? base + 'v1/' : root
+  return 'editor' in item && item.editor === 'stage-3d' && !item.format ? base + 'v1/' : root
 }
 export function thumbnail(item: Entry) {
   return publisher(item) + item.thumbnail
+}
+
+export function transferBytes(item: Entry) {
+  return item.bytes + ('editor' in item && item.editor === 'stage-3d' ? item.assetBytes ?? 0 : 0)
 }
 async function read(
   stream: ReadableStream<Uint8Array>,
@@ -177,15 +222,78 @@ async function download(
 const decode = (data: Uint8Array) =>
   JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data)) as unknown
 
-export async function projectData(item: Entry, signal: AbortSignal, progress?: (n: number) => void) {
-  const data = await download(publisher(item) + item.file, item.bytes, signal, progress)
+type Reference = { file: string; bytes: number; sha256: string }
+async function verified(item: Reference, root: string, signal: AbortSignal, progress?: (n: number) => void) {
+  const data = await download(root + item.file, item.bytes, signal, progress)
   check(data.length === item.bytes)
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data))
   check(Array.from(digest, (n) => n.toString(16).padStart(2, '0')).join('') === item.sha256)
+  return data
+}
+
+async function models(value: unknown, item: Project, signal: AbortSignal, progress?: (n: number) => void) {
+  const data = value as { version: number; models: (string | Reference)[] }
+  check(data?.version === 2 && Array.isArray(data.models) && data.models.length <= 2048)
+  const external = new Set<string>()
+  let expected = 0
+  for (const ref of data.models) {
+    if (typeof ref === 'string') continue
+    check(ref && typeof ref === 'object' && Object.keys(ref).length === 3 && typeof ref.file === 'string' &&
+      ref.file.length <= 164 && /^(?:[a-z0-9]+-)*[a-z0-9]+\.glb$/.test(ref.file) &&
+      size(ref.bytes, 8 * MiB) && typeof ref.sha256 === 'string' && /^[a-f0-9]{64}$/.test(ref.sha256) &&
+      !external.has(ref.file))
+    expected += ref.bytes
+    external.add(ref.file)
+  }
+  check(expected === item.assetBytes && external.size <= 16)
+  if (!external.size) return
+  let received = item.bytes
+  // Share one cursor so at most four GLBs are in flight, with cancellation
+  // across siblings on the first error. Keep indices and cumulative progress.
+  const stop = new AbortController()
+  const pending = AbortSignal.any([signal, stop.signal])
+  const entries = data.models.entries()
+  async function nextModel() {
+    for (const [index, ref] of entries) {
+      if (typeof ref === 'string') continue
+      pending.throwIfAborted()
+      let previous = 0
+      const bytes = await verified(ref, 'https://remakelive.github.io/stage-assets/assets/', pending, n => {
+        received += n - previous
+        previous = n
+        progress?.(received)
+      })
+      pending.throwIfAborted()
+      let raw = ''
+      for (let i = 0; i < bytes.length; i += 16384) raw += String.fromCharCode(...bytes.subarray(i, i + 16384))
+      data.models[index] = btoa(raw)
+    }
+  }
+  try {
+    await Promise.all(Array.from({ length: Math.min(external.size, 4) }, nextModel))
+  } finally { stop.abort() }
+}
+
+export async function projectData(item: Entry, signal: AbortSignal, progress?: (n: number) => void) {
+  const data = await verified(item, publisher(item), signal, progress)
   const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))
   const raw = await read(stream, item.jsonBytes, signal)
   check(raw.length === item.jsonBytes)
-  return decode(raw)
+  const value = decode(raw)
+  if ('editor' in item && item.editor === 'stage-3d') {
+    if (item.format === 'models-v2') await models(value, item, signal, progress)
+    if (item.outdoors !== undefined) {
+      // Keep the original v1 downloads addressable by their digests. Only
+      // decorate this fresh parse. Both editors validate the full environment
+      // including referenced glTF surfaces before creating a renderer.
+      const props = (value as { props?: { atmosphere?: { outdoors?: unknown } } })?.props
+      check(props && typeof props === 'object' && !Array.isArray(props))
+      const sky = props.atmosphere ??= {}
+      check(sky && typeof sky === 'object' && !Array.isArray(sky) && sky.outdoors === undefined)
+      sky.outdoors = structuredClone(item.outdoors)
+    }
+  }
+  return value
 }
 
 // A Pages rollout can retire a digest while the editor is still open. Retry

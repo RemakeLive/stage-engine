@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
-import { catalog, loadEntry, thumbnail, validId, type Project } from '../../../playground/src/project-api.ts'
+import { catalog, loadEntry, thumbnail, transferBytes, validId, type Project } from '../../../playground/src/project-api.ts'
 import { locale, setLocale } from './i18n.ts'
 import type { AuthoringProject } from './scene-authoring.ts'
 import type Editor from './SceneEditor.vue'
@@ -34,7 +34,7 @@ async function start(id: string | null) {
     signal.throwIfAborted()
     items.value = list
     if (id === null) return
-    const item = list.find(row => row.id === id)
+    const item = list.find(row => row.id === id || row.tour?.id === id)
     if (!item) throw Error()
     selected.value = item
     const [{data, entry}, reader, component] = await Promise.all([
@@ -47,7 +47,7 @@ async function start(id: string | null) {
     ])
     signal.throwIfAborted()
     if (!('editor' in entry) || entry.editor !== 'stage-3d') throw Error()
-    const project = reader.fromCatalog(data, entry.duration, entry.title[locale.value])
+    const project = reader.fromCatalog(data, entry.duration, entry.title[locale.value], entry.format, entry.credits, entry.layerName)
     signal.throwIfAborted()
     editor.value = component.default
     active.value = project
@@ -96,8 +96,8 @@ void start(requested)
     <h1>Stage 3D</h1>
     <section v-if="loading">
       <h2 role="status">{{ selected ? selected.title[locale] : lang('Buscando proyectos…','Finding projects…') }}</h2>
-      <progress v-if="selected" :aria-label="lang('Descarga','Download')" :max="selected.bytes" :value="received" />
-      <p v-if="selected">{{ received === selected.bytes ? lang('Preparando escena…','Preparing scene…') : (received / 1048576).toFixed(1) + ' / ' + (selected.bytes / 1048576).toFixed(1) + ' MiB' }}</p>
+      <progress v-if="selected" :aria-label="lang('Descarga','Download')" :max="transferBytes(selected)" :value="received" />
+      <p v-if="selected">{{ received === transferBytes(selected) ? lang('Preparando escena…','Preparing scene…') : (received / 1048576).toFixed(1) + ' / ' + (transferBytes(selected) / 1048576).toFixed(1) + ' MiB' }}</p>
       <button @click="cancel">{{ lang('Cancelar','Cancel') }}</button>
     </section>
     <template v-else>
@@ -108,7 +108,7 @@ void start(requested)
       <nav>
         <a v-for="item in items" :key="item.id" :href="'?project=' + item.id">
           <img :src="thumbnail(item)" alt="" loading="lazy" referrerpolicy="no-referrer">
-          <strong>{{ item.title[locale] }}</strong> · {{ item.duration/1000 }} s · {{ (item.bytes/1048576).toFixed(1) }} MiB
+          <strong>{{ item.title[locale] }}</strong> · {{ item.duration/1000 }} s · {{ (transferBytes(item)/1048576).toFixed(1) }} MiB
           <p>{{ item.description[locale] }}</p>
         </a>
       </nav>

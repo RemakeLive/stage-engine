@@ -47,7 +47,7 @@ export const commands: Record<string, Command> = {
     input: input({ start: { type: 'number' }, end: { type: 'number' } }),
   },
   list_catalog: { description: 'Lista los proyectos y bloques publicados con sus identificadores.', input: input({}), readOnly: true },
-  load_example: { description: 'Abre un proyecto stage-2d por su identificador de list_catalog.', input: input({ name: { type: 'string' } }, 'name') },
+  load_example: { description: 'Abre un proyecto por su identificador de list_catalog.', input: input({ name: { type: 'string' } }, 'name') },
   add_block: {
     description: 'Añade un bloque de list_catalog. Las señales crean su propia escena salvo que indiques scene.',
     input: input({ block: { type: 'string' }, scene: { type: 'string', description: 'Id de la escena' } }, 'block'),

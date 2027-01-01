@@ -3,6 +3,8 @@ import { gzipSync } from 'node:zlib'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
   catalog,
+  directory,
+  transferBytes,
   loadEntry,
   parseCatalog,
   parseDirectory,
@@ -249,4 +251,103 @@ test('integrity errors, server errors and cancellation do not fetch a replacemen
   vi.stubGlobal('fetch', request)
   await expect(loadEntry(row, job.signal)).rejects.toMatchObject({ name: 'AbortError' })
   expect(request).toHaveBeenCalledTimes(2)
+})
+
+test('discover tours from a fixed supplement, deduplicate legacy rows and keep the base on a missing supplement', async () => {
+  const signal = new AbortController().signal
+  const advertised = { ...index, tours: 'tours.json' }
+  const legacy = { ...row, tour: { id: 'garden-tour', name: 'Garden' } }
+  const tour = { ...row, format: 'models-v2', assetBytes: 600000, id: 'new-tour',
+    file: 'new-tour-' + sha256 + '.bin', thumbnail: 'new-tour.webp' }
+  const request = vi.fn().mockResolvedValueOnce(Response.json(advertised))
+    .mockResolvedValueOnce(Response.json({ version: 2, projects: [legacy, tour] }))
+    .mockResolvedValueOnce(Response.json(advertised)).mockResolvedValueOnce(new Response('', { status: 404 }))
+  vi.stubGlobal('fetch', request)
+  const full = await directory(signal)
+  expect(full.projects).toEqual([legacy, tour])
+  expect(transferBytes(full.projects[1]!)).toBe(tour.bytes + tour.assetBytes)
+  expect(thumbnail(full.projects[1]!)).toBe(root.replace('/v1/', '/v2/') + 'new-tour.webp')
+  expect((await directory(signal)).projects).toEqual([row])
+  expect(() => parseDirectory({ ...index, tours: 'https://other.example/list' })).toThrow()
+  expect(() => parseDirectory({ ...index, projects: [legacy, { ...tour, tour: legacy.tour }] })).toThrow()
+  for (const patch of [{ assetBytes: -1 }, { assetBytes: 32 * 1024 ** 2 + 1 }, { bytes: 24 * 1024 ** 2 + 1 },
+    { jsonBytes: 48 * 1024 ** 2 + 1 }, { format: 'code' }]) {
+    expect(() => parseDirectory({ ...index, projects: [{ ...tour, ...patch }] })).toThrow()
+  }
+})
+
+test('verify selected shared model bytes before reconstructing the self-contained scene', async () => {
+  const bytes = Buffer.from('test data')
+  const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex')
+  const model = { file: 'new-asset.glb', sha256: digest(bytes), bytes: bytes.length }
+  const pack = (ref: typeof model) => {
+    const json = JSON.stringify({ version: 2, models: [ref] })
+    const data = gzipSync(json), sha256 = digest(data)
+    const entry: Project = { ...row, format: 'models-v2', assetBytes: bytes.length, sha256,
+      file: row.id + '-' + sha256 + '.bin', bytes: data.length, jsonBytes: json.length }
+    const request = vi.fn().mockResolvedValueOnce(response(data)).mockResolvedValueOnce(response(bytes))
+    vi.stubGlobal('fetch', request)
+    return { request, entry }
+  }
+  const signal = new AbortController().signal
+  const { request, entry } = pack(model)
+  const progress = vi.fn()
+  expect(await projectData(entry, signal, progress)).toEqual({ version: 2, models: [bytes.toString('base64')] })
+  expect(request.mock.calls[1]?.[0]).toBe('https://remakelive.github.io/stage-assets/assets/new-asset.glb')
+  expect(progress).toHaveBeenLastCalledWith(transferBytes(entry))
+  for (const patch of [{ file: 'https://other.example/asset.glb' }, { file: '../x.glb' }, { bytes: 5 }]) {
+    const invalid = pack({ ...model, ...patch })
+    await expect(projectData(invalid.entry, signal)).rejects.toThrow()
+    expect(invalid.request).toHaveBeenCalledTimes(1)
+  }
+  await expect(projectData(pack({ ...model, sha256: '0'.repeat(64) }).entry, signal)).rejects.toThrow()
+})
+
+test('supplemental outdoor settings preserve the base atmosphere, digest and directory', async () => {
+  const settings = { version: 1, rain: .4 }
+  const load = (atmosphere: object) => {
+    const json = JSON.stringify({ props: { atmosphere } })
+    const data = gzipSync(json), sha256 = createHash('sha256').update(data).digest('hex')
+    const item = { ...row, outdoors: settings, bytes: data.length, jsonBytes: json.length, sha256,
+      file: row.id + '-' + sha256 + '.bin' }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(response(data)))
+    return projectData(item, new AbortController().signal)
+  }
+  const data = await load({ sky: '#ffeeaa' }) as { props: { atmosphere: { outdoors: unknown } } }
+  expect(data.props.atmosphere).toEqual({ sky: '#ffeeaa', outdoors: settings })
+  expect(data.props.atmosphere.outdoors).not.toBe(settings)
+  await expect(load({ outdoors: settings })).rejects.toThrow()
+  expect(() => parseDirectory({ version: 2, blocks: [], projects: [{ ...row, outdoors: { version: 2 } }] })).toThrow()
+})
+
+test('model sharing caps concurrent reads, preserves indices and reports aggregate bytes', async () => {
+  const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex')
+  for (const total of [16, 17]) {
+    const files = Array.from({ length: total }, (_, i) => Buffer.from([i]))
+    const models = files.map((data, index) => ({ file: 'tree-' + index + '.glb', bytes: 1, sha256: digest(data) }))
+    const json = JSON.stringify({ version: 2, models })
+    const bytes = gzipSync(json), sha256 = digest(bytes)
+    const entry: Project = { ...row, format: 'models-v2', assetBytes: total, sha256,
+      file: row.id + '-' + sha256 + '.bin', bytes: bytes.length, jsonBytes: json.length }
+    let active = 0, maximum = 0
+    const request = vi.fn(async (url: string) => {
+      const id = Number(/tree-(\d+)/.exec(url)![1])
+      maximum = Math.max(maximum, ++active)
+      await new Promise(resolve => setTimeout(resolve, id % 2 ? 1 : 5))
+      active--
+      return response(files[id]!)
+    }).mockResolvedValueOnce(response(bytes))
+    vi.stubGlobal('fetch', request)
+    const progress: number[] = []
+    const result = projectData(entry, new AbortController().signal, n => progress.push(n))
+    if (total > 16) {
+      await expect(result).rejects.toThrow()
+      expect(request).toHaveBeenCalledTimes(1)
+      continue
+    }
+    expect(await result).toEqual({ version: 2, models: files.map(data => data.toString('base64')) })
+    expect(maximum).toBe(4)
+    expect(progress).toEqual([...progress].sort((a, b) => a - b))
+    expect(progress.at(-1)).toBe(transferBytes(entry))
+  }
 })

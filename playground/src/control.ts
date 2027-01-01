@@ -3,7 +3,9 @@ import type { Studio } from './studio.ts'
 
 /** Lets other programs run the commands of this page, through the server of `playground/control`. */
 export function connectControl(studio: Studio, onConnection: (connected: boolean) => void) {
-  Object.assign(globalThis, { stageControl: { commands, execute: studio.execute } })
+  // Only Studio itself supplies edit guards and the trusted UI origin.
+  const execute = (name: string, args?: Parameters<typeof studio.execute>[1]) => studio.execute(name, args)
+  Object.assign(globalThis, { stageControl: { commands, execute } })
   if (import.meta.env.VITE_STAGE_STATIC === '1') {
     onConnection(false)
     return () => {}

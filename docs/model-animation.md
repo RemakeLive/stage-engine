@@ -1,9 +1,9 @@
 # Play a GLB animation in Stage 3D
 
-Download an animated GLB from [Motion Studio](https://remakelive.github.io/stage-assets/recipes/motion.html?asset=animal-fox&clip=walk) or use a self-contained glTF 2.0 binary with animation clips. Open a scene in the [standalone Stage 3D editor](./project-api.md) and choose **Add object → Import GLB**. Import leaves the model in its original pose. Existing projects stay in that pose until you select a clip.
+Download an animated GLB from [Motion Studio](https://remakelive.github.io/stage-assets/recipes/motion.html?asset=animal-fox&clip=walk) or use a self-contained glTF 2.0 binary with animation clips. Choose **3D → Import GLB** in [Studio](./project-api.md) or **Add object → Import GLB** in the standalone editor. Import leaves the model in its original pose. Existing projects stay in that pose until you select a clip.
 
 1. Choose the object in the scene tree. Under **Model animation**, select a **GLB clip** by number, name and duration. The section appears on models with supported tracks.
-2. Press **Play** or scrub the scene timeline. **Hold pose** freezes this instance at the displayed frame. **Resume** continues from that pose. The inspector remembers the previous rate while it stays open. After reopening a held pose it resumes at 1×.
+2. Press **Play** or scrub the scene timeline. **Hold pose** freezes this instance at the displayed frame. **Resume** continues from that pose. Studio remembers the previous rate across selection changes and project edits. Reopening a saved file preserves the held pose with a rate of zero, so the inspector offers to resume at 1×.
 3. **Reverse** changes direction at the displayed frame. At either end of a non-looping clip, reversing toward the outside starts at the other end. Change **Rate** or **Phase** directly for precise alignment.
 4. Choose **Duplicate** and change **Position X** to compare two copies. Try a phase of 300 ms on one copy. Use [model materials](./model-materials.md) to change its color. Each copy keeps its own settings.
 5. Turn off **Enable** to see the original pose while keeping the settings. **Reset to bind pose** removes the settings. **Undo** restores the last edit.
