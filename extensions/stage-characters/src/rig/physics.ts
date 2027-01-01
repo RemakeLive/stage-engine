@@ -61,8 +61,9 @@ function initialBody(item: SceneObject): BodyState {
     mass: physics.mass ?? 1,
     friction: physics.friction ?? 0.4,
     restitution: physics.restitution ?? 0.2,
-    linearDamping: physics.linearDamping ?? 0.08,
-    angularDamping: physics.angularDamping ?? 0.12,
+    // 1/s — see dampingScale. Light enough that storm wind can lift default debris.
+    linearDamping: physics.linearDamping ?? 0.5,
+    angularDamping: physics.angularDamping ?? 1,
     half: halfExtents(item, transform),
     position: cloneVec(transform.position),
     rotation: cloneVec(transform.rotation),
@@ -123,6 +124,13 @@ function hashTorque(id: string, axis: number, salt: number) {
   return (n - Math.floor(n)) * 2 - 1
 }
 
+/** Timestep-independent damping factor. `damping` is a rate in 1/s. */
+export function dampingScale(damping: number, dt: number) {
+  const rate = Number.isFinite(damping) ? Math.max(0, damping) : 0
+  const step = Number.isFinite(dt) ? Math.max(0, dt) : 0
+  return Math.exp(-rate * step)
+}
+
 function step(bodies: BodyState[], storm: StormSample, dt: number) {
   for (const body of bodies) {
     if (!body.dynamic) continue
@@ -130,8 +138,8 @@ function step(bodies: BodyState[], storm: StormSample, dt: number) {
     const accel = add([0, -9.81, 0], scale(wind.force, 1 / body.mass))
     body.velocity = add(body.velocity, accel, dt)
     body.angular = add(body.angular, wind.torque, dt)
-    const damp = Math.max(0, 1 - body.linearDamping)
-    const adamp = Math.max(0, 1 - body.angularDamping)
+    const damp = dampingScale(body.linearDamping, dt)
+    const adamp = dampingScale(body.angularDamping, dt)
     body.velocity = scale(body.velocity, damp)
     body.angular = scale(body.angular, adamp)
     // Soft clamp keeps extreme storms from exploding the cache.

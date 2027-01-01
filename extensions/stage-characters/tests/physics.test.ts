@@ -1,7 +1,7 @@
 import { Scene } from 'three'
 import { createCompositor } from '../src/rig/compositor.ts'
 import { describe, expect, it } from 'vitest'
-import { createPhysicsWorld, PHYSICS_DT, validateObjectPhysics } from '../src/rig/physics.ts'
+import { createPhysicsWorld, dampingScale, PHYSICS_DT, validateObjectPhysics } from '../src/rig/physics.ts'
 import { fromCatalog } from '../src/project.ts'
 import type { SceneObject } from '../src/rig/compositor.ts'
 
@@ -116,4 +116,24 @@ it('projects the local XY plane into world bounds for walls and floors', () => {
   ], 1300).get('crate')!.position[1]
   expect(height(0)).toBeCloseTo(5.5)
   expect(height(-90)).toBeCloseTo(3.52)
+})
+
+it('applies damping as a 1/s rate independent of the step size', () => {
+  expect(validateObjectPhysics.bind(null, { body: 'dynamic', linearDamping: 5 })).not.toThrow()
+  expect(() => validateObjectPhysics({ body: 'dynamic', linearDamping: 21 })).toThrow()
+  const perSecond = Math.exp(-1)
+  const from120 = dampingScale(1, 1 / 120) ** 120
+  const from60 = dampingScale(1, 1 / 60) ** 60
+  const from30 = dampingScale(1, 1 / 30) ** 30
+  expect(from120).toBeCloseTo(perSecond, 10)
+  expect(from60).toBeCloseTo(perSecond, 10)
+  expect(from30).toBeCloseTo(perSecond, 10)
+  expect(dampingScale(0.5, PHYSICS_DT)).toBeCloseTo(Math.exp(-0.5 * PHYSICS_DT), 12)
+  // Default damping must leave enough energy for storm lift (the old per-step 0.08 left ~0).
+  const items: SceneObject[] = [
+    { id: 'plank', kind: 'box', position: [1.5, 0.4, 0], scale: [0.7, 0.15, 0.35], physics: { body: 'dynamic', mass: 0.35 } },
+  ]
+  const calm = createPhysicsWorld().sample(items, 1800).get('plank')!
+  const gale = createPhysicsWorld({ intensity: 1.5, position: [0, 0, 0], radius: 16, seed: 3 }).sample(items, 1800).get('plank')!
+  expect(gale.position[1]).toBeGreaterThan(calm.position[1]! + 0.2)
 })

@@ -14,7 +14,7 @@ Animals from the Stage Assets pack often have no embedded animation clip. Add an
 | `amplitude` | Size from 0 to 2. Default 1. |
 | `phaseMs` | Millisecond offset. Default 0. |
 
-The binder looks for wing/leg node names (`Wing`, `Ala`, `Leg`, …) and falls back to whole-body rock, bob or wiggle on a single mesh. It runs after GLB clip seeking, so a model can still play an embedded clip for the body while `life` drives secondary motion.
+The binder looks for wing/leg node names (`Wing`, `WingL`, `Ala`, `Leg`, …), skips child meshes once a parent limb is classified, and falls back to whole-body rock, bob or wiggle on a single mesh. Side comes from Left/Right tokens (including camelCase `WingL` / `WingR`) or the node's local X. Flap opens outward from a shoulder pivot estimated on the body-facing edge of the wing bounds, so folded CC0 birds spread and beat instead of swinging through the torso. It runs after GLB clip seeking, so a model can still play an embedded clip for the body while `life` drives secondary motion.
 
 ```json
 {
@@ -114,7 +114,7 @@ Physics bodies must be root objects. Remove the parent before enabling physics, 
 | `mass` | 0.01–1000. Default 1. |
 | `friction` | 0–1. Default 0.4. |
 | `restitution` | 0–1. Default 0.2. |
-| `linearDamping` / `angularDamping` | 0–1 |
+| `linearDamping` / `angularDamping` | Rates in 1/s (0–20). Each step multiplies velocity by `exp(−damping · dt)`. Defaults 0.5 and 1. |
 
 ```json
 {
