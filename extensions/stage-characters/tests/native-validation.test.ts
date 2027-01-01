@@ -180,3 +180,14 @@ test('live edits preserve actor and renderer bindings, structural changes reques
   expect(refreshScene(state, { ...next, objects: [] })).toBe(false)
   expect(refreshScene(state, { ...next, actors: [{ ...actor, look: { kind: 'roblox' } }] })).toBe(false)
 })
+
+test('native layers allow lightweight additions without raising the model or emitter budget', () => {
+  const items = Array.from({ length: 8192 }, (_, i) => ({ id: 'tile' + i, kind: 'box', position: [0, 0, 0] }))
+  const props = { ...scene, objects: items }
+  expect(validateNativeProps(props, 2000)).toBe(props)
+  expect(() => validateNativeProps({ ...props, objects: [...items, items[0]] }, 2000)).toThrow('8192')
+  for (const kind of ['particles', 'light', 'model']) {
+    const objects = items.slice(0, 2049).map(item => ({ ...item, kind }))
+    expect(() => validateNativeProps({ ...props, objects }, 2000)).toThrow('2048')
+  }
+})

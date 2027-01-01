@@ -3,7 +3,8 @@ import { Euler, Matrix3, Matrix4, Vector3 } from 'three'
 import {validShaderPack} from './rig/shader-pack.ts'
 import {validTerrain} from './rig/terrain.ts'
 export const MAX_TRACK_KEYS = 1024
-export const MAX_SCENE_OBJECTS = 2048
+import { checkObjectBudget } from './object-budget.ts'
+export { MAX_SCENE_OBJECTS } from './object-budget.ts'
 export const MAX_PROJECT_BYTES = 64 * 1024 * 1024
 import type { Layer, Scene, StageDocument } from '@remakelive/stage-engine'
 import type { Actor, SceneObject, SceneOptions, Shot } from './rig/scene.ts'
@@ -95,6 +96,7 @@ function* sceneTracks(props: AuthoringProps): Generator<{ at: number }[]> {
 
 /** Common data contract for the legacy document and a single native layer. */
 export function validateSceneProps(p: unknown, duration: number, nativeModel?: (item: SceneObject) => void, slotsOf?: typeof outdoorSlots): AuthoringProps {
+  if (object(p) && Array.isArray(p.objects)) checkObjectBudget(p.objects)
   if (!object(p) || !inRange(duration, 0, 3600000) || !Array.isArray(p.actors) || p.actors.length > 32 || !Array.isArray(p.shots)
     || !p.shots.length || p.shots.length > MAX_TRACK_KEYS || !p.shots.every(shot => object(shot) && inRange(shot.at, 0, duration)
       && vector(shot.from) && vector(shot.to) && shot.from.some((coord, i) => Math.abs(coord - (shot.to as Vec3)[i]!) > 1e-6)
@@ -115,7 +117,7 @@ export function validateSceneProps(p: unknown, duration: number, nativeModel?: (
         && inRange(cue.at, 0, duration) && typeof cue.play === 'string'
         && (Object.hasOwn(presets, cue.play) || object(actor.clips) && Object.hasOwn(actor.clips, cue.play))
         && (cue.fade === undefined || finite(cue.fade) && cue.fade >= 0) && (cue.speed === undefined || finite(cue.speed) && cue.speed > 0)))
-    || (p.objects !== undefined && (!Array.isArray(p.objects) || p.objects.length > MAX_SCENE_OBJECTS || !p.objects.every(item =>
+    || (p.objects !== undefined && (!Array.isArray(p.objects) || !p.objects.every(item =>
       object(item) && typeof item.id === 'string' && item.id.length > 0 && item.id.length <= 100
       && objectKinds.includes(item.kind as SceneObject['kind']) && vector(item.position)
       && (item.rotation === undefined || vector(item.rotation)) && (item.scale === undefined || vector(item.scale) && item.scale.every(n => n > 0))

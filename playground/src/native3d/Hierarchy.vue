@@ -15,8 +15,14 @@ const full = computed(() => props.model.objects.length >= maxObjects)
 const shapes: Kind[] = [...kinds, 'particles']
 const rows = computed(() => {
   const result: { item: Item; depth: number; dim: boolean }[] = []
+  const children = new Map<string | undefined, Item[]>()
+  for (const item of props.model.objects) {
+    const list = children.get(item.parent) ?? []
+    list.push(item)
+    children.set(item.parent, list)
+  }
   const visit = (parent?: string, depth = 0, hidden = false) => {
-    for (const item of props.model.objects) if (item.parent === parent) {
+    for (const item of children.get(parent) ?? []) {
       const dim = hidden || item.visible === false
       result.push({ item, depth, dim })
       if (item.kind === 'group') visit(item.id, depth + 1, dim)
@@ -25,6 +31,14 @@ const rows = computed(() => {
   visit()
   return result
 })
+const pageSize = 128
+const page = ref(0)
+const lastPage = computed(() => Math.max(0, Math.ceil(rows.value.length / pageSize) - 1))
+const visibleRows = computed(() => rows.value.slice(page.value * pageSize, (page.value + 1) * pageSize))
+watch([() => props.id, rows], () => {
+  const index = rows.value.findIndex(row => row.item.id === props.id)
+  page.value = index < 0 ? Math.min(page.value, lastPage.value) : Math.floor(index / pageSize)
+}, { immediate: true })
 watch(() => props.id, () => {
   tree.value?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' })
 }, { flush: 'post' })
@@ -121,7 +135,12 @@ function visibility(item: Item) {
         <User /><span>{{ actor.id }}</span><small>{{ actor.look.kind === 'minecraft' ? 'Minecraft' : actor.look.rig ?? 'R15' }}</small>
       </button>
     </div>
-    <div v-for="{ item, depth, dim } in rows" :key="item.id" class="item" :class="{ chosen: id === item.id, hidden: dim }">
+    <nav v-if="lastPage">
+      <button :disabled="!page" :aria-label="l('Anterior', 'Previous') + ' · 3D'" @click="page--">‹</button>
+      <span>{{ page * pageSize + 1 }}–{{ page * pageSize + visibleRows.length }} / {{ rows.length }}</span>
+      <button :disabled="page === lastPage" :aria-label="l('Siguiente', 'Next') + ' · 3D'" @click="page++">›</button>
+    </nav>
+    <div v-for="{ item, depth, dim } in visibleRows" :key="item.id" class="item" :class="{ chosen: id === item.id, hidden: dim }">
       <button class="pick" :style="{ paddingLeft: 8 + Math.min(depth, 5) * 12 + 'px' }" :title="title(item)"
         :data-node="item.id" :aria-pressed="id === item.id" @click="emit('select', item.id)">
         <component :is="icons[item.kind]" /><span>{{ title(item) }}</span>
@@ -134,6 +153,7 @@ function visibility(item: Item) {
 </template>
 
 <style scoped>
+nav { display: flex; align-items: center; justify-content: space-between; font-variant-numeric: tabular-nums }
 .native-tree { padding-bottom: 9px; border-bottom: 1px solid var(--line) }
 header { display: flex; align-items: center; justify-content: space-between; min-height: 43px; position: sticky; top: 0; z-index: 1; background: var(--panel) }
 h2 { color: var(--muted); font-size: 12px; flex: 1 }

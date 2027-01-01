@@ -1,3 +1,4 @@
+import { checkObjectBudget } from './object-budget.ts'
 import { assetBudget, outdoorSlots } from './native-assets.ts'
 import { MAX_PROJECT_BYTES, validateSceneProps } from './scene-authoring.ts'
 import { trustedGrade } from './rig/grade.ts'
@@ -26,7 +27,8 @@ function checkSize(value: unknown) {
     }
     return v
   })
-  check(json && bytes + new Blob([json]).size <= MAX_PROJECT_BYTES)
+  if (!json || bytes + new Blob([json]).size > MAX_PROJECT_BYTES)
+    throw Error('Stage 3D layer exceeds 64 MiB. Reduce embedded assets or split the scene.')
 }
 
 function pose(item: { position: number[]; rotation?: number[]; scale?: number[] }) {
@@ -87,6 +89,8 @@ function validateActor(actor: Actor, skin: (value: string) => void) {
 export function validateNativeProps(value: unknown, duration: number) {
   fields(value as object, ['actors', 'objects', 'shots', 'lighting', 'background', 'vfx', 'captions', 'environment',
     'skeleton', 'atmosphere', 'atmosphereKeys', 'terrain', 'renderStyle', 'shaderPack'])
+  const { objects: rawObjects } = value as Record<string, unknown>
+  if (Array.isArray(rawObjects)) checkObjectBudget(rawObjects)
   checkSize(value)
   const { shaderPack } = value as Record<string, unknown>
   check(shaderPack === undefined || trustedGrade(shaderPack))

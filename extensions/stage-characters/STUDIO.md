@@ -51,3 +51,24 @@ node extensions/stage-characters/scripts/check-materials.mjs
 ```
 
 The native check loads a local test document through Studio's file input. It exercises real mouse and touch drags, sampled parent transforms, keyboard focus, cancellation, a shared playhead and history, reopening JSON, 2D-only module removal, and offline frame pixels. Captures are written under `test-results/native-3d/`.
+
+## Large 3D layers
+
+A layer can contain **8,192 objects**, including parent groups and hidden nodes. At most **2,048** of those can be anything other than boxes, planes or groups, combined. For example, 1,900 models leave room for 148 spheres and 6,144 boxes if all other limits permit. This keeps the previous ceiling for expensive meshes, lights, emitters and model decoding. Above 2,048 objects the standalone editor and compositor allow at most 32 parent links. Native layers still allow eight. The document format is unchanged. Older builds reject projects above their original limit.
+
+The count is a ceiling, not a frame-rate target. Prefer a shared model table in models-v2 catalogs and the existing instanced voxel path for repeated blocks. Prefabs still allow 512 parts. Each placement counts and the parent group takes one slot. The 8 MiB per GLB and 32 MiB expanded catalog model budgets still count repeated references. The native layer and standalone project each retain their respective 64 MiB serialized limits. Use smaller assets if a byte limit is reached first.
+
+Within one compositor, primitives reuse geometry by shape and material by appearance. Editing one appearance detaches it from the shared material. Individual nodes remain pickable and still issue individual draws. Large transparent surfaces, shadows, animation and many distinct materials can be substantially slower than plain boxes. Studio pages the object list in sets of 128. Picking in the viewport follows the selection to its page.
+
+### Reproduce the capacity probe
+
+After installing and building both packages as above, run from the repository root.
+
+```sh
+VITE_STAGE_STATIC=1 VITE_STAGE_3D=1 bun run build:playground
+node scripts/assemble-3d.mjs
+bun x playwright install --only-shell chromium
+node scripts/measure-3d-capacity.mjs
+```
+
+The probe uses the assembled Studio in headless Chromium with SwiftShader and a fresh context per box grid. Pass 2048 as the only argument to compare against an older checkout. Opening ends when the first tree row and canvas are visible. Selection and hiding end when the corresponding DOM state changes. The heap delta is collected JavaScript heap usage after forced GC in the inspected target. It excludes GPU memory and is not peak process memory. The probe verifies undo at every size and tests JSON save, reopen and offline HTML playback at the largest size. These timings do not measure frame presentation or physical GPU speed.

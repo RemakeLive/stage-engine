@@ -1,3 +1,4 @@
+import { checkObjectBudget, MAX_COMPLEX_OBJECTS, ObjectBudgetError } from '../object-budget.ts'
 import { bindMaterials, materialSlots, validateOverrides, validateTextureBudget, type MaterialOverrides } from './model-materials.ts'
 import { bindModelAnimations, modelClips, validateModelAnimation, type AnimationSource, type ModelAnimation } from './model-animation.ts'
 import * as THREE from 'three'
@@ -33,10 +34,12 @@ export function sampleObject(item: SceneObject,time:number): ObjectTransform {
 
 /** Validate parent references before graph mutation. Only groups may parent nodes. */
 export function validateHierarchy(objects: SceneObject[]) {
+  checkObjectBudget(objects)
   const ids=new Map(objects.map(item=>[item.id,item]))
   if(ids.size!==objects.length)throw Error('Duplicate object ID')
-  const checked=new Set<string>()
+  const checked=new Map<string, number>()
   for(const item of objects){
+    if (!item.parent || checked.has(item.id)) continue
     let cursor=item
     const visited=new Set<string>()
     while(!checked.has(cursor.id)){
@@ -47,7 +50,12 @@ export function validateHierarchy(objects: SceneObject[]) {
       if(!parent||parent.kind!=='group')throw Error('Invalid object hierarchy')
       cursor=parent
     }
-    for(const id of visited)checked.add(id)
+    let depth = checked.get(cursor.id) ?? -1
+    for (const id of [...visited].reverse()) {
+      if (++depth > 32 && objects.length > MAX_COMPLEX_OBJECTS)
+        throw new ObjectBudgetError('Stage 3D scenes above 2048 objects support at most 32 parent groups. Flatten the hierarchy.')
+      checked.set(id, depth)
+    }
   }
 }
 export function descendants(objects: SceneObject[],id:string):Set<string>{
@@ -175,7 +183,13 @@ function canShare(gltf: GLTF) {
 }
 
 interface ModelOwners { count: number }
+interface SharedSurface {
+  key: string
+  material: THREE.MeshStandardMaterial
+  users: number
+}
 interface Entry {
+  surface?: SharedSurface
   kind: ObjectKind
   node: THREE.Object3D
   glb?: string
@@ -188,8 +202,34 @@ interface Entry {
 export function createCompositor(scene:THREE.Scene){
   const group=new THREE.Group();scene.add(group)
   const entries=new Map<string,Entry>();let disposed=false,revision=0
+  // Keep one picking node per authored object. Geometry is bounded by the
+  // primitive kinds, while edited material variants leave the pool at zero users.
+  const shapes = new Map<ObjectKind, THREE.BufferGeometry>()
+  const surfaces = new Map<string, SharedSurface>()
+  function releaseSurface(surface: SharedSurface) {
+    if (--surface.users) return
+    surfaces.delete(surface.key)
+    surface.material.dispose()
+  }
+  function surfaceFor(item: SceneObject, previous?: SharedSurface) {
+    const { roughness = .6, metalness = 0, emissive = '#000000', emissiveIntensity = 0, opacity = 1 } = item.material ?? {}
+    const side = item.kind === 'plane' ? THREE.DoubleSide : THREE.FrontSide
+    const color = item.color ?? '#d6c7ad'
+    const key = [side, color, roughness, metalness, emissive, emissiveIntensity, opacity].join('|')
+    if (previous?.key === key) return previous
+    let surface = surfaces.get(key)
+    if (!surface) {
+      const material = new THREE.MeshStandardMaterial({ color, roughness, metalness, emissive, emissiveIntensity,
+        side, opacity, transparent: opacity < 1, depthWrite: opacity >= 1 })
+      surfaces.set(key, surface = { key, material, users: 0 })
+    }
+    surface.users++
+    if (previous) releaseSurface(previous)
+    return surface
+  }
   function release(entry: Entry) {
     entry.node.removeFromParent()
+    if (entry.surface) return releaseSurface(entry.surface)
     entry.motion?.dispose()
     entry.materials?.reset()
     if (!entry.owners || --entry.owners.count === 0) disposeMeshTree(entry.node)
@@ -295,9 +335,21 @@ export function createCompositor(scene:THREE.Scene){
       if(!entry||entry.kind!==item.kind){
         if(entry){for(const child of entry.node.children.slice())if(child.userData.stageObjectId)group.add(child);release(entry)}
         if(item.kind==='model')throw Error('Reload model assets before drawing')
-        const node=item.kind==='particles'?particleNode():item.kind==='group'?new THREE.Group():item.kind==='light'?new THREE.PointLight('#fff',15,40,2):new THREE.Mesh(geometry(item.kind),new THREE.MeshStandardMaterial({roughness:.6,side:item.kind==='plane'?THREE.DoubleSide:THREE.FrontSide}))
-        if(node instanceof THREE.Mesh){node.castShadow=true;node.receiveShadow=true}
-        node.userData.stageObjectId=item.id;entry={kind:item.kind,node};entries.set(item.id,entry)
+        let node: THREE.Object3D
+        let surface: SharedSurface | undefined
+        if (item.kind === 'particles') node = particleNode()
+        else if (item.kind === 'group') node = new THREE.Group()
+        else if (item.kind === 'light') node = new THREE.PointLight('#fff',15,40,2)
+        else {
+          let shape = shapes.get(item.kind)
+          if (!shape) shapes.set(item.kind, shape = geometry(item.kind))
+          surface = surfaceFor(item)
+          node = new THREE.Mesh(shape, surface.material)
+          node.castShadow = node.receiveShadow = true
+        }
+        node.userData.stageObjectId = item.id
+        entry = { kind: item.kind, node, surface }
+        entries.set(item.id, entry)
       }
       const {node}=entry,transform=sampleObject(item,time)
       node.position.set(...transform.position);node.rotation.set(...transform.rotation.map(n=>n*Math.PI/180) as Vec3);node.scale.set(...transform.scale)
@@ -308,13 +360,9 @@ export function createCompositor(scene:THREE.Scene){
         const m=node.material as THREE.ShaderMaterial,p=item.particle
         node.geometry.setDrawRange(0,Math.min(4096,Math.max(0,p?.count??256)))
         m.uniforms.t!.value=time/1000;m.uniforms.speed!.value=p?.speed??.5;m.uniforms.spread!.value=p?.spread??3;m.uniforms.size!.value=p?.size??4;m.uniforms.tint!.value.set(item.color??'#ffd77e')
-      } else if(node instanceof THREE.Mesh){
-        const m=node.material as THREE.MeshStandardMaterial, data=item.material
-        m.color.set(item.color??'#d6c7ad');m.roughness=data?.roughness??.6;m.metalness=data?.metalness??0
-        m.emissive.set(data?.emissive??'#000000');m.emissiveIntensity=data?.emissiveIntensity??0
-        const opacity=data?.opacity??1,transparent=opacity<1
-        if(m.transparent!==transparent){m.transparent=transparent;m.needsUpdate=true}
-        m.opacity=opacity;m.depthWrite=!transparent
+      } else if (entry.surface && node instanceof THREE.Mesh) {
+        entry.surface = surfaceFor(item, entry.surface)
+        node.material = entry.surface.material
       }else if(node instanceof THREE.PointLight){node.color.set(item.color??'#ffffff');node.intensity=item.intensity??15}
     }
     for(const item of items){const node=entries.get(item.id)!.node,parent=item.parent?entries.get(item.parent)!.node:group;if(node.parent!==parent)node.removeFromParent()}
@@ -327,5 +375,5 @@ export function createCompositor(scene:THREE.Scene){
   function modelAnimations(id:string) {
     return entries.get(id)?.motion?.clips.map(clip=>({...clip}))
   }
-  return {group,loadModels,sync,modelMaterials,modelAnimations,dispose(){if(disposed)return;disposed=true;for(const entry of entries.values())entry.node.removeFromParent();for(const entry of entries.values())release(entry);entries.clear();group.removeFromParent()}}
+  return {group,loadModels,sync,modelMaterials,modelAnimations,dispose(){if(disposed)return;disposed=true;for(const entry of entries.values())entry.node.removeFromParent();for(const entry of entries.values())release(entry);entries.clear();shapes.forEach(shape=>shape.dispose());shapes.clear();group.removeFromParent()}}
 }
