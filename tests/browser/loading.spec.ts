@@ -42,6 +42,7 @@ test('a failed project switch clears progress and keeps the previous project', a
   await expect(page.getByText('Cargando proyecto…')).toHaveCount(0)
   await expect(page.getByLabel('Nombre del proyecto')).toHaveValue(/Onda Corta/)
   await expect(page.getByLabel('Nombre del proyecto')).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Proyecto', exact: true })).toBeEnabled()
   await expect(page.locator('.side .panel')).not.toHaveAttribute('inert')
   await expect(exportButton).toBeEnabled()
 })

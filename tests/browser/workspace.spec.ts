@@ -17,6 +17,8 @@ test('arrow keys follow the active tab and wrap within the inspector', async ({ 
 test('Escape returns keyboard focus to Project from the menu and shortcuts dialog', async ({ page }) => {
   await page.goto('/#animation')
   const project = page.getByRole('button', { name: 'Proyecto', exact: true })
+  // Keyboard events do not auto-wait for the initial catalog transfer.
+  await expect(project).toBeEnabled()
   await project.press('Enter')
   await page.keyboard.press('Tab')
   await expect(page.getByRole('button', { name: 'Documento nuevo' })).toBeFocused()
