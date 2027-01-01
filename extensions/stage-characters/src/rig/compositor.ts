@@ -257,7 +257,7 @@ export function createCompositor(scene:THREE.Scene){
   }
   function modelMaterials(id:string) {
     const state=entries.get(id)?.materials
-    if(state)return {slots:state.slots.map(slot=>({...slot})),preview:state.preview}
+    if(state)return {slots:state.slots.map(slot=>({...slot})),preview:state.preview,surface:state.surface}
   }
   function modelAnimations(id:string) {
     return entries.get(id)?.motion?.clips.map(clip=>({...clip}))

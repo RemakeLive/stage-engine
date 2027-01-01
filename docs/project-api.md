@@ -60,7 +60,7 @@ The client checks the metadata and exact filenames. It requests data without cre
 
 **Vue projects and blocks contain code.** Only reviewed first-party examples belong in the catalog. Stage compiles Vue locally and runs the preview in the [isolated player](./components.md#native-apis), a sandboxed iframe with an opaque origin. Catalog audio must be embedded because the host decodes it outside the iframe. Do not evaluate downloaded source in the host or give it access to host credentials. The `stage-2d` editor supports timelines, overlays, presentations and Vue components that draw WebGL scenes such as Yoru.
 
-**Stage 3D projects contain scene data.** The editor supplies its own Characters adapter and player. The format supports one looping layer with embedded objects and camera shots. It excludes custom components, actors and shaders. Use an integer duration from 16 to 3,600,000 milliseconds and at most 1,024 keys per track. The background sets the scene color unless atmosphere settings override it. The [annual garden](./hanami.md) and [rig authoring app](./characters.md) are separate tools.
+**Stage 3D projects contain scene data.** The editor supplies its own Characters adapter and player. The format supports one looping layer with embedded objects and camera shots. It excludes custom components, actors and shaders. Use an integer duration from 16 to 3,600,000 milliseconds and at most 1,024 keys per track. The background sets the scene color unless atmosphere settings override it. Configure [animated sky and water](./outdoors.md) in the base atmosphere. The [annual garden](./hanami.md) and [rig authoring app](./characters.md) are separate tools.
 
 ## Build and check the site
 

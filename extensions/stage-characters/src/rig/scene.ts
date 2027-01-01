@@ -1,3 +1,5 @@
+import { createOutdoorPass } from './outdoor-pass.ts'
+import { validateOutdoors } from './outdoors.ts'
 import {createShaderPass,type ShaderPack} from './shader-pack.ts'
 import {createTerrain, type TerrainOptions} from './terrain.ts'
 import { applyVoxelStyle, type RenderStyle } from './voxel-shader.ts'
@@ -130,15 +132,18 @@ export function createWorld(canvas: HTMLCanvasElement, background = '#cfe0ea') {
 export async function createShow(canvas: HTMLCanvasElement, { actors, shots, background, skeleton = false, environment, lighting, objects = [], vfx, atmosphere, atmosphereKeys, renderStyle, terrain, shaderPack }: SceneOptions, editorWorld?: ReturnType<typeof createWorld>) {
   const cast: Array<{ actor: Actor; character: Character; nativeHeight: number }> = []
   // A failed asset must release any previously loaded actor.
-  try { for (const actor of actors) {
-    const character=await Character.load(actor.look)
-    // Measure the neutral, unscaled body, not accessories or posed arms.
-    character.pose(toFrame({}))
-    const bounds=new THREE.Box3()
-    for(const mesh of character.meshes)bounds.union(new THREE.Box3().setFromObject(mesh,true))
-    const nativeHeight=actor.look.kind==='minecraft'?5:bounds.max.y-bounds.min.y
-    cast.push({actor,character,nativeHeight:Number.isFinite(nativeHeight)&&nativeHeight>0?nativeHeight:5})
-  } }
+  try {
+    if (atmosphere?.outdoors !== undefined) validateOutdoors(atmosphere.outdoors,objects)
+    for (const actor of actors) {
+      const character=await Character.load(actor.look)
+      // Measure the neutral, unscaled body, not accessories or posed arms.
+      character.pose(toFrame({}))
+      const bounds=new THREE.Box3()
+      for(const mesh of character.meshes)bounds.union(new THREE.Box3().setFromObject(mesh,true))
+      const nativeHeight=actor.look.kind==='minecraft'?5:bounds.max.y-bounds.min.y
+      cast.push({actor,character,nativeHeight:Number.isFinite(nativeHeight)&&nativeHeight>0?nativeHeight:5})
+    }
+  }
   catch (error) { editorWorld?.dispose(); for (const { character } of cast) character.dispose(); throw error }
   let world: ReturnType<typeof createWorld>
   try { world = editorWorld ?? createWorld(canvas, background) }
@@ -162,7 +167,8 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
       world.floor.visible = false
       world.renderer.toneMapping = THREE.ACESFilmicToneMapping
     }
-    const sky = !cinematic && (atmosphere || atmosphereKeys) ? createAtmosphere(world.scene) : undefined
+    const climate = !cinematic ? atmosphere?.outdoors : undefined
+    const sky = !cinematic && !climate && (atmosphere || atmosphereKeys) ? createAtmosphere(world.scene) : undefined
     if (sky) owned.push(sky.dispose)
     const generated=terrain?createTerrain(world.scene,terrain):undefined
     if(generated){owned.push(generated.dispose);world.floor.visible=false;world.camera.far=Math.max(200,terrain!.size*2);world.camera.updateProjectionMatrix()}
@@ -171,6 +177,12 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
     const primitives = createCompositor(world.scene)
     owned.push(primitives.dispose)
     await primitives.loadModels(objects)
+    const outdoors = climate && createOutdoorPass(world,climate,({object,material})=>{
+      const surface=primitives.modelMaterials(object)?.surface(material)
+      if(!surface)throw Error('Missing environment surface')
+      return surface
+    })
+    if (outdoors) owned.push(outdoors.dispose)
     for (const { actor, character } of cast) character.object.userData.stageObjectId = actor.id
     const raycaster = new THREE.Raycaster()
     const views: SkeletonView[] = []
@@ -190,6 +202,7 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
         // Skinned bounds are cached by Three; refresh for the current pose before raycasting.
         for (const { character } of cast) for (const mesh of character.meshes) if (mesh instanceof THREE.SkinnedMesh) mesh.computeBoundingSphere()
         for (const hit of raycaster.intersectObjects([...cast.map(({character})=>character.object), primitives.group], true)) {
+          if (outdoors?.isDome(hit.object)) continue
           let parent: THREE.Object3D | null = hit.object, id: string | undefined, hidden = false
           while (parent) {
             if (!parent.visible) { hidden = true; break }
@@ -217,9 +230,9 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
         hemi.intensity = baseFill
         if (fog) { fog.near=fogNear; fog.far=fogFar }
         village?.draw(time); cinematic?.draw(time); effects?.draw(time, vfx)
-        if (sky) {
-          const look = sampleAtmosphere({...(background?{sky:background,horizon:background,fogColor:background}:{}),...atmosphere},atmosphereKeys??[],time)
-          sky.draw(look,world.camera);world.floor.visible=!generated&&look.floor;world.sun.color.set(look.sunColor);world.sun.intensity=look.sunPower
+        const look = sky || outdoors ? sampleAtmosphere({...(background?{sky:background,horizon:background,fogColor:background}:{}),...atmosphere},atmosphereKeys??[],time) : undefined
+        if (look) {
+          sky?.draw(look,world.camera);world.floor.visible=!generated&&look.floor;world.sun.color.set(look.sunColor);world.sun.intensity=look.sunPower
           if(fog){fog.color.set(look.fogColor);fog.near=look.fogNear;fog.far=Math.max(look.fogNear+.1,look.fogFar)}
         }
         primitives.sync(objects,time)
@@ -228,7 +241,9 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
         world.renderer.toneMappingExposure = lighting?.exposure ?? 1
         hemi.intensity *= lighting?.fill ?? 1
         if (fog) { const factor=lighting?.fog ?? 1; fog.near *= factor; fog.far *= factor }
-        if(pass)pass.render(world.scene,world.camera,time);else world.render()
+        const render = () => pass ? pass.render(world.scene,world.camera,time) : world.render()
+        if (outdoors && look) outdoors.draw(time,look,hemi,render)
+        else render()
       },
       dispose,
     }

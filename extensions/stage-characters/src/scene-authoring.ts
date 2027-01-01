@@ -1,3 +1,4 @@
+import { validateOutdoors } from './rig/outdoors.ts'
 import { Euler, Matrix3, Matrix4, Vector3 } from 'three'
 import {validShaderPack} from './rig/shader-pack.ts'
 import {validTerrain} from './rig/terrain.ts'
@@ -54,6 +55,7 @@ const vector = (value: unknown): value is Vec3 => Array.isArray(value) && value.
 const inRange = (value: unknown, lo: number, hi: number) => finite(value) && value >= lo && value <= hi
 
 const atmosphereValue = (value: Record<string, unknown>, keyframe=false) => Object.entries(value).every(([key,v]) => {
+  if (key === 'outdoors') return !keyframe
   if (key === 'at') return keyframe && finite(v)
   if (key==='floor') return typeof v==='boolean'
   if (['sky','horizon','fogColor','sunColor'].includes(key)) return typeof v==='string' && /^#[\da-f]{6}$/i.test(v)
@@ -130,6 +132,7 @@ export function authoringProject(value: unknown): AuthoringProject {
   validateBuilds(props.objects ?? [])
   for(const item of props.objects ?? []) { if(item.keys)bounded(item.keys); if(item.kind==='model')decodeGLB(item.glb!,item.voxel?.plan,item.materialOverrides,item.animation) }
   bounded(props.shots)
+  if (props.atmosphere?.outdoors !== undefined) validateOutdoors(props.atmosphere.outdoors, props.objects ?? [])
   if(props.atmosphereKeys)bounded(props.atmosphereKeys)
   if (props.captions) bounded(props.captions)
   for (const actor of props.actors) {

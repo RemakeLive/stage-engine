@@ -1,6 +1,8 @@
+import type { Outdoors } from './outdoors.ts'
 import * as THREE from 'three'
 
 export interface Atmosphere {
+  outdoors?: Outdoors
   sky?: string
   horizon?: string
   fogColor?: string
@@ -10,10 +12,12 @@ export interface Atmosphere {
   sunPower?: number
   floor?: boolean
 }
-export interface AtmosphereKey extends Atmosphere { at: number }
+export interface AtmosphereKey extends Omit<Atmosphere, 'outdoors'> { at: number }
 const defaults = {sky:'#cfe0ea', horizon:'#cfe0ea', fogColor:'#cfe0ea', fogNear:32, fogFar:70, sunColor:'#fff3dc', sunPower:2.6, floor:true}
 export function sampleAtmosphere(base: Atmosphere, keys: AtmosphereKey[], time: number) {
-  const initial = {...defaults, ...base}
+  // The surface bindings and clock belong to the scene, never to individual keys.
+  const { outdoors: _settings, ...colors } = base
+  const initial = {...defaults, ...colors}
   const aIndex = keys.findLastIndex(key => key.at <= time)
   if (aIndex < 0) return initial
   const a = {...initial, ...keys[aIndex]}, bKey = keys[aIndex+1]
