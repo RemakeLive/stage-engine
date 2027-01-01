@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { l, formatNumber } from '../i18n.ts'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watchEffect } from 'vue'
-import { Camera, Focus, Keyboard, Magnet, Maximize, Minimize, Move3D, Rotate3D, Scale3D, Diamond } from '@lucide/vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
+import { Camera, Navigation, Focus, Keyboard, Magnet, Maximize, Minimize, Move3D, Rotate3D, Scale3D, Diamond } from '@lucide/vue'
 import { runtime, type Viewport } from './runtime.ts'
 import { useCanvasWorkspace } from './useWorkspace.ts'
 import { editable, toggleKey, transform, type Model, type Transform } from './model.ts'
@@ -44,7 +44,39 @@ const message = computed(() => {
   return ''
 })
 const report = (e: unknown) => emit('error', e instanceof Error ? e.message : String(e))
+const flying = ref(false)
+const flightName = computed(() => l('Vuelo libre', 'Free flight'))
+const flightGuide = computed(() => l('WASD para moverte · Espacio para subir · Mayús para bajar · Arrastra para mirar · Esc para salir',
+  'WASD to move · Space to rise · Shift to descend · Drag to look · Esc to exit'))
+const flightBlocked = computed(() => !viewport.value || failed.value || dragging.value || props.playing || props.hidden || props.outside)
+function stopFlight() {
+  if (!flying.value) return
+  flying.value = false
+  viewport.value?.flight(false)
+}
+function toggleFlight() {
+  if (flying.value) return stopFlight()
+  if (flightBlocked.value) return
+  focus()
+  flying.value = true
+  viewport.value?.flight(true)
+}
+watch(flightBlocked, blocked => { if (blocked) stopFlight() })
+const flightKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight'])
+function release(e: KeyboardEvent) {
+  if (flying.value && flightKeys.has(e.code)) viewport.value?.flightKey(e.code, false)
+}
 function hotkey(e: KeyboardEvent) {
+  if (flying.value) {
+    if (e.code === 'Escape') stopFlight()
+    else if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && flightKeys.has(e.code)) {
+      if (!e.repeat) viewport.value?.flightKey(e.code, true)
+    } else return
+    e.preventDefault()
+    e.stopPropagation()
+    return
+  }
+  if (e.repeat && flightKeys.has(e.code)) return
   if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return
   const k = e.key.toUpperCase()
   const tool = tools.find(t => t[2] === k)
@@ -65,6 +97,8 @@ function focus() { canvas.value?.focus({ preventScroll: true }) }
 function problem(message: string) { failed.value = true; report(message) }
 let disposed = false
 onMounted(async () => {
+  window.addEventListener('blur', stopFlight)
+  document.addEventListener('visibilitychange', stopFlight)
   try {
     const { createViewport } = await runtime()
     if (disposed || !canvas.value) return
@@ -95,7 +129,14 @@ watchEffect(() => {
     enabled: !props.disabled, transformable: canEdit.value,
   })
 })
-onBeforeUnmount(() => { disposed = true; mounted(); viewport.value?.dispose() })
+onBeforeUnmount(() => {
+  disposed = true
+  window.removeEventListener('blur', stopFlight)
+  document.removeEventListener('visibilitychange', stopFlight)
+  stopFlight()
+  mounted()
+  viewport.value?.dispose()
+})
 </script>
 
 <template>
@@ -115,6 +156,9 @@ onBeforeUnmount(() => { disposed = true; mounted(); viewport.value?.dispose() })
         :title="l('Ejes locales / globales (Q) · Escala siempre local', 'Local / world axes (Q) · Scale is always local')"
         @click="local = !local; focus()">{{ axes === 'local' ? l('Local', 'Local', undefined, 'Local (ejes)') : l('Mundo','World') }}</button>
       <button class="icon" :aria-pressed="snap" :aria-label="l('Ajustar', 'Snap')" :title="l('Ajustar', 'Snap') + ' (S) · 0.25 / 15° / 0.1'" @click="snap = !snap; focus()"><Magnet /></button>
+      <button class="icon" data-action="flight" :aria-pressed="flying" :disabled="flightBlocked"
+        :aria-label="flightName" :aria-description="flightGuide" :title="flightName + ' · ' + flightGuide"
+        @mousedown.prevent @click="toggleFlight"><Navigation /></button>
       <button data-action="auto-key" :aria-pressed="autoKey" :aria-label="l('Clave automática', 'Auto-key')" :title="l('Clave automática', 'Auto-key')" @click="emit('auto'); focus()"><Diamond />{{ l('Auto', 'Auto') }}</button>
       <span class="grow" />
       <button class="icon" data-action="frame" :aria-label="l('Encuadrar', 'Frame selection')" :title="l('Encuadrar', 'Frame selection') + ' (F)'" :disabled="!item && !actor" @click="viewport?.frame(); focus()"><Focus /></button>
@@ -123,17 +167,20 @@ onBeforeUnmount(() => { disposed = true; mounted(); viewport.value?.dispose() })
       <button class="icon" :aria-pressed="wide" :aria-label="l('Ampliar el lienzo','Expand canvas')" @click="emit('expand')"><Minimize v-if="wide" /><Maximize v-else /></button>
     </div>
     <div class="native-area" :style="{ '--ratio': ratio }">
-      <canvas ref="canvas" class="native-surface" tabindex="0" :aria-label="l('Vista 3D','3D viewport')" aria-describedby="native-guide" @keydown="hotkey" />
+      <canvas ref="canvas" class="native-surface" :class="{ flying }" @blur="stopFlight" @keyup="release" tabindex="0" :aria-label="l('Vista 3D','3D viewport')" aria-describedby="native-guide" @keydown="hotkey" />
       <div v-if="caption" class="native-caption">{{ caption }}</div>
-      <span class="view-label">{{ free ? l('Perspectiva','Perspective') : l('Cámara','Camera') }} · {{ formatNumber(time / 1000, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }} s</span>
+      <span class="view-label">{{ flying ? flightName : free ? l('Perspectiva','Perspective') : l('Cámara','Camera') }} · {{ formatNumber(time / 1000, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }} s</span>
       <div v-if="message" class="view-message" role="status">
         {{ message }}
         <button v-if="outside" @click="emit('seek', 0)">{{ l('Ir al inicio', 'Go to start') }}</button>
       </div>
     </div>
     <div class="native-guide" id="native-guide">
+      <strong v-if="flying" role="status">{{ flightGuide }}</strong>
+      <template v-else>
       <span>{{ l('Arrastra para orbitar · Mayús para desplazar · Rueda para acercar', 'Drag to orbit · Shift to pan · Scroll to zoom') }}</span>
       <span>{{ l('Un dedo para orbitar · Dos para acercar o desplazar', 'One finger to orbit · Two to zoom or pan') }}</span>
+      </template>
     </div>
   </div>
 </template>
@@ -147,6 +194,9 @@ onBeforeUnmount(() => { disposed = true; mounted(); viewport.value?.dispose() })
 .native-area { container-type: size; position: relative; min-height: 0; flex: 1; display: grid; place-items: center; overflow: hidden }
 .native-surface { width: min(100cqw, calc(100cqh * var(--ratio))); height: min(100cqh, calc(100cqw / var(--ratio))); display: block; touch-action: none; outline-offset: -2px }
 .native-guide { padding: 6px; font-size: 12px; text-align: center; color: var(--muted) }
+.native-surface.flying { cursor: grab }
+.native-surface.flying:active { cursor: grabbing }
+.native-guide strong { color: var(--accent-text); font-weight: 500 }
 .native-guide span + span { display: none }
 .native-caption { position: absolute; width: min(88cqw, calc(88cqh * var(--ratio))); bottom: calc(50% - min(45cqh, 45cqw / var(--ratio))); text-align: center; color: white; font: 600 clamp(14px, 3cqw, 48px)/1.2 system-ui, sans-serif; text-shadow: 0 2px 5px #101522, 0 0 12px #101522; pointer-events: none }
 .view-label, .view-message { position: absolute; left: 10px; top: 10px; background: #16191de6; color: white; padding: 5px 9px; border-radius: 6px; pointer-events: none; font-size: 12px }
