@@ -8,7 +8,7 @@
 
 ## Work with time
 
-Click the underlined transport clock to jump to an exact time. It displays seconds to the nearest millisecond. **Playback range → Playhead (ms)** accepts milliseconds, including fractions. **Pause and go** stops at that time without changing the loop points or adding a history entry. **Escape** closes the menu without seeking. JSON and player methods use milliseconds. Use **Ctrl/Cmd + wheel** to zoom the timeline and **Fit** to restore the full range. A marker can follow another marker with an offset. Detach it to preserve the absolute time.
+Click the underlined transport clock to jump to an exact time. It displays seconds to the nearest millisecond. When only the range control is available, use **Playback range → Playhead (ms)**. Both routes accept milliseconds, including fractions. **Pause and go** stops at that time without changing the loop points or adding a history entry. **Escape** closes the menu without seeking. JSON and player methods use milliseconds. Use **Ctrl/Cmd + wheel** to zoom the timeline and **Fit** to restore the full range. A marker can follow another marker with an offset. Detach it to preserve the absolute time.
 
 | Project | What advances it | Try it |
 | --- | --- | --- |

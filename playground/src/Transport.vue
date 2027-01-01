@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { t } from './i18n.ts'
 import { Brackets, Pause, Play, SkipBack, SkipForward, StepBack, Zap } from '@lucide/vue'
 import type { Studio } from './studio.ts'
@@ -16,6 +16,9 @@ const end = ref<number>()
 const rangeMenu = ref<HTMLDetailsElement>()
 const destination = ref<HTMLInputElement>()
 const clock = ref<HTMLButtonElement>()
+const clockText = computed(() => (displayedTime.value / 1000).toFixed(3) + ' s')
+const fieldsId = useId()
+const expanded = ref(false)
 let returnToClock = false
 const endTime = computed(() => Math.min(end.value ?? Infinity, duration.value ?? 0))
 watch(projectRevision, () => {
@@ -121,9 +124,10 @@ const seconds = (time: number) => `${(time / 1000).toFixed(1)} s`
     <button v-if="state.index >= 0" class="icon" :aria-label="t('Siguiente')" :title="t('Siguiente')" @click="run('next')"><SkipForward /></button>
     <template v-if="state.duration">
       <input type="range" :aria-label="t('Tiempo')" min="0" :max="state.duration" :value="displayedTime" :style="{ '--filled': `${(displayedTime / state.duration) * 100}%` }" @input="scrub" @change="flushSeek">
-      <output>
+      <output aria-live="off">
         <button v-if="duration && duration >= 1" ref="clock" class="clock" type="button"
-          :aria-label="t('Ir a un tiempo exacto')" :title="t('Ir a un tiempo exacto')" @click="editTime">{{ (displayedTime / 1000).toFixed(3) }} s</button>
+          :aria-label="clockText + ' · ' + t('Ir a un tiempo exacto')" :title="t('Ir a un tiempo exacto')"
+          :aria-controls="fieldsId" :aria-expanded="expanded" @click="editTime">{{ clockText }}</button>
         <template v-else>{{ seconds(displayedTime) }}</template>
         / {{ seconds(state.duration) }}
       </output>
@@ -134,9 +138,9 @@ const seconds = (time: number) => `${(time / 1000).toFixed(1)} s`
       <output v-if="state.queued">{{ t('{count} en cola', { count: state.queued }) }}</output>
     </div>
     <span v-if="!state.duration" class="grow" />
-    <details v-if="duration && duration >= 1" ref="rangeMenu" class="preview-range" @keydown.esc.stop="closeRange">
+    <details v-if="duration && duration >= 1" ref="rangeMenu" class="preview-range" @toggle="expanded = !!rangeMenu?.open" @keydown.esc.stop="closeRange">
       <summary @click="resetDestination" :aria-label="t('Tramo de reproducción')" :title="t('Tramo de reproducción')" :class="{ enabled: playbackRange }"><Brackets /></summary>
-      <div class="range-fields">
+      <div :id="fieldsId" class="range-fields">
         <form class="jump" @submit.prevent="goToPlayhead">
           <label>{{ t('Cabezal (ms)') }}
             <input ref="destination" type="number" min="0" :max="duration" step="any" required>
