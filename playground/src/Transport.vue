@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { t, formatNumber } from './i18n.ts'
 import { Brackets, Pause, Play, SkipBack, SkipForward, StepBack, Zap } from '@lucide/vue'
 import type { Studio } from './studio.ts'
@@ -15,7 +15,17 @@ const start = ref(0)
 const end = ref<number>()
 const rangeMenu = ref<HTMLDetailsElement>()
 const destination = ref<HTMLInputElement>()
+const clock = ref<HTMLButtonElement>()
+function seconds(time: number, digits = 1) {
+  return formatNumber(time / 1000, { minimumFractionDigits: digits, maximumFractionDigits: digits }) + ' s'
+}
+const clockText = computed(() => seconds(displayedTime.value, 3))
+const fieldsId = useId()
+const expanded = ref(false)
+let returnToClock = false
 const endTime = computed(() => Math.min(end.value ?? Infinity, duration.value ?? 0))
+// A duration edit can unmount an open menu without a toggle event.
+watch(rangeMenu, menu => { expanded.value = !!menu?.open })
 watch(projectRevision, () => {
   start.value = 0
   end.value = undefined
@@ -44,13 +54,20 @@ function toggleRange() {
 }
 
 function jumpTo(time: number) {
-  // Queue both commands together against the same project, like frame stepping.
-  const project = projectRevision.value
-  void run('pause', {}, project)
-  void run('seek', { time }, project)
+  void run('pause_and_seek', { time }, projectRevision.value)
+}
+
+function editTime() {
+  const menu = rangeMenu.value
+  if (!menu) return
+  resetDestination()
+  returnToClock = true
+  menu.open = true
+  destination.value?.focus()
 }
 
 function resetDestination() {
+  returnToClock = false
   const input = destination.value
   if (!input) return
   input.value = ''
@@ -74,7 +91,8 @@ function stepFrame(direction: -1 | 1) {
 function closeRange() {
   if (!rangeMenu.value?.open) return
   rangeMenu.value.open = false
-  rangeMenu.value.querySelector('summary')?.focus()
+  const trigger = returnToClock ? clock.value : rangeMenu.value.querySelector('summary')
+  trigger?.focus()
 }
 
 // Keep only the latest position while the previous seek settles.
@@ -101,7 +119,6 @@ const triggers = computed(() => samples.value.map((sample, i) => {
   const label = sample.button ?? (repeated ? `${sample.signal} ${i + 1}` : sample.signal)
   return { sample, label, title: JSON.stringify(sample.data) }
 }))
-const seconds = (time: number) => `${formatNumber(time / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`
 </script>
 <template>
   <div v-if="state" class="transport" :class="{ timed: state.duration }">
@@ -111,7 +128,13 @@ const seconds = (time: number) => `${formatNumber(time / 1000, { minimumFraction
     <button v-if="state.index >= 0" class="icon" :aria-label="t('Siguiente')" :title="t('Siguiente')" @click="run('next')"><SkipForward /></button>
     <template v-if="state.duration">
       <input type="range" :aria-label="t('Tiempo')" min="0" :max="state.duration" :value="displayedTime" :style="{ '--filled': `${(displayedTime / state.duration) * 100}%` }" @input="scrub" @change="flushSeek">
-      <output>{{ seconds(displayedTime) }} / {{ seconds(state.duration) }}</output>
+      <output aria-live="off">
+        <button v-if="duration && duration >= 1" ref="clock" class="clock" type="button"
+          :aria-label="clockText + ' · ' + t('Ir a un tiempo exacto')" :title="t('Ir a un tiempo exacto')"
+          :aria-controls="fieldsId" :aria-expanded="expanded" @click="editTime">{{ clockText }}</button>
+        <template v-else>{{ seconds(displayedTime) }}</template>
+        / {{ seconds(state.duration) }}
+      </output>
     </template>
     <output v-else-if="state.steps">{{ t('Paso {step} de {steps}', { step: state.step, steps: state.steps }) }}</output>
     <div v-if="triggers.length" class="triggers">
@@ -119,9 +142,9 @@ const seconds = (time: number) => `${formatNumber(time / 1000, { minimumFraction
       <output v-if="state.queued">{{ t('{count} en cola', { count: state.queued }) }}</output>
     </div>
     <span v-if="!state.duration" class="grow" />
-    <details v-if="duration && duration >= 1" ref="rangeMenu" class="preview-range" @keydown.esc.stop="closeRange">
+    <details v-if="duration && duration >= 1" ref="rangeMenu" class="preview-range" @toggle="expanded = !!rangeMenu?.open" @keydown.esc.stop="closeRange">
       <summary @click="resetDestination" :aria-label="t('Tramo de reproducción')" :title="t('Tramo de reproducción')" :class="{ enabled: playbackRange }"><Brackets /></summary>
-      <div class="range-fields">
+      <div :id="fieldsId" class="range-fields">
         <form class="jump" @submit.prevent="goToPlayhead">
           <label>{{ t('Cabezal (ms)') }}
             <input ref="destination" type="number" min="0" :max="duration" step="any" required>
@@ -143,6 +166,15 @@ const seconds = (time: number) => `${formatNumber(time / 1000, { minimumFraction
 
 <style scoped>
 .transport { position: relative }
+.clock {
+  padding: 0 2px;
+  min-height: 22px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-text);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
 .preview-range { flex: none }
 .preview-range summary { justify-content: center; width: 30px; border-radius: 5px; color: var(--muted) }
 .preview-range summary svg { width: 16px; height: 16px }

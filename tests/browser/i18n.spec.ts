@@ -3,6 +3,25 @@ import { expect, test } from './catalog.ts'
 test.describe('editor locale', () => {
   test.use({ locale: 'es-PE' })
 
+  test('the exact clock retains the playhead while its label and decimal separator follow the locale', async ({ page }) => {
+    await page.goto('/#animation')
+    const transport = page.locator('.transport')
+    await transport.getByRole('button', { name: 'Ir a un tiempo exacto' }).click()
+    await transport.getByLabel('Cabezal (ms)').fill('4717')
+    await transport.getByLabel('Cabezal (ms)').press('Enter')
+    for (const [selector, code, name, time] of [
+      ['Idioma', 'en', 'Go to exact time', '4.717 s'],
+      ['Language', 'zh-CN', '跳转到指定时间', '4.717 s'],
+      ['语言', 'hi', 'सटीक समय पर जाएँ', '4.717 s'],
+      ['भाषा', 'es', 'Ir a un tiempo exacto', '4,717 s'],
+    ] as const) {
+      await page.getByLabel(selector).selectOption(code)
+      const clock = transport.getByRole('button', { name: time + ' · ' + name, exact: true })
+      await expect(clock).toHaveText(time)
+      await expect(clock).toHaveAttribute('title', name)
+    }
+  })
+
   test('switches shell language, preserves authored data and remembers the choice', async ({ page }) => {
     await page.goto('/#animation')
     await expect(page.getByRole('button', { name: 'Exportar HTML' })).toBeEnabled({ timeout: 30_000 })

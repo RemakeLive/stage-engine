@@ -420,6 +420,7 @@ export const studioLocales = {
   "{count} en cola": ["队列中有 {count} 项", "कतार में {count}"],
   "Velocidad": ["速度", "गति"],
   "Tramo de reproducción": ["播放范围", "प्लेबैक की सीमा"],
+  "Ir a un tiempo exacto": ["跳转到指定时间", "सटीक समय पर जाएँ"],
   "Cabezal (ms)": ["播放头 (ms)", "प्लेहेड (ms)"],
   "Pausar e ir": ["暂停并跳转", "रोकें और जाएँ"],
   "Inicio (ms)": ["起点 (ms)", "शुरुआत (ms)"],

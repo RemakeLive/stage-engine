@@ -107,6 +107,7 @@ export const translations = {
   "{count} en cola": "{count} queued",
   "Velocidad": "Speed",
   "Tramo de reproducción": "Playback range",
+  "Ir a un tiempo exacto": "Go to exact time",
   "Cabezal (ms)": "Playhead (ms)",
   "Pausar e ir": "Pause and go",
   "Inicio (ms)": "Start (ms)",
