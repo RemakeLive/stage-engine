@@ -42,3 +42,17 @@ const { components, modules } = await compiler.compile(
 )
 await writeFile('src/player.generated.ts', 'export default ' + JSON.stringify({ components, modules }) + '\n')
 await writeFile('public/NOTICES.txt', notices.concat(ui).join('\n'))
+
+// The Studio build precedes this optional package in CI. Ship the player module
+// separately from the editor controls so only the former can enter an export.
+await writeFile('public/studio-player.json', JSON.stringify({ moduleSource }))
+await build({
+  entryPoints: ['src/native-viewport.ts'],
+  outfile: 'public/studio-viewport.js',
+  bundle: true,
+  format: 'esm',
+  target: 'es2022',
+  minify: true,
+  legalComments: 'inline',
+  banner: { js: '/*!\n' + notices.join('\n') + '\n*/' },
+})

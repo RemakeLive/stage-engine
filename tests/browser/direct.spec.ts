@@ -118,3 +118,39 @@ test('renders a WebView gift in an imported RemakeLive Studio scene and isolates
   await page.evaluate(() => (globalThis as any).player.dispose())
   await expect(page.locator('#stage > *')).toHaveCount(0)
 })
+
+test('a fractional frame step across chapters wraps before the excluded preview end', async ({ page }) => {
+  const { outputFiles } = await build({ entryPoints: ['src/player/stage.ts'], bundle: true, write: false, format: 'iife', globalName: 'engine', define: { 'process.env.NODE_ENV': '"production"' } })
+  await page.addScriptTag({ content: outputFiles[0]!.text })
+  const times = await page.evaluate(() => {
+    const { engine } = window as unknown as { engine: { mountStage: typeof mountStage } }
+    const player = engine.mountStage(document.body, {
+      version: 1, components: {}, modules: {},
+      document: { version: 1, width: 300, height: 200, scenes: [
+        { id: 'one', duration: 900, layers: [] },
+        { id: 'two', duration: 1100, layers: [] },
+      ], sequence: { scenes: ['one', 'two'] } },
+    }, { autoplay: false })
+    let tick: FrameRequestCallback
+    window.requestAnimationFrame = callback => { tick = callback; return 1 }
+    player.setPreviewRange({ start: 650, end: 1250 })
+    const sample = (timestamps: number[]) => {
+      player.seek(650)
+      player.play()
+      const times = timestamps.map(at => {
+        tick(at)
+        return player.state.time
+      })
+      player.pause()
+      return times.slice(-2)
+    }
+    const frames = [
+      sample([0, 250.3, 374.2, 600, 625]),
+      sample([0, 250.3, 374.2, 1200, 1225]),
+      sample([...Array.from({ length: 73 }, (_, i) => Math.round(6000 * i / 72) / 10), 625]),
+    ]
+    player.dispose()
+    return frames
+  })
+  for (const frames of times) expect(frames.map(Math.round)).toEqual([650, 675])
+})
