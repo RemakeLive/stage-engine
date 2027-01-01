@@ -45,7 +45,7 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
   const isLocked = computed(() => !!key.value && locked.has(key.value))
   const playing = computed(() => !!state.value?.playing && !state.value.ended)
   const pending = ref(false)
-  const disabled = computed(() => studio.loading.value || studio.busy.value || pending.value || playing.value ||
+  const disabled = computed(() => studio.loading.value || studio.busy.value || studio.seeking.value || pending.value || playing.value ||
     outside.value || isLocked.value || !!layer.value?.hidden)
   const es = computed(() => locale.value === 'es')
   const panel = computed(() => model.value && {

@@ -155,6 +155,7 @@ export function createStudio(inFrame = false) {
   const busy = ref(false)
   const loading = ref(false)
   let pendingLoads = 0
+  const pendingSeeks = ref(0)
   const projectRevision = ref(0)
   const failures = ref<string[]>([])
   const error = ref('')
@@ -639,6 +640,9 @@ export function createStudio(inFrame = false) {
     if (guard === undefined) record()
     // Disable edits as soon as a switch is queued, including time spent behind other commands.
     const openingProject = ['load_example', 'new_document', 'set_document', 'add_block'].includes(name)
+    // Authoring tools sample the acknowledged player clock. A seek is pending
+    // from the input event until the isolated player has flushed its new state.
+    if (name === 'seek') pendingSeeks.value++
     if (openingProject) {
       pendingLoads++
       loading.value = true
@@ -657,6 +661,7 @@ export function createStudio(inFrame = false) {
         }
         return await perform(name, args)
       } finally {
+        if (name === 'seek') pendingSeeks.value--
         if (openingProject && --pendingLoads === 0) loading.value = false
       }
     })
@@ -696,6 +701,7 @@ export function createStudio(inFrame = false) {
         audioEnabled.value = true
       } catch (failure) { error.value = String(failure) }
     },
+    seeking: computed(() => pendingSeeks.value > 0),
     document, bundle, state, playbackRange: readonly(playbackRange), past, future, samples, currentExample, busy, loading, projectRevision, failures, error,
     pickedRun,
     // Canvas and inspector share resolved boxes. Save, undo and export keep the source.
