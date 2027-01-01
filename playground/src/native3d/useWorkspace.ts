@@ -36,17 +36,31 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
       && (end === undefined || t < end || (t === end && end === scene.value?.duration))
   }
   const selectedMarks = computed(() => model.value && api.value?.marks(model.value, id.value))
+  const addressedKey = computed(() => {
+    const clock = now.value
+    if (clock === undefined || !selectedMarks.value) return
+    // Seeking across chapters adds and subtracts the sequence offset. Match
+    // only within that roundoff, and use the original local timestamp.
+    let distance = 8 * Number.EPSILON * Math.max(1, clock, state.value?.time ?? 0)
+    let nearest: number | undefined
+    for (const { at } of selectedMarks.value) {
+      const sceneTime = start.value + at
+      const delta = Math.abs(sceneTime - clock)
+      if (delta > distance || !inLayer(sceneTime)) continue
+      if (!delta) return at
+      nearest = at
+      distance = delta
+    }
+    return nearest
+  })
   const time = computed(() => {
-    // Match in scene time, just as the diamond and inspector seek do. Reuse
-    // the original local timestamp even when subtracting the in-point is lossy.
-    const key = selectedMarks.value?.find(k => start.value + k.at === now.value)
-    if (key) return key.at
+    if (addressedKey.value !== undefined) return addressedKey.value
     const elapsed = Math.max(0, (now.value ?? 0) - start.value)
     const rounded = Math.round(elapsed)
     // Fractional playback times can round up into an excluded clip endpoint.
     return inLayer(start.value + rounded) ? rounded : Math.floor(elapsed)
   })
-  const outside = computed(() => now.value === undefined || !inLayer(now.value))
+  const outside = computed(() => now.value === undefined || (addressedKey.value === undefined && !inLayer(now.value)))
   const isLocked = computed(() => !!key.value && locked.has(key.value))
   const playing = computed(() => !!state.value?.playing && !state.value.ended)
   const pending = ref(false)

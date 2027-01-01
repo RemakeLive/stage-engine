@@ -314,6 +314,36 @@ async function desktop() {
   withoutLayer.scenes[0].layers = withoutLayer.scenes[0].layers.filter(l => l.component !== 'Stage3D')
   await open(page, withoutLayer)
   assert(!Object.hasOwn((await snapshot(page)).components, 'Stage3D'))
+
+  // Chapter offsets can change the low bits of the acknowledged scene time.
+  const chapters = structuredClone(saved)
+  chapters.name = 'Fractional chapters'
+  delete chapters.scenes[0].start
+  chapters.scenes.push({ id: 'intro', duration: 900, layers: [] })
+  chapters.scenes.push({ id: 'outro', duration: 500, layers: [] })
+  chapters.sequence = { scenes: ['intro', 'main', 'outro'] }
+  const shotLayer = sceneLayer(chapters)
+  shotLayer.start = .1
+  shotLayer.end = 4500
+  shotLayer.props.shots.push({ ...shotLayer.props.shots[0], at: 1000.25 }, { ...shotLayer.props.shots[0], at: 4499.25 })
+  await page.getByLabel('Open a document').setInputFiles({
+    name: 'chapters.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(chapters)),
+  })
+  await expect(name).toHaveValue(chapters.name)
+  await button(page, 'Pause').click()
+  await page.evaluate(layer => window.stageControl.execute('select', { scene: 'main', layer }), shotLayer.id)
+  await button(page, '3D').click()
+  await ready(page)
+  await page.locator('[data-node=""]').click()
+  await button(page, 'Camera · 1000.35 ms').click()
+  await expect(button(page, 'Remove key')).toBeEnabled()
+  await heightInput.fill('4')
+  await heightInput.press('Enter')
+  const shots = sceneLayer(await snapshot(page)).props.shots
+  assert.deepEqual(shots.map(shot => shot.at), [0, 1000.25, 4499.25])
+  assert.equal(shots[1].from[1], 4)
+  await button(page, 'Next key').click()
+  await expect(button(page, 'Camera · 4499.35 ms')).toHaveAttribute('aria-pressed', 'true')
   assert.equal(page.context().pages().length, 1)
   await page.close()
   await offline()
