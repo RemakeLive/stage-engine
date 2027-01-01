@@ -36,18 +36,26 @@ export function mergeDraft(base: Json, draft: Json, current: Json) {
         const ids = [...original.keys()], localIds = [...mine.keys()], currentIds = [...theirs.keys()]
         // Accept one structural edit only when the other side edits fields
         // on retained rows. A rename or deletion of an edited ID is ambiguous.
-        const unchanged = (rows: Map<string, Row>, other: Map<string, Row>) =>
+        const fieldsOnly = (rows: Map<string, Row>, other: Map<string, Row>) =>
           sameJson(ids, [...rows.keys()]) && ids.every(id => other.has(id) || sameJson(original.get(id), rows.get(id)))
-        const order = unchanged(mine, theirs) ? currentIds : unchanged(theirs, mine) ? localIds : undefined
-        if (order) {
-          return order.map((id, i) => merge(original.get(id), mine.get(id), theirs.get(id), path + '[' + i + ']')!)
+        let order = localIds
+        if (!sameJson(localIds, currentIds)) {
+          if (fieldsOnly(mine, theirs)) order = currentIds
+          else if (!fieldsOnly(theirs, mine)) conflicts.push(path || 'document.json')
         }
-        // Identical reorders and conflicting reorders can both preserve
-        // unrelated fields. Ask before choosing between competing orders.
-        if (original.size === mine.size && original.size === theirs.size && ids.every(id => mine.has(id) && theirs.has(id))) {
-          if (!sameJson(localIds, currentIds)) conflicts.push(path || 'document.json')
-          return localIds.map((id, i) => merge(original.get(id), mine.get(id), theirs.get(id), path + '[' + i + ']')!)
-        }
+        // Confirming conflicting membership chooses the draft's structure.
+        // Retained rows still need their independent field changes.
+        return order.map((id, i) => {
+          const left = mine.get(id), right = theirs.get(id)
+          if (!left || !right) return left ?? right!
+          const field = path + '[' + i + ']'
+          if (!original.has(id) && !sameJson(left, right)) {
+            // Two distinct new rows cannot safely share an identity.
+            conflicts.push(field)
+            return left
+          }
+          return merge(original.get(id), left, right, field)!
+        })
       }
     }
     conflicts.push(path || 'document.json')

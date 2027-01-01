@@ -70,3 +70,17 @@ test('a one-sided change to list membership preserves edits to retained rows', (
   expect(mergeDraft([a, b], [edit, b], [b, c]).conflicts).toEqual(['document.json'])
   expect(mergeDraft([a, b], [edit, b, c], [b, a]).conflicts).toEqual(['document.json'])
 })
+
+test('matching additions and conflicting removals still merge retained fields by ID', () => {
+  const a = { id: 'a', x: 0 }, b = { id: 'b', y: 0 }, c = { id: 'c' }
+  const mine = { ...a, x: 1 }, theirs = { ...b, y: 2 }
+  expect(mergeDraft([a, b], [mine, b, c], [a, theirs, c])).toEqual({
+    document: [mine, theirs, c], conflicts: [],
+  })
+  expect(mergeDraft([a, b], [mine, b], [theirs])).toEqual({
+    document: [mine, theirs], conflicts: ['document.json'],
+  })
+  expect(mergeDraft([a, b], [mine, b, { ...c, x: 1 }], [a, theirs, { ...c, y: 2 }])).toEqual({
+    document: [mine, theirs, { ...c, x: 1 }], conflicts: ['[2]'],
+  })
+})

@@ -1,4 +1,4 @@
-import { expect, test, trackCompiler } from './catalog.ts'
+import { expect, test } from './catalog.ts'
 import { readFile } from 'node:fs/promises'
 
 test.beforeEach(async ({ page }) => {
@@ -211,8 +211,24 @@ test('confirming a conflicting JSON field keeps independent inspector edits', as
   expect(JSON.parse(await source.inputValue())).toMatchObject({ name: 'My draft', width: 1280 })
 })
 
-test('late compiler replies cannot replace a corrected structural edit or restore an old diagnostic', async ({ page }) => {
-  await trackCompiler(page)
+test('a delayed result from a retired compiler cannot replace a newer structural edit', async ({ page }) => {
+  // Intercept the next real compile before the Studio client receives it.
+  // Let the replacement worker succeed before releasing the old result.
+  await page.addInitScript(() => {
+    const state = window as any
+    window.Worker = class extends Worker {
+      constructor(...args: ConstructorParameters<typeof Worker>) {
+        super(...args)
+        this.addEventListener('message', event => {
+          if (!state.holdCompile || !event.data?.bundle) return
+          event.stopImmediatePropagation()
+          state.holdCompile = false
+          state.failWorker = () => this.dispatchEvent(new ErrorEvent('error', { message: 'Worker restarted' }))
+          state.releaseOld = () => this.dispatchEvent(new MessageEvent('message', { data: event.data }))
+        })
+      }
+    }
+  })
   await page.reload()
   await page.waitForFunction(() => 'stageControl' in window)
   await page.getByRole('tab', { name: 'Código' }).click()
@@ -221,26 +237,17 @@ test('late compiler replies cannot replace a corrected structural edit or restor
   const current = await source.inputValue()
   const apply = page.getByRole('button', { name: 'Aplicar' })
   const radio = page.frameLocator('.stage iframe').locator('[data-layer=title] header')
-  await page.evaluate(() => {
-    const worker = (window as any).compilerWorker as Worker
-    const replies: unknown[] = []
-    worker.addEventListener('message', event => replies.push(event.data))
-    ;(window as any).replay = () => {
-      for (const data of replies.slice(0, 2).reverse()) worker.dispatchEvent(new MessageEvent('message', { data }))
-      return replies.slice(0, 3).map(data => !!(data as any).bundle)
-    }
-  })
+  await page.evaluate(() => { (window as any).holdCompile = true })
   await source.fill(current.replace('<header', '<header data-version="first"'))
   await apply.click()
-  await expect(radio).toHaveAttribute('data-version', 'first')
-  await source.fill('<template>\n  <b>Draft\n</template>')
-  await apply.click()
-  await expect(page.getByRole('alert')).toContainText('station:2:3:')
-  await expect(radio).toHaveAttribute('data-version', 'first')
+  await page.waitForFunction(() => 'releaseOld' in window)
+  await page.evaluate(() => (window as any).failWorker())
+  await expect(page.getByRole('alert')).toContainText('Worker restarted')
+  await expect(radio).not.toHaveAttribute('data-version', 'first')
   await source.fill(current.replace('<header', '<header data-version="final"'))
   await apply.click()
   await expect(radio).toHaveAttribute('data-version', 'final')
-  expect(await page.evaluate(() => (window as any).replay())).toEqual([true, false, true])
+  await page.evaluate(() => (window as any).releaseOld())
   await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(radio).toHaveAttribute('data-version', 'final')
   await expect(source).toHaveValue(/data-version="final"/)
