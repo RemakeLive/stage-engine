@@ -11,7 +11,9 @@ const outRoot = process.env.SHOWREEL_OUT || '/opt/cursor/artifacts/showreel-comp
 const assets = process.env.FLAP_ASSETS || '/tmp/stage-assets'
 const width = Number(process.env.SHOWREEL_W || 1280)
 const height = Number(process.env.SHOWREEL_H || 720)
-const times = [500, 1800, 2800, 4500, 5600, 7100, 9200]
+// Peak storm + lightning peaks for storm seed 9 (~2860, ~6544, ~7493 ms).
+const times = [1800, 2860, 4500, 6544, 7493, 8500, 9500]
+const reportTimes = [2860, 6544, 8500]
 const flapTimes = [0, 80, 160, 240, 320, 400]
 
 mkdirSync(join(outRoot, 'before'), { recursive: true })

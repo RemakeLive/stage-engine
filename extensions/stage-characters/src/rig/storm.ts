@@ -1,7 +1,9 @@
 import * as THREE from 'three'
 import type { Vec3 } from './pose.ts'
 import type { StormOptions } from './storm-data.ts'
-import { makeCloudMaterial, makeNoiseTexture } from './storm-visual.ts'
+import {
+  makeFunnelTexture, makeNoiseTexture, makeWallCloudTexture,
+} from './storm-visual.ts'
 
 export { validateStorm, type StormKey, type StormOptions } from './storm-data.ts'
 
@@ -73,7 +75,8 @@ export function sampleStorm(storm: StormOptions | undefined, time: number): Stor
   const flashCenters = [2.8, 5.6, 7.1, 9.4, 11.8, 14.6, 16.2, 19.1, 21.5, 24.8, 27.9].map((s, n) => s + hash(seed * 17 + n) * 1.4)
   let flash = 0
   for (const center of flashCenters) {
-    const width = 0.08 + hash(center * 90 + seed) * 0.08
+    // Wide enough that a still frame near the peak clearly lights the canopy.
+    const width = 0.16 + hash(center * 90 + seed) * 0.14
     flash = Math.max(flash, ease(clamp01(1 - Math.abs(seconds - center) / width)))
   }
   return { intensity, position, radius, seconds, flash: flash * Math.min(1, intensity), seed }
@@ -144,7 +147,10 @@ function appendBranch(into: number[], seed: number, seconds: number, from: numbe
   }
 }
 
-/** Visual storm kit: layered noise clouds, particle funnel, streaked rain, lightning, dust ring, debris. */
+/**
+ * Visual storm kit — composition matches a classic tornado still:
+ * dark sky, rotating wall-cloud base, clear tapered funnel, dust ring, wind-streaked rain.
+ */
 export function createStorm(scene: THREE.Scene) {
   const root = new THREE.Group()
   root.name = 'Stage storm'
@@ -152,45 +158,92 @@ export function createStorm(scene: THREE.Scene) {
 
   const noiseA = makeNoiseTexture(128, 3)
   const noiseB = makeNoiseTexture(128, 11)
-  const cloudLayers: Array<{ mesh: THREE.Mesh; base: number }> = []
-  const cloudSpecs = [
-    { y: 10.5, sx: 26, sy: 8.5, sz: 26, opacity: 0.72, color: '#4a556c', map: noiseA },
-    { y: 12.4, sx: 30, sy: 7.2, sz: 30, opacity: 0.58, color: '#5c6a82', map: noiseB },
-    { y: 8.6, sx: 22, sy: 6.2, sz: 22, opacity: 0.65, color: '#343e52', map: noiseA },
-    { y: 14.0, sx: 34, sy: 5.8, sz: 34, opacity: 0.45, color: '#6a7890', map: noiseB },
+  const funnelMap = makeFunnelTexture(256, 7)
+  const wallMap = makeWallCloudTexture(256, 13)
+
+  // Storm canopy: opaque dark lobes (depthWrite on — transparent shells read as bands).
+  const canopy: Array<{ mesh: THREE.Mesh; base: number; color: string; sx: number; sy: number; sz: number; y: number; ox: number; oz: number }> = []
+  const canopySpecs = [
+    { y: 12.4, sx: 14, sy: 10, sz: 13, opacity: 1, color: '#070b10', ox: 0, oz: 0 },
+    { y: 13.2, sx: 11, sy: 9, sz: 12, opacity: 1, color: '#0c1218', ox: 6.5, oz: -4.5 },
+    { y: 12.8, sx: 12, sy: 9.5, sz: 11, opacity: 1, color: '#0a1016', ox: -7, oz: 3.5 },
+    { y: 14.0, sx: 14, sy: 8, sz: 13, opacity: 0.95, color: '#121820', ox: 2, oz: 6 },
+    { y: 11.4, sx: 9, sy: 8, sz: 10, opacity: 1, color: '#06090e', ox: -2.5, oz: -6 },
   ]
-  for (const [i, spec] of cloudSpecs.entries()) {
-    const mat = makeCloudMaterial(spec.map, 0, spec.color)
+  for (const [i, spec] of canopySpecs.entries()) {
+    const mat = new THREE.MeshBasicMaterial({
+      map: i % 2 ? noiseB : noiseA, color: spec.color, transparent: true, opacity: 0,
+      depthWrite: true, side: THREE.FrontSide,
+    })
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18), mat)
     mesh.name = `Storm cloud ${i}`
     mesh.scale.set(spec.sx, spec.sy, spec.sz)
-    mesh.position.y = spec.y
+    mesh.position.set(spec.ox, spec.y, spec.oz)
     mesh.renderOrder = i
     root.add(mesh)
-    cloudLayers.push({ mesh, base: spec.opacity })
-  }
-  // Flat cloud discs sell the overhead canopy even when sphere alpha is thin.
-  for (let i = 0; i < 3; i++) {
-    const mat = makeCloudMaterial(i % 2 ? noiseB : noiseA, 0, i === 1 ? '#5a6780' : '#3e4a5e')
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 40), mat)
-    disc.name = `Storm cloud disc ${i}`
-    disc.rotation.x = -Math.PI / 2
-    disc.position.y = 9.2 + i * 1.6
-    disc.scale.setScalar(14 + i * 4)
-    disc.renderOrder = 4 + i
-    root.add(disc)
-    cloudLayers.push({ mesh: disc, base: 0.5 - i * 0.08 })
+    canopy.push({
+      mesh, base: spec.opacity, color: spec.color,
+      sx: spec.sx, sy: spec.sy, sz: spec.sz, y: spec.y, ox: spec.ox, oz: spec.oz,
+    })
   }
 
-  // Named funnel marker for seek tests — shell stays invisible; look comes from dust.
-  const funnel = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.2, 4.8, 14, 24, 1, true),
-    new THREE.MeshBasicMaterial({ color: '#1a1f2a', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }),
+  // Wall cloud: vertical cylindrical band (reads from the side) + torus collar + spiral puffs.
+  const wall = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.05, 0.92, 1, 48, 1, true),
+    new THREE.MeshBasicMaterial({
+      map: wallMap, color: '#121820', transparent: true, opacity: 0,
+      depthWrite: true, side: THREE.DoubleSide,
+    }),
   )
+  wall.name = 'Storm wall cloud'
+  wall.position.y = 9.1
+  wall.renderOrder = 6
+  root.add(wall)
+  const wallLip = new THREE.Mesh(
+    new THREE.TorusGeometry(0.95, 0.32, 14, 48),
+    new THREE.MeshBasicMaterial({ color: '#0a0e14', transparent: true, opacity: 0, depthWrite: true }),
+  )
+  wallLip.name = 'Storm wall lip'
+  wallLip.rotation.x = Math.PI / 2
+  wallLip.position.y = 8.55
+  root.add(wallLip)
+
+  // Classic tornado silhouette: lathe profile (narrow toe → wide mouth), tilted.
+  const funnelProfile = [
+    new THREE.Vector2(0.07, 0),
+    new THREE.Vector2(0.09, 0.1),
+    new THREE.Vector2(0.16, 0.28),
+    new THREE.Vector2(0.32, 0.48),
+    new THREE.Vector2(0.55, 0.7),
+    new THREE.Vector2(0.82, 0.88),
+    new THREE.Vector2(1.0, 1.0),
+  ]
+  const funnelMat = new THREE.MeshBasicMaterial({
+    map: funnelMap, color: '#1c2430', transparent: true, opacity: 0,
+    depthWrite: true, side: THREE.DoubleSide,
+  })
+  const funnel = new THREE.Mesh(new THREE.LatheGeometry(funnelProfile, 48), funnelMat)
   funnel.name = 'Storm funnel'
-  funnel.visible = false
-  funnel.position.y = 7
+  funnel.position.y = 0.15
   root.add(funnel)
+  funnel.rotation.z = 0.28
+  funnel.rotation.x = 0.1
+
+  // Darker inner core for depth / silhouette.
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: '#0a0e14', transparent: true, opacity: 0, depthWrite: true, side: THREE.DoubleSide,
+  })
+  const funnelCore = new THREE.Mesh(new THREE.LatheGeometry([
+    new THREE.Vector2(0.04, 0.02),
+    new THREE.Vector2(0.07, 0.25),
+    new THREE.Vector2(0.18, 0.55),
+    new THREE.Vector2(0.42, 0.85),
+    new THREE.Vector2(0.62, 1.0),
+  ], 32), coreMat)
+  funnelCore.name = 'Storm funnel core'
+  funnelCore.position.y = 0.15
+  root.add(funnelCore)
+
   const funnelPivot = new THREE.Mesh(
     new THREE.CylinderGeometry(0.01, 0.01, 0.01, 3),
     new THREE.MeshStandardMaterial({ color: '#2a3144', transparent: true, opacity: 0, depthWrite: false }),
@@ -199,56 +252,64 @@ export function createStorm(scene: THREE.Scene) {
   funnelPivot.visible = false
   root.add(funnelPivot)
 
-  const dustCount = 1400
-  const dustPositions = new Float32Array(dustCount * 3)
-  const dustGeo = new THREE.BufferGeometry()
-  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3).setUsage(THREE.DynamicDrawUsage))
-  const dustMat = new THREE.PointsMaterial({
-    color: '#c5cedd', size: 0.28, transparent: true, opacity: 0, depthWrite: false, sizeAttenuation: true,
-    map: noiseB, alphaTest: 0.02,
-  })
-  const dust = new THREE.Points(dustGeo, dustMat)
+  // Round condensation blobs only (spheres — never square Points on SwiftShader).
+  const dustCount = 1100
+  const puffGeo = new THREE.SphereGeometry(1, 12, 10)
+  const puffMat = new THREE.MeshBasicMaterial({ color: '#5a6474', transparent: true, opacity: 0, depthWrite: false })
+  const dust = new THREE.InstancedMesh(puffGeo, puffMat, dustCount)
   dust.name = 'Storm funnel dust'
+  dust.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
   dust.frustumCulled = false
   root.add(dust)
+  const puff = new THREE.Object3D()
 
-  const mistCount = 500
-  const mistPositions = new Float32Array(mistCount * 3)
-  const mistGeo = new THREE.BufferGeometry()
-  mistGeo.setAttribute('position', new THREE.BufferAttribute(mistPositions, 3).setUsage(THREE.DynamicDrawUsage))
-  const mistMat = new THREE.PointsMaterial({
-    color: '#8b95a8', size: 0.55, transparent: true, opacity: 0, depthWrite: false, sizeAttenuation: true,
-  })
-  const mist = new THREE.Points(mistGeo, mistMat)
+  const mistCount = 360
+  const mistMat = new THREE.MeshBasicMaterial({ color: '#3a4250', transparent: true, opacity: 0, depthWrite: false })
+  const mist = new THREE.InstancedMesh(puffGeo, mistMat, mistCount)
   mist.name = 'Storm funnel mist'
+  mist.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
   mist.frustumCulled = false
   root.add(mist)
 
-  const rainCount = 320
+  // Soft spray as tiny spheres (not PointsMaterial — SwiftShader draws those as squares).
+  const sprayCount = 500
+  const sprayMat = new THREE.MeshBasicMaterial({ color: '#6a7484', transparent: true, opacity: 0, depthWrite: false })
+  const spray = new THREE.InstancedMesh(puffGeo, sprayMat, sprayCount)
+  spray.name = 'Storm funnel spray'
+  spray.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+  spray.frustumCulled = false
+  root.add(spray)
+
+  const wallCount = 420
+  const wallBlobMat = new THREE.MeshBasicMaterial({ color: '#252e3c', transparent: true, opacity: 0, depthWrite: false })
+  const wallPts = new THREE.InstancedMesh(puffGeo, wallBlobMat, wallCount)
+  wallPts.name = 'Storm wall particles'
+  wallPts.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+  wallPts.frustumCulled = false
+  root.add(wallPts)
+
+  const rainCount = 1400
   const rainPos = new Float32Array(rainCount * 6)
   const rainGeo = new THREE.BufferGeometry()
   rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3).setUsage(THREE.DynamicDrawUsage))
-  const rainMat = new THREE.LineBasicMaterial({ color: '#c9d7ea', transparent: true, opacity: 0, depthWrite: false })
+  const rainMat = new THREE.LineBasicMaterial({ color: '#c4d2e4', transparent: true, opacity: 0, depthWrite: false })
   const rain = new THREE.LineSegments(rainGeo, rainMat)
   rain.name = 'Storm rain'
   rain.frustumCulled = false
   root.add(rain)
 
-  const ringCount = 280
-  const ringPos = new Float32Array(ringCount * 3)
-  const ringGeo = new THREE.BufferGeometry()
-  ringGeo.setAttribute('position', new THREE.BufferAttribute(ringPos, 3).setUsage(THREE.DynamicDrawUsage))
-  const ringMat = new THREE.PointsMaterial({
-    color: '#a89070', size: 0.32, transparent: true, opacity: 0, depthWrite: false, sizeAttenuation: true,
-  })
-  const dustRing = new THREE.Points(ringGeo, ringMat)
+  const ringCount = 380
+  const ringMat = new THREE.MeshBasicMaterial({ color: '#4a3c2e', transparent: true, opacity: 0, depthWrite: false })
+  const dustRing = new THREE.InstancedMesh(puffGeo, ringMat, ringCount)
   dustRing.name = 'Storm dust ring'
+  dustRing.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
   dustRing.frustumCulled = false
   root.add(dustRing)
 
-  const debrisCount = 96
-  const debrisGeo = new THREE.BoxGeometry(0.22, 0.08, 0.15)
-  const debrisMat = new THREE.MeshStandardMaterial({ color: '#6b5a48', roughness: 0.92, metalness: 0.05 })
+  // Round debris chunks (never box sprites).
+  const debrisCount = 72
+  const debrisGeo = new THREE.SphereGeometry(0.12, 8, 6)
+  const debrisMat = new THREE.MeshStandardMaterial({ color: '#5a4a38', roughness: 0.95, metalness: 0.02 })
   const debris = new THREE.InstancedMesh(debrisGeo, debrisMat, debrisCount)
   debris.name = 'Storm debris'
   debris.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
@@ -256,30 +317,31 @@ export function createStorm(scene: THREE.Scene) {
   root.add(debris)
   const carrier = new THREE.Object3D()
 
-  const boltPositions = new Float32Array(96 * 6)
+  const boltPositions = new Float32Array(220 * 6)
   const boltGeo = new THREE.BufferGeometry()
   boltGeo.setAttribute('position', new THREE.BufferAttribute(boltPositions, 3).setUsage(THREE.DynamicDrawUsage))
-  const boltMat = new THREE.LineBasicMaterial({ color: '#f2f7ff', transparent: true, opacity: 0, depthWrite: false, linewidth: 2 })
+  const boltMat = new THREE.LineBasicMaterial({ color: '#f5f8ff', transparent: true, opacity: 0, depthWrite: false })
   const boltLines = new THREE.LineSegments(boltGeo, boltMat)
   boltLines.name = 'Storm lightning'
   boltLines.frustumCulled = false
   root.add(boltLines)
 
-  const bolt = new THREE.PointLight('#e8f3ff', 0, 80, 1.6)
+  const bolt = new THREE.PointLight('#eef5ff', 0, 90, 1.4)
   bolt.name = 'Storm bolt light'
   bolt.position.set(0, 14, 0)
   root.add(bolt)
-  const fillFlash = new THREE.PointLight('#b8d0f0', 0, 110, 1.8)
+  const fillFlash = new THREE.PointLight('#c5d8f0', 0, 120, 1.5)
   fillFlash.name = 'Storm fill flash'
-  fillFlash.position.set(0, 8, 0)
+  fillFlash.position.set(0, 10, 0)
   root.add(fillFlash)
-  const groundFlash = new THREE.PointLight('#d0e4ff', 0, 40, 2)
+  const groundFlash = new THREE.PointLight('#d8e8ff', 0, 48, 1.8)
   groundFlash.name = 'Storm ground flash'
-  groundFlash.position.set(0, 1.5, 0)
+  groundFlash.position.set(0, 1.2, 0)
   root.add(groundFlash)
 
   const oldFog = scene.fog
-  const fog = new THREE.Fog('#121821', 12, 64)
+  // High-contrast dark storm air — flashes lift it briefly, never wash to white.
+  const fog = new THREE.Fog('#04060a', 6, 48)
   let fogOwned = false
   let disposed = false
 
@@ -296,111 +358,187 @@ export function createStorm(scene: THREE.Scene) {
       if (!fogOwned) { scene.fog = fog; fogOwned = true }
       root.position.set(...position)
       const scale = radius / 18
-      for (const [i, layer] of cloudLayers.entries()) {
-        const mesh = layer.mesh
-        const grow = 1 + (i % 4) * 0.08
-        const base = cloudSpecs[i]
-        if (base) {
-          mesh.scale.set(base.sx * scale * grow, base.sy * scale, base.sz * scale * grow)
-          mesh.position.y = base.y * scale
-          mesh.rotation.y = seconds * (0.05 + i * 0.025) * (0.7 + intensity)
-        } else {
-          // Cloud discs added after the sphere specs.
-          const discI = i - cloudSpecs.length
-          mesh.position.y = (9.2 + discI * 1.6) * scale
-          mesh.scale.setScalar((14 + discI * 4) * scale)
-          mesh.rotation.z = seconds * (0.08 + discI * 0.03) * intensity
-        }
-        const mat = mesh.material as THREE.MeshBasicMaterial
-        mat.opacity = Math.min(0.92, layer.base * (0.7 + intensity * 0.55) + flash * 0.35)
-        if (base) mat.color.set(flash > 0.15 ? '#8a9bb8' : base.color)
-        else mat.color.set(flash > 0.15 ? '#9aabc8' : '#4a566c')
+      const power = Math.min(1.35, 0.35 + intensity * 0.75)
+
+      for (const [i, layer] of canopy.entries()) {
+        const grow = 1 + (i % 3) * 0.05
+        const spin = seconds * (0.1 + i * 0.018) * (0.7 + intensity)
+        const ox = layer.ox * Math.cos(spin * 0.18) - layer.oz * Math.sin(spin * 0.18)
+        const oz = layer.ox * Math.sin(spin * 0.18) + layer.oz * Math.cos(spin * 0.18)
+        layer.mesh.scale.set(layer.sx * scale * grow, layer.sy * scale, layer.sz * scale * grow)
+        layer.mesh.position.set(ox * scale, layer.y * scale, oz * scale)
+        layer.mesh.rotation.y = spin
+        const mat = layer.mesh.material as THREE.MeshBasicMaterial
+        // Flash visibly lifts canopy without bleaching the funnel silhouette.
+        mat.opacity = Math.min(1, layer.base * power)
+        mat.color.set(flash > 0.05 ? '#6a86a8' : layer.color)
       }
-      funnel.scale.set(scale, scale, scale)
-      funnel.rotation.y = seconds * (0.85 + intensity * 1.1)
+
+      const wallR = 7.2 * scale * (0.95 + 0.18 * intensity)
+      wall.scale.set(wallR, 2.4 * scale, wallR)
+      wall.position.y = 9.05 * scale
+      wall.rotation.y = seconds * (1.05 + intensity * 0.55)
+      ;(wall.material as THREE.MeshBasicMaterial).opacity = Math.min(0.95, 0.62 + intensity * 0.32 + flash * 0.35)
+      ;(wall.material as THREE.MeshBasicMaterial).color.set(flash > 0.08 ? '#8aa4c0' : '#1a2430')
+      wallMap.offset.x = (seconds * 0.18) % 1
+      wallLip.scale.set(wallR * 0.85, wallR * 0.85, 1.35)
+      wallLip.position.y = 8.4 * scale
+      wallLip.rotation.z = -seconds * 0.85
+      ;(wallLip.material as THREE.MeshBasicMaterial).opacity = Math.min(0.92, 0.55 + intensity * 0.35)
+      ;(wallLip.material as THREE.MeshBasicMaterial).color.set(flash > 0.08 ? '#4a6078' : '#0a0e14')
+
+      const funnelHeight = 9.4 * scale
+      const topR = 5.4 * scale * (0.88 + 0.28 * intensity)
+      const botR = topR * 0.07
+      const leanX = Math.sin(seconds * 0.32) * 0.95 * scale
+      // Lathe is unit-height / unit-top-radius — scale XZ = mouth, Y = height.
+      funnel.scale.set(topR, funnelHeight, topR)
+      funnel.position.set(leanX, 0.12 * scale, 0)
+      funnel.rotation.y = seconds * (1.35 + intensity)
+      funnel.rotation.z = 0.28 + Math.sin(seconds * 0.45) * 0.08
+      funnel.rotation.x = 0.1 + Math.sin(seconds * 0.3) * 0.04
+      // Stay dark/opaque so a still reads as a tornado silhouette even during flash.
+      funnelMat.opacity = Math.min(0.98, 0.85 + intensity * 0.12)
+      funnelMat.color.set(flash > 0.06 ? '#4a5a70' : '#1c2430')
+      funnelMap.offset.x = (seconds * 0.28) % 1
+
+      funnelCore.scale.set(topR * 0.72, funnelHeight * 0.98, topR * 0.72)
+      funnelCore.position.copy(funnel.position)
+      funnelCore.rotation.copy(funnel.rotation)
+      coreMat.opacity = Math.min(0.95, 0.7 + intensity * 0.25)
+      coreMat.color.set(flash > 0.06 ? '#2a3444' : '#080c12')
+
       funnelPivot.rotation.y = funnel.rotation.y
       ;(funnelPivot.material as THREE.MeshStandardMaterial).opacity = Math.min(0.72, 0.22 + intensity * 0.35)
 
-      fog.color.set('#121821').lerp(new THREE.Color('#5a6a82'), flash * 0.8)
-      fog.near = 10 - intensity * 2.5
-      fog.far = 66 - intensity * 14
+      fog.color.set('#03050a').lerp(new THREE.Color('#2a384c'), flash * 0.55)
+      fog.near = 4 - intensity * 0.5
+      fog.far = 42 - intensity * 8
 
-      dustMat.opacity = Math.min(1, 0.35 + intensity * 0.6)
-      dustMat.size = 0.22 * scale * (0.85 + intensity * 0.5)
-      mistMat.opacity = Math.min(0.75, 0.18 + intensity * 0.4)
-      mistMat.size = 0.45 * scale * (0.9 + intensity * 0.4)
+      // Dense soft spheres hugging the funnel surface in a spiral.
+      puffMat.opacity = Math.min(0.78, 0.38 + intensity * 0.4)
+      mistMat.opacity = Math.min(0.55, 0.22 + intensity * 0.35)
       for (let i = 0; i < dustCount; i++) {
         const u = hash(seed * 3 + i * 17 + 1)
         const v = hash(seed * 5 + i * 19 + 2)
         const w = hash(seed * 7 + i * 23 + 3)
-        const h = Math.pow(u, 0.85)
-        const radiusAt = mix(0.15, 5.4, Math.pow(h, 0.7)) * scale * (0.5 + 0.55 * intensity)
-        const angle = v * TAU + seconds * (1.35 + w * 1.8) * (0.75 + intensity) + h * 5.2
-        const jitter = (hash(seed + i * 41) - 0.5) * 0.7 * scale
-        dustPositions[i * 3] = Math.cos(angle) * (radiusAt + jitter)
-        dustPositions[i * 3 + 1] = h * 14.5 * scale + 0.15
-        dustPositions[i * 3 + 2] = Math.sin(angle) * (radiusAt + jitter)
+        const h = Math.pow(u, 0.68)
+        // Match lathe taper: radius grows faster near the mouth.
+        const taper = Math.pow(h, 1.15)
+        const radiusAtH = mix(botR, topR, taper)
+        const r = radiusAtH * (0.82 + w * 0.22)
+        const angle = v * TAU + seconds * (1.9 + w * 1.4) * (0.9 + intensity) + h * 7.5
+        const lean = leanX * h
+        const s = (0.1 + w * 0.2) * scale * (0.95 + intensity * 0.2)
+        puff.position.set(Math.cos(angle) * r + lean, h * funnelHeight + 0.08 * scale, Math.sin(angle) * r)
+        puff.scale.setScalar(s)
+        puff.updateMatrix()
+        dust.setMatrixAt(i, puff.matrix)
       }
-      dustGeo.attributes.position!.needsUpdate = true
+      dust.instanceMatrix.needsUpdate = true
       for (let i = 0; i < mistCount; i++) {
         const u = hash(seed * 11 + i * 13 + 2)
         const v = hash(seed * 17 + i * 29 + 4)
-        const h = Math.pow(u, 0.6)
-        const radiusAt = mix(0.4, 4.6, h) * scale * (0.55 + 0.5 * intensity)
-        const angle = v * TAU + seconds * (0.7 + u) * intensity + h * 3
-        mistPositions[i * 3] = Math.cos(angle) * radiusAt
-        mistPositions[i * 3 + 1] = h * 13 * scale + 0.4
-        mistPositions[i * 3 + 2] = Math.sin(angle) * radiusAt
+        const h = Math.pow(u, 0.55)
+        const radiusAtH = mix(botR * 1.15, topR * 1.08, Math.pow(h, 1.1))
+        const angle = v * TAU + seconds * (1.05 + u) * intensity + h * 4.5
+        const s = (0.22 + u * 0.38) * scale
+        puff.position.set(Math.cos(angle) * radiusAtH * 0.9 + leanX * h, h * funnelHeight * 0.97, Math.sin(angle) * radiusAtH * 0.9)
+        puff.scale.setScalar(s)
+        puff.updateMatrix()
+        mist.setMatrixAt(i, puff.matrix)
       }
-      mistGeo.attributes.position!.needsUpdate = true
+      mist.instanceMatrix.needsUpdate = true
 
-      rainMat.opacity = Math.min(0.9, 0.22 + intensity * 0.5)
-      const rainSpeed = 1.15 + intensity * 1.05
+      sprayMat.opacity = Math.min(0.7, 0.22 + intensity * 0.45)
+      for (let i = 0; i < sprayCount; i++) {
+        const u = hash(seed * 9 + i * 21 + 1), v = hash(seed * 13 + i * 27 + 2), w = hash(seed * 15 + i * 33)
+        const h = Math.pow(u, 0.78)
+        const radiusAtH = mix(botR, topR, Math.pow(h, 1.12))
+        const r = radiusAtH * (0.9 + w * 0.18)
+        const angle = v * TAU + seconds * (2.2 + w) * (0.85 + intensity) + h * 8
+        const s = (0.04 + w * 0.08) * scale
+        puff.position.set(Math.cos(angle) * r + leanX * h, h * funnelHeight, Math.sin(angle) * r)
+        puff.scale.setScalar(s)
+        puff.updateMatrix()
+        spray.setMatrixAt(i, puff.matrix)
+      }
+      spray.instanceMatrix.needsUpdate = true
+
+      // Spiral wall-cloud arms — high-contrast blobs that read as rotation in a still.
+      wallBlobMat.opacity = Math.min(0.9, 0.5 + intensity * 0.38)
+      wallBlobMat.color.set(flash > 0.08 ? '#6a8098' : '#2a3444')
+      for (let i = 0; i < wallCount; i++) {
+        const u = hash(seed + i * 41 + 3), v = hash(seed + i * 47 + 5)
+        const arms = 4
+        const arm = Math.floor(u * arms)
+        const t = v
+        const angle = arm * (TAU / arms) + t * 3.6 + seconds * (1.15 + intensity * 0.6)
+        const r = (4.5 + t * 6.5 + hash(seed + i) * 0.9) * scale
+        const s = (0.4 + hash(seed + i * 2) * 0.65) * scale
+        const y = (8.0 + (1 - t) * 3.2 + Math.sin(angle * 3) * 0.55) * scale
+        puff.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r)
+        puff.scale.set(s * (1.2 + t * 0.5), s * 0.7, s * (1.2 + t * 0.5))
+        puff.updateMatrix()
+        wallPts.setMatrixAt(i, puff.matrix)
+      }
+      wallPts.instanceMatrix.needsUpdate = true
+
+      rainMat.opacity = Math.min(0.92, 0.5 + intensity * 0.42)
+      rainMat.color.set(flash > 0.1 ? '#e0eaf8' : '#9aadc4')
+      const rainSpeed = 1.4 + intensity * 1.35
       for (let i = 0; i < rainCount; i++) {
         const u = hash(seed * 3 + i * 7 + 1), v = hash(seed * 5 + i * 11 + 2), w = hash(seed * 9 + i * 13 + 3)
-        const p = fract(w - seconds * (1.0 + u * 0.6) * rainSpeed)
-        const x = (u - 0.5) * radius * 2.5, y = p * radius * 1.4, z = (v - 0.5) * radius * 2.5
-        const lean = 0.55 + intensity * 0.85
-        const len = 0.95 + u * 0.7 + intensity * 0.45
+        const p = fract(w - seconds * (1.15 + u * 0.75) * rainSpeed)
+        const x = (u - 0.5) * radius * 2.9, y = p * radius * 1.55, z = (v - 0.5) * radius * 2.9
+        const lean = 1.5 + intensity * 1.7
+        const len = 2.6 + u * 2.2 + intensity * 1.3
         const o = i * 6
         rainPos[o] = x; rainPos[o + 1] = y; rainPos[o + 2] = z
-        rainPos[o + 3] = x - lean * (0.28 + v * 0.2)
+        rainPos[o + 3] = x - lean * (0.6 + v * 0.4)
         rainPos[o + 4] = y - len
-        rainPos[o + 5] = z + lean * 0.1
+        rainPos[o + 5] = z + lean * 0.2
       }
       rainGeo.attributes.position!.needsUpdate = true
 
-      ringMat.opacity = Math.min(0.95, 0.25 + intensity * 0.55)
-      ringMat.size = 0.28 * scale * (0.9 + intensity * 0.6)
+      // Tight swirling dust collar at the funnel toe.
+      ringMat.opacity = Math.min(0.72, 0.3 + intensity * 0.42)
+      ringMat.color.set('#4a3c2e')
       for (let i = 0; i < ringCount; i++) {
         const u = hash(seed + i * 31 + 8), v = hash(seed + i * 37 + 9)
-        const angle = u * TAU + seconds * (1.1 + v * 1.6) * intensity
-        const r = (0.5 + v * 0.65) * radius * (0.42 + 0.45 * intensity)
-        ringPos[i * 3] = Math.cos(angle) * r
-        ringPos[i * 3 + 1] = 0.05 + hash(seed + i) * 0.55 * intensity
-        ringPos[i * 3 + 2] = Math.sin(angle) * r
+        const angle = u * TAU + seconds * (2.6 + v * 2.8) * intensity
+        const r = botR * (2.5 + v * 5.5) + topR * 0.06
+        const s = (0.05 + u * 0.1) * scale
+        puff.position.set(
+          Math.cos(angle) * r + leanX * 0.12,
+          0.05 + hash(seed + i) * 0.55 * intensity,
+          Math.sin(angle) * r,
+        )
+        puff.scale.setScalar(s)
+        puff.updateMatrix()
+        dustRing.setMatrixAt(i, puff.matrix)
       }
-      ringGeo.attributes.position!.needsUpdate = true
+      dustRing.instanceMatrix.needsUpdate = true
 
       for (let i = 0; i < debrisCount; i++) {
         const u = hash(seed + i * 19 + 4), v = hash(seed + i * 23 + 5), w = hash(seed + i * 29 + 6)
         const flingPhase = fract(seconds * (0.09 + u * 0.06) + w)
         const flinging = flingPhase > 0.7 && intensity > 0.4
-        const baseAngle = u * TAU + seconds * (0.75 + v * 0.95) * intensity
-        const wallR = (0.25 + w * 0.55) * radius * (0.38 + 0.62 * intensity)
+        const baseAngle = u * TAU + seconds * (0.95 + v) * intensity
+        const wallR = (0.25 + w * 0.5) * topR * 1.35
         let r = wallR
-        let y = 0.3 + v * 8 * intensity + Math.sin(seconds * 2.4 + i) * 0.6
+        let y = 0.2 + v * funnelHeight * 0.8 * intensity
         let angle = baseAngle
         if (flinging) {
           const f = ease((flingPhase - 0.7) / 0.3)
-          r = wallR + f * radius * (1.0 + u)
-          y += f * (2.5 + v * 5)
-          angle += f * 2.2
+          r = wallR + f * radius * (0.9 + u)
+          y += f * (2.2 + v * 4.5)
+          angle += f * 2.4
         }
         carrier.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r)
         carrier.rotation.set(seconds * 2.6 + i, angle * 2.0, seconds * 1.9 + v)
-        const s = 0.5 + u * 1.7
-        carrier.scale.set(s, s * (0.65 + v * 0.7), s)
+        const s = 0.55 + u * 1.4
+        carrier.scale.set(s * (0.7 + v), s * (0.5 + w * 0.6), s * (0.7 + u))
         carrier.updateMatrix()
         debris.setMatrixAt(i, carrier.matrix)
       }
@@ -408,54 +546,60 @@ export function createStorm(scene: THREE.Scene) {
       debris.visible = intensity > 0.05
 
       const showBolt = flash > 0.04
-      boltMat.opacity = showBolt ? Math.min(1, flash * 1.6) : 0
+      boltMat.opacity = showBolt ? Math.min(1, flash * 2.1) : 0
       boltLines.visible = showBolt
       if (showBolt) {
-        const path = buildLightningPath(seed, seconds, 17 * scale)
+        const path = buildLightningPath(seed, seconds, 16 * scale)
         const lines: number[] = []
-        for (let i = 0; i < 18; i++) {
-          lines.push(
-            path[i * 3]!, path[i * 3 + 1]!, path[i * 3 + 2]!,
-            path[(i + 1) * 3]!, path[(i + 1) * 3 + 1]!, path[(i + 1) * 3 + 2]!,
-          )
+        // Duplicate offset strokes so the bolt reads thicker than a 1px GL line.
+        for (const ox of [0, 0.08 * scale, -0.07 * scale]) {
+          for (let i = 0; i < 18; i++) {
+            lines.push(
+              path[i * 3]! + ox, path[i * 3 + 1]!, path[i * 3 + 2]!,
+              path[(i + 1) * 3]! + ox, path[(i + 1) * 3 + 1]!, path[(i + 1) * 3 + 2]!,
+            )
+          }
         }
         const branchAt = 5 + Math.floor(hash(seed + Math.floor(seconds * 10)) * 8)
-        appendBranch(
-          lines, seed + 99, seconds,
+        appendBranch(lines, seed + 99, seconds,
           [path[branchAt * 3]!, path[branchAt * 3 + 1]!, path[branchAt * 3 + 2]!],
-          path[branchAt * 3 + 1]! - 5 * scale,
-        )
-        appendBranch(
-          lines, seed + 140, seconds,
+          path[branchAt * 3 + 1]! - 5 * scale)
+        appendBranch(lines, seed + 140, seconds,
           [path[(branchAt + 3) * 3]!, path[(branchAt + 3) * 3 + 1]!, path[(branchAt + 3) * 3 + 2]!],
-          path[(branchAt + 3) * 3 + 1]! - 3.5 * scale,
-        )
+          path[(branchAt + 3) * 3 + 1]! - 3.5 * scale)
         boltPositions.fill(0)
         for (let i = 0; i < Math.min(lines.length, boltPositions.length); i++) boltPositions[i] = lines[i]!
         boltGeo.attributes.position!.needsUpdate = true
-        bolt.position.set(path[0]!, 14 * scale, path[2]!)
+        bolt.position.set(path[0]!, 13 * scale, path[2]!)
       }
-      bolt.intensity = flash * (28 + intensity * 36)
-      fillFlash.intensity = flash * (12 + intensity * 18)
-      groundFlash.intensity = flash * (10 + intensity * 14)
-      fillFlash.position.set(0, 9 * scale, 0)
+      // Lightning must visibly lift the cloud canopy (MeshBasic ignores lights — color above).
+      bolt.intensity = flash * (90 + intensity * 90)
+      fillFlash.intensity = flash * (60 + intensity * 70)
+      groundFlash.intensity = flash * (40 + intensity * 45)
+      fillFlash.position.set(0, 10.5 * scale, 0)
+      fog.color.lerp(new THREE.Color('#6a84a4'), flash * 0.35)
     },
     dispose() {
       if (disposed) return
       disposed = true
       if (fogOwned && scene.fog === fog) scene.fog = oldFog
       root.removeFromParent()
-      for (const { mesh } of cloudLayers) {
-        mesh.geometry.dispose()
-        ;(mesh.material as THREE.Material).dispose()
+      for (const layer of canopy) {
+        layer.mesh.geometry.dispose()
+        ;(layer.mesh.material as THREE.Material).dispose()
       }
-      noiseA.dispose(); noiseB.dispose()
-      funnel.geometry.dispose(); (funnel.material as THREE.Material).dispose()
+      noiseA.dispose(); noiseB.dispose(); funnelMap.dispose(); wallMap.dispose()
+      wall.geometry.dispose(); (wall.material as THREE.Material).dispose()
+      wallLip.geometry.dispose(); (wallLip.material as THREE.Material).dispose()
+      funnel.geometry.dispose(); funnelMat.dispose()
+      funnelCore.geometry.dispose(); coreMat.dispose()
       funnelPivot.geometry.dispose(); (funnelPivot.material as THREE.Material).dispose()
-      dustGeo.dispose(); dustMat.dispose()
-      mistGeo.dispose(); mistMat.dispose()
+      puffGeo.dispose(); puffMat.dispose(); dust.dispose()
+      mistMat.dispose(); mist.dispose()
+      sprayMat.dispose(); spray.dispose()
+      wallBlobMat.dispose(); wallPts.dispose()
       rainGeo.dispose(); rainMat.dispose()
-      ringGeo.dispose(); ringMat.dispose()
+      ringMat.dispose(); dustRing.dispose()
       debrisGeo.dispose(); debrisMat.dispose(); debris.dispose()
       boltGeo.dispose(); boltMat.dispose()
       bolt.dispose(); fillFlash.dispose(); groundFlash.dispose()

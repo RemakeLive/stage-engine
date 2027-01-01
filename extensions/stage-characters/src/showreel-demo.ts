@@ -53,24 +53,25 @@ export function showreelDemo(birdGlb?: string, extraBirds?: Array<{ id: string; 
     })
   }
   return {
-    background: '#101722',
-    lighting: { exposure: 1.12, fill: 0.55, fog: 0.9 },
+    background: '#04060a',
+    lighting: { exposure: 0.92, fill: 0.28, fog: 1.15 },
     storm: {
-      intensity: 1.35,
-      position: [0, 0, -4.5],
-      radius: 22,
+      intensity: 1.4,
+      position: [0, 0, -3.5],
+      radius: 20,
       seed: 9,
       keys: [
-        { at: 0, intensity: 0.35, position: [2, 0, -3] },
-        { at: 1800, intensity: 1.45, position: [0, 0, -4.5] },
-        { at: 6200, intensity: 1.6, position: [-1.2, 0, -5] },
-        { at: 9500, intensity: 0.85, position: [-2, 0, -5.5] },
+        { at: 0, intensity: 0.55, position: [1.2, 0, -2.5] },
+        { at: 1800, intensity: 1.5, position: [0, 0, -3.5] },
+        { at: 5600, intensity: 1.65, position: [-0.6, 0, -4] },
+        { at: 9500, intensity: 1.05, position: [-1.2, 0, -4.5] },
       ],
     },
     shots: [
-      { at: 0, from: [11.5, 5.6, 15], to: [0, 3.4, -2], fov: 34 },
-      { at: 4200, from: [8.2, 4.0, 10.5], to: [0, 3.8, -3.5], fov: 30 },
-      { at: 9000, from: [6.5, 3.4, 9.2], to: [-0.5, 4.2, -4], fov: 28 },
+      // Characters left-foreground; funnel + wall cloud stay dominant mid-frame.
+      { at: 0, from: [6.4, 2.8, 12.8], to: [0.1, 4.8, -3.0], fov: 38 },
+      { at: 4000, from: [5.8, 2.7, 11.6], to: [0, 5.0, -3.4], fov: 36 },
+      { at: 8500, from: [5.4, 2.6, 11.0], to: [-0.1, 5.1, -3.6], fov: 34 },
     ],
     actors: [
       {
@@ -78,8 +79,8 @@ export function showreelDemo(birdGlb?: string, extraBirds?: Array<{ id: string; 
         look: { kind: 'minecraft' },
         height: 5,
         path: [
-          { at: 0, x: -3.6, z: 6.4, yaw: 18 },
-          { at: 10000, x: -3.1, z: 5.8, yaw: 8 },
+          { at: 0, x: -1.8, z: 5.4, yaw: 24 },
+          { at: 10000, x: -1.5, z: 5.0, yaw: 16 },
         ],
         cues: [
           { at: 0, play: 'idle' },
@@ -101,8 +102,8 @@ export function showreelDemo(birdGlb?: string, extraBirds?: Array<{ id: string; 
         look: { kind: 'minecraft', slim: true },
         height: 4.8,
         path: [
-          { at: 0, x: -1.1, z: 7.2, yaw: 12 },
-          { at: 10000, x: -0.6, z: 6.5, yaw: 0 },
+          { at: 0, x: -0.2, z: 5.9, yaw: 16 },
+          { at: 10000, x: 0.2, z: 5.4, yaw: 6 },
         ],
         cues: [
           { at: 0, play: 'idle' },
