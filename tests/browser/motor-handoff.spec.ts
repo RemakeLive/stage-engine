@@ -64,8 +64,16 @@ test('a lens edit survives undo, a portrait handoff and all five offline checkpo
   await curve.blur()
   await menu.click()
   for (const [label, value] of [['Inicio (ms)', '4600'], ['Fin (ms)', '4900']] as const) {
-    await transport.getByLabel(label).fill(value)
-    await transport.getByLabel(label).press('Tab')
+    const field = transport.getByLabel(label)
+    await field.fill(value)
+    // Deliver a player update while the draft is focused, before change fires.
+    const time = value === '4600' ? 4718 : 4717
+    await call(page, 'seek', { time })
+    await expect(clock).toHaveText(time === 4718 ? '4,718 s' : '4,717 s')
+    await expect(field).toBeFocused()
+    await expect(field).toHaveValue(value)
+    await field.press('Tab')
+    await expect(field).toHaveValue(value)
   }
   await button('Repetir tramo').click()
   await expect(button('Repetir tramo')).toHaveAttribute('aria-pressed', 'true')
