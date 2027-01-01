@@ -1,3 +1,4 @@
+import { revealPose, validReveal } from './rig/reveal.ts'
 import { validateOutdoors, type outdoorSlots } from './rig/outdoors.ts'
 import { Euler, Matrix3, Matrix4, Vector3 } from 'three'
 import {validShaderPack} from './rig/shader-pack.ts'
@@ -22,7 +23,8 @@ export function dragSpace(objects: SceneObject[], item: SceneObject, time: numbe
     const parent = byId.get(id)
     if (parent?.kind !== 'group') throw Error('Invalid object hierarchy')
     byId.delete(id)
-    const { rotation, scale } = sampleObject(parent, time)
+    const pose = sampleObject(parent, time)
+    const { rotation, scale } = revealPose(pose, parent.reveal, time) ?? pose
     const radians = rotation.map(n => n * Math.PI / 180) as Vec3
     world.premultiply(new Matrix4().makeRotationFromEuler(new Euler(...radians)).scale(new Vector3(...scale)))
     id = parent.parent
@@ -124,6 +126,7 @@ export function validateSceneProps(p: unknown, duration: number, nativeModel?: (
       && (item.color === undefined || typeof item.color === 'string' && /^#[\da-f]{6}$/i.test(item.color))
       && (item.intensity === undefined || inRange(item.intensity, 0, 100))
       && (item.name === undefined || typeof item.name === 'string' && item.name.length <= 100)
+      && (item.reveal === undefined || item.kind === 'group' && validReveal(item.reveal))
       && (item.parent === undefined || typeof item.parent === 'string')
       && (item.visible === undefined || typeof item.visible === 'boolean')
       && (item.kind !== 'model' || typeof item.glb === 'string' && item.glb.length <= 12*1024*1024)

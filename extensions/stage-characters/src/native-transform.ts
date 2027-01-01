@@ -1,3 +1,4 @@
+import { revealPose } from './rig/reveal.ts'
 import { Euler, MathUtils, Matrix4, Quaternion, Vector3, type Object3D } from 'three'
 import { sampleObject, type ObjectTransform, type SceneObject } from './rig/compositor.ts'
 import type { Vec3 } from './rig/pose.ts'
@@ -37,6 +38,8 @@ export function gizmoFrame(objects: SceneObject[], index: number, time: number) 
   const item = objects[index]
   if (!item || item.visible === false) return
   const sample = sampleObject(item, time)
+  const shown = revealPose(sample, item.reveal, time)
+  if (!shown) return
   const parentMatrix = new Matrix4()
   const parentRotation = new Quaternion()
   if (item.parent) {
@@ -46,7 +49,8 @@ export function gizmoFrame(objects: SceneObject[], index: number, time: number) 
       const parent = byId.get(id)
       if (parent?.kind !== 'group' || parent.visible === false) return
       byId.delete(id)
-      const pose = sampleObject(parent, time)
+      const pose = revealPose(sampleObject(parent, time), parent.reveal, time)
+      if (!pose) return
       const q = orientation(pose.rotation)
       parentMatrix.premultiply(new Matrix4().compose(new Vector3(...pose.position), q, new Vector3(...pose.scale)))
       parentRotation.premultiply(q)
@@ -55,7 +59,7 @@ export function gizmoFrame(objects: SceneObject[], index: number, time: number) 
   }
   const determinant = parentMatrix.determinant()
   if (!Number.isFinite(determinant) || determinant <= 0) return
-  const position = new Vector3(...sample.position).applyMatrix4(parentMatrix)
+  const position = new Vector3(...shown.position).applyMatrix4(parentMatrix)
   const quaternion = parentRotation.clone().multiply(orientation(sample.rotation)).normalize()
   const inverse = parentMatrix.invert()
   const inverseRotation = parentRotation.invert()
@@ -67,7 +71,9 @@ export function gizmoFrame(objects: SceneObject[], index: number, time: number) 
       // Copy the untouched channels verbatim, including authored multi-turn rotations.
       const next = { ...sample }
       if (mode === 'translate') {
-        next.position = proxy.position.clone().applyMatrix4(inverse).toArray()
+        const authored = proxy.position.clone().applyMatrix4(inverse)
+        if (shown !== sample) authored.sub(new Vector3(...shown.position)).add(new Vector3(...sample.position))
+        next.position = authored.toArray()
       } else if (mode === 'rotate') {
         const local = inverseRotation.clone().multiply(proxy.quaternion).normalize()
         next.rotation = continuousAngles(local, previous.rotation)

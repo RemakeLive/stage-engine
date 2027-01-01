@@ -1,3 +1,4 @@
+import { revealPose, type Reveal } from './reveal.ts'
 import { primitiveBatches } from './primitive-batches.ts'
 import { checkObjectBudget, MAX_COMPLEX_OBJECTS, MAX_PARTICLES, ObjectBudgetError } from '../object-budget.ts'
 import { bindMaterials, materialSlots, validateOverrides, validateTextureBudget, type MaterialOverrides } from './model-materials.ts'
@@ -14,6 +15,7 @@ export interface SurfaceMaterial { roughness?: number; metalness?: number; emiss
 export interface SceneObject {
   id: string; name?: string; kind: ObjectKind; parent?: string
   position: Vec3; scale?: Vec3; rotation?: Vec3; color?: string; intensity?: number; visible?: boolean
+  reveal?: Reveal
   materialOverrides?: MaterialOverrides
   animation?: ModelAnimation
   voxel?:VoxelBuild; keys?: TransformKey[]; material?: SurfaceMaterial; glb?: string; particle?: {count:number; speed:number; spread:number; size:number}
@@ -361,7 +363,8 @@ export function createCompositor(scene:THREE.Scene){
         entry = { kind: item.kind, node, surface }
         entries.set(item.id, entry)
       }
-      const {node}=entry,transform=sampleObject(item,time)
+      const {node}=entry,transform=revealPose(sampleObject(item,time),item.reveal,time)
+      if (!transform) { node.visible = false; continue }
       node.position.set(...transform.position);node.rotation.set(...transform.rotation.map(n=>n*Math.PI/180) as Vec3);node.scale.set(...transform.scale)
       node.visible=item.visible!==false
       entry.motion?.seek(item.animation,time)

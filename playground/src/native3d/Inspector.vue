@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { validReveal, type Reveal } from '../../../extensions/stage-characters/src/rig/reveal.ts'
 import { MAX_PARTICLES } from '../../../extensions/stage-characters/src/object-budget.ts'
 import { l, formatNumber } from '../i18n.ts'
 import { computed, defineAsyncComponent, inject, ref, shallowRef, watch } from 'vue'
@@ -97,11 +98,33 @@ const particle = computed<Particle>(() => item.value?.particle ?? { count: 256, 
 
 function patch(changes: Partial<Item>) {
   const updated = { ...item.value!, ...changes }
+  if (!updated.reveal) delete updated.reveal
   if (!updated.parent) delete updated.parent
   if (!updated.name) delete updated.name
   if (!updated.animation) delete updated.animation
   if (!updated.materialOverrides) delete updated.materialOverrides
   emit('edit', replace(props.model, updated))
+}
+const reveal = computed(() => item.value?.reveal)
+const timing = computed(() => [
+  { key: 'enter', label: l('Entrada (ms)', 'Enter (ms)') },
+  { key: 'exit', label: l('Salida (ms)', 'Exit (ms)') },
+  { key: 'duration', label: l('Duración (ms)', 'Duration (ms)') },
+  { key: 'distance', label: l('Desplazamiento', 'Travel distance') },
+  { key: 'repeatMs', label: l('Ciclo (ms) · 0 desactiva', 'Cycle (ms) · 0 disables') },
+] as const)
+function timingChange(event: Event, key: typeof timing.value[number]['key']) {
+  const original = reveal.value!
+  numeric(event, original[key] ?? 0, value => {
+    const next = { ...original, [key]: value }
+    if (next.repeatMs === 0) delete next.repeatMs
+    if (validReveal(next)) patch({ reveal: next })
+    else {
+      const input = event.target as HTMLInputElement
+      input.value = String(original[key] ?? 0)
+      emit('error', l('El ciclo debe incluir ambos movimientos.', 'The cycle must fit both movements.'))
+    }
+  })
 }
 function interpolation(value: Key['interpolation']) {
   patch({ keys: item.value!.keys!.map(row => row === key.value ? { ...row, interpolation: value } : row) })
@@ -229,6 +252,34 @@ function onEnter(event: KeyboardEvent) {
       </details>
     </template>
 
+    <details v-if="item?.kind === 'group'" open>
+      <summary><ChevronDown /><h3>{{ l('Transición de grupo', 'Group transition') }}</h3></summary>
+      <label class="prop-row">{{ l('Activar transición', 'Enable transition') }}
+        <input type="checkbox" :disabled="disabled" :checked="!!reveal"
+          @change="patch({ reveal: reveal ? undefined : { enter: 0, exit: 3000, duration: 800, direction: 'up', easing: 'smooth', distance: 1 } })">
+      </label>
+      <template v-if="reveal">
+        <label v-for="field in timing" :key="field.key" class="prop-row">{{ field.label }}
+          <input type="number" :disabled="disabled" :min="field.key === 'duration' ? 1 : 0"
+            :max="field.key === 'distance' ? 10000 : 3600000" step="any" :value="reveal[field.key] ?? 0"
+            @change="timingChange($event, field.key)">
+        </label>
+        <label class="prop-row">{{ l('Dirección de entrada', 'Entry direction') }}
+          <select :disabled="disabled" :value="reveal.direction"
+            @change="patch({ reveal: { ...reveal, direction: ($event.target as HTMLSelectElement).value as Reveal['direction'] } })">
+            <option value="up">↑ +Y</option><option value="down">↓ −Y</option>
+            <option value="right">→ +X</option><option value="left">← −X</option>
+          </select>
+        </label>
+        <label class="prop-row">{{ l('Interpolación', 'Interpolation') }}
+          <select :disabled="disabled" :value="reveal.easing"
+            @change="patch({ reveal: { ...reveal, easing: ($event.target as HTMLSelectElement).value as Reveal['easing'] } })">
+            <option value="linear">{{ l('Lineal', 'Linear') }}</option><option value="smooth">{{ l('Suave', 'Smooth') }}</option>
+          </select>
+        </label>
+        <p class="hint">{{ l('La salida antes de la entrada cruza el final del ciclo.', 'Exit before entry wraps across the loop.') }}</p>
+      </template>
+    </details>
     <ActorOptions v-if="actor" :model="model" :actor="actor" :time="time" :disabled="disabled"
       @edit="emit('edit', $event)" @error="emit('error', $event)" />
     <fieldset v-else-if="item?.kind === 'model'" :disabled="disabled">
