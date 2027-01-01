@@ -1,3 +1,4 @@
+import { catalogAudio } from './catalog-audio.ts'
 import { checkObjectBudget } from './object-budget.ts'
 import { resolveGrade } from './rig/grade.ts'
 
@@ -52,6 +53,8 @@ export function catalogDocument(value: unknown, duration: number, title: string,
   const extended = format === 'models-v2'
   const fields = ['version', 'name', 'width', 'height', 'background', 'duration', 'props']
   if (extended) fields.push('models', 'grade', 'credits')
+  const audio = !extended && data?.audio instanceof Uint8Array ? data.audio : undefined
+  if (audio) fields.push('audio')
   check(data?.version === (extended ? 2 : 1) && data.duration === duration &&
     Number.isSafeInteger(duration) && duration >= 16 && duration <= 3600000 &&
     typeof data.name === 'string' && Object.keys(data).every(key => fields.includes(key)) &&
@@ -80,6 +83,7 @@ export function catalogDocument(value: unknown, duration: number, title: string,
     components: { Characters: { source: adapter } },
     scenes: [{
       id: 'main', start: 'load', loop: true, duration,
+      ...(audio && { audio: catalogAudio(audio, duration) }),
       layers: [{ id: 'characters', component: 'Characters', ...(layerName && { name: layerName }), props }],
     }],
   }

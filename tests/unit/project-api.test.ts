@@ -444,3 +444,80 @@ test('sequence recipes resolve only on demand and check all existing v1 rows bef
     expect(request).toHaveBeenCalledTimes(1)
   }
 })
+
+test('MP3 supplements stay on the publisher and are only fetched after opening the verified scene', async () => {
+  const signal = new AbortController().signal
+  const bytes = Buffer.from('binary sidecar')
+  const digest = createHash('sha256').update(bytes).digest('hex')
+  const audio = { file: row.id + '-' + digest + '.mp3', sha256: digest, bytes: bytes.length }
+  const item = { ...row, audio }
+  const request = vi.fn().mockResolvedValueOnce(Response.json({ ...index, tours: 'tours.json' }))
+    .mockResolvedValueOnce(Response.json({ version: 2, projects: [item] }))
+    .mockResolvedValueOnce(response()).mockResolvedValueOnce(response(bytes))
+  vi.stubGlobal('fetch', request)
+  const [found] = await catalog(signal)
+  expect(found).toEqual(item)
+  expect(request).toHaveBeenCalledTimes(2)
+  const progress = vi.fn()
+  expect(await projectData(found!, signal, progress)).toEqual({ ...JSON.parse(json), audio: new Uint8Array(bytes) })
+  expect(transferBytes(item)).toBe(body.length + bytes.length)
+  expect(progress).toHaveBeenLastCalledWith(transferBytes(item))
+  expect(request).toHaveBeenLastCalledWith(root.replace('/v1/', '/v2/') + audio.file,
+    { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal })
+  for (const invalid of [
+    { audio: null }, { audio: { ...audio, url: 'https://example.org' } },
+    { audio: { ...audio, file: '../' + audio.file } }, { audio: { ...audio, sha256: '0'.repeat(64) } },
+    { audio: { ...audio, bytes: 0 } }, { audio: { ...audio, bytes: 8 * 1024 ** 2 + 1 } },
+    { bytes: 12 * 1024 ** 2 }, { duration: 120001 }, { format: 'models-v2', assetBytes: 0 },
+    { editor: 'stage-2d', thumbnail: row.id + '.jpg', category: title },
+  ]) {
+    expect(() => parseDirectory({ ...index, projects: [{ ...item, ...invalid }] })).toThrow()
+  }
+})
+
+test('abort or reject a broken soundtrack, retry once for a changed audio digest only on 404', async () => {
+  const signal = new AbortController().signal
+  const sha = '0'.repeat(64)
+  const old = { ...row, audio: { file: row.id + '-' + sha + '.mp3', sha256: sha, bytes: body.length } }
+  const fresh = { ...row, audio: { file: row.id + '-' + sha256 + '.mp3', sha256, bytes: body.length } }
+  const request = vi.fn().mockResolvedValueOnce(response()).mockResolvedValueOnce(response())
+  vi.stubGlobal('fetch', request)
+  await expect(loadEntry(old, signal)).rejects.toThrow('Unsupported')
+  expect(request).toHaveBeenCalledTimes(2)
+  const controller = new AbortController()
+  request.mockResolvedValueOnce(response()).mockResolvedValueOnce(response())
+  await expect(projectData(fresh, controller.signal, n => {
+    if (n > row.bytes) controller.abort()
+  })).rejects.toMatchObject({ name: 'AbortError' })
+  request.mockResolvedValueOnce(response()).mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(Response.json({ ...index, tours: 'tours.json' }))
+    .mockResolvedValueOnce(Response.json({ version: 2, projects: [fresh] }))
+    .mockResolvedValueOnce(response()).mockResolvedValueOnce(response())
+  expect((await loadEntry(old, signal)).entry).toEqual(fresh)
+})
+
+test('a retired soundtrack can leave the same scene silent after revalidation', async () => {
+  const signal = new AbortController().signal
+  const cached = { ...row, audio: { file: row.id + '-' + sha256 + '.mp3', sha256, bytes: body.length } }
+  const request = vi.fn()
+  vi.stubGlobal('fetch', request)
+  const missing = () => new Response(null, { status: 404 })
+  const revalidate = (supplement: Response) => request.mockResolvedValueOnce(response())
+    .mockResolvedValueOnce(missing())
+    .mockResolvedValueOnce(Response.json({ ...index, tours: 'tours.json' }))
+    .mockResolvedValueOnce(supplement)
+
+  for (const stale of [missing(), Response.json({ version: 2, projects: [cached] })]) {
+    revalidate(stale)
+    await expect(loadEntry(cached, signal)).rejects.toThrow()
+    expect(request).toHaveBeenCalledTimes(4)
+    request.mockClear()
+  }
+
+  revalidate(Response.json({ version: 2, projects: [row] })).mockResolvedValueOnce(response())
+  const result = await loadEntry(cached, signal)
+  expect(result.entry).toEqual(row)
+  expect(result.data).toEqual(JSON.parse(json))
+  expect(request).toHaveBeenCalledTimes(5)
+  expect(request).toHaveBeenLastCalledWith(root + row.file, expect.objectContaining({ signal }))
+})

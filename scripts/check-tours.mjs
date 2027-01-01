@@ -10,11 +10,11 @@ import { chromium, expect } from '@playwright/test'
 const root = process.argv[2]
 assert(root, 'Usage: node scripts/check-tours.mjs <stage-assets/dist> [ids...]')
 const read = file => readFileSync(join(root, file))
-const { projects: tours } = JSON.parse(read('api/v2/tours.json'))
+const { projects: tours, sequences = [] } = JSON.parse(read('api/v2/tours.json'))
 const { projects: original } = JSON.parse(read('api/v2/projects.json'))
 const { projects: source } = JSON.parse(read('assets/catalog.json'))
 assert.deepEqual(tours.flatMap(p => p.tour ? [p.tour.id] : []).sort(), source.map(p => p.id).sort())
-const ids = [...new Set([...original, ...tours].map(p => p.id))].sort()
+const ids = [...new Set([...original, ...tours, ...sequences].map(p => p.id))].sort()
 const out = 'test-results/studio-tours/'
 mkdirSync(out, { recursive: true })
 const server = await preview({
@@ -60,11 +60,11 @@ async function testTour(item, mobile, reload) {
   await page.route('https://**/*', async route => {
     const url = route.request().url()
     const file = url.slice(prefix.length)
-    if (!url.startsWith(prefix) || !/^(api\/v[12]|assets)\/[a-zA-Z0-9-]+\.(glb|bin|jpg|webp|json)$/.test(file)) {
+    if (!url.startsWith(prefix) || !/^(api\/v[12]|assets)\/[a-zA-Z0-9-]+\.(glb|bin|jpg|webp|json|mp3)$/.test(file)) {
       errors.push(url)
       return route.abort()
     }
-    if (/\.(bin|glb)$/.test(file)) files.push(file)
+    if (/\.(bin|glb|mp3)$/.test(file)) files.push(file)
     await route.fulfill({ body: read(file), headers: { 'access-control-allow-origin': '*' } })
   })
   try {
@@ -84,7 +84,7 @@ async function testTour(item, mobile, reload) {
     assert.equal(page.url(), base + '#' + item.id)
     assert.equal(files.filter(path => path.endsWith('.bin')).length, 1)
     assert(files[0].endsWith(item.file))
-    assert.equal(files.slice(1).reduce((sum, path) => sum + read(path).length, 0), item.assetBytes ?? 0)
+    assert.equal(files.slice(1).reduce((sum, path) => sum + read(path).length, 0), item.assetBytes ?? item.audio?.bytes ?? 0)
     await page.waitForFunction(() => !document.querySelector('.native-inspector input.title')?.disabled)
     await page.locator('.timeline .seekable input').fill('1500')
     await page.waitForFunction(() => document.querySelector('.view-label')?.textContent.includes('1.50'))
@@ -102,7 +102,11 @@ async function testTour(item, mobile, reload) {
     const first = await name.inputValue()
     await name.fill(edit)
     await name.press('Enter')
-    await page.waitForFunction(() => !location.hash && localStorage.getItem('stage-engine:document')?.startsWith('stage:idb:'))
+    await page.waitForFunction(edit => {
+      const value = localStorage.getItem('stage-engine:document')
+      return !location.hash && value && (value.startsWith('stage:idb:') ||
+        JSON.parse(value).scenes[0].layers[0].props.objects[0].name === edit)
+    }, edit)
     await button(page, 'Undo').click()
     await expect(name).toHaveValue(first, { timeout: 30000 })
     await button(page, 'Redo').click()
@@ -120,6 +124,10 @@ async function testTour(item, mobile, reload) {
     await button(page, 'Project').click()
     await save('Save as JSON', target + '.json')
     const saved = JSON.parse(readFileSync(target + '.json'))
+    if (item.audio) {
+      const mp3 = read('api/v2/' + item.audio.file)
+      assert.equal(saved.scenes[0].audio[0].src, 'data:audio/mpeg;base64,' + mp3.toString('base64'))
+    }
     const props = saved.scenes[0].layers[0].props
     assert.equal(props.objects[0].name, edit)
     if (item.outdoors) assert.deepEqual(props.atmosphere.outdoors, item.outdoors)

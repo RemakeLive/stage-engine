@@ -67,6 +67,20 @@ The client checks the metadata and exact filenames. It requests data without cre
 
 **Stage 3D projects contain scene data.** The editor supplies its own Characters adapter and player. The format supports one looping layer with embedded objects and camera shots. It excludes custom components, actors and shaders. Use an integer duration from 16 to 3,600,000 milliseconds and at most 1,024 keys per track. The background sets the scene color unless atmosphere settings override it. Configure [animated sky and water](./outdoors.md) in the base atmosphere. Studio reconstructs the [annual garden](./hanami.md) using a reviewed built-in color grade. Add actors in the hierarchy or open existing projects with compatible [rig data](./characters.md).
 
+### Synchronized audio for Stage 3D
+
+To add a soundtrack to a single v1 scene, keep its compressed scene and base index unchanged. Add an optional `audio` object with exactly three fields to the scene's `projects` row in `api/v2/tours.json`. Put the MP3 alongside that supplement. Earlier editors ignore the new field and can still open the silent scene.
+
+| Field | Value |
+| --- | --- |
+| `file` | `<project-id>-<sha256>.mp3`, a filename without a path |
+| `bytes` | Exact byte length, at most 8 MiB for audio and 12 MiB for the compressed scene and audio together |
+| `sha256` | Lowercase SHA-256 digest of the complete MP3, including any headers |
+
+Export one MPEG-1 Layer III stream at a fixed 32, 44.1 or 48 kHz. Constant and variable bit rates are supported. A single plain ID3v2.3 or ID3v2.4 tag of up to 64 KiB may precede the frames. Keep the scene at most 120 seconds long. The nominal frame count must match the scene duration within three frames to allow for an encoder's Xing header, delay and padding. Verify the actual decoded loop in the player before publishing. The frame check alone cannot guarantee a seamless join.
+
+Stage downloads audio only on opening the scene. After checking length, digest and frame layout, the adapter embeds a looping `soundtrack` clip at time zero. The normal scene clock and audio controls handle seeking and muting. Choose **Enable audio** in Studio or activate sound in the exported player. JSON and standalone HTML retain the audio without any external URL. A rejected download fails the open. Sequences, chapters and `models-v2` rows cannot request an audio file.
+
 ## Build and check the site
 
 Use Node 22 or later and Bun 1.4.4 at the Stage Engine repository root. The core library and ordinary editor build independently of the catalog and the optional 3D extension. To include Stage 3D, install and build it separately.
