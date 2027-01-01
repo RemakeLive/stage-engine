@@ -70,7 +70,7 @@ async function check(project, mobile) {
     await page.locator('canvas.native-surface').waitFor()
     const timeline = page.locator('.timeline .seekable input')
     await timeline.fill('1500')
-    await expect(page.locator('.view-label')).toContainText('1.50')
+    await expect(page.locator('.view-label')).toContainText(l('1.50', '1,50'))
     await selectObject(project.other)
     await expect(shortcut).toHaveCount(0)
     await selectObject(project.object)

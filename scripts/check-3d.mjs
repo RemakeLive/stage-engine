@@ -88,10 +88,45 @@ let browser
 try {
   browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
   await recovery()
+  if (!folder) await switchingLocale()
   for (const [index, item] of projects.entries()) await exercise(item, index % 2 === 1)
 } finally {
   await browser?.close()
   await server.close()
+}
+
+async function switchingLocale() {
+  const item = projects[0]
+  for (const { locale, name, projectMenu, sceneName, addObject, viewport } of [
+    { locale: 'zh-CN', name: '语言', projectMenu: '项目', sceneName: '场景名称', addObject: '添加 3D 对象', viewport: { width: 1440, height: 900 } },
+    { locale: 'hi', name: 'भाषा', projectMenu: 'प्रोजेक्ट', sceneName: 'दृश्य का नाम', addObject: '3D ऑब्जेक्ट जोड़ें', viewport: { width: 390, height: 844 } },
+  ]) {
+    const ctx = await browser.newContext({ locale: 'en-US', viewport })
+    try {
+      await ctx.route(indexUrl, r => r.fulfill({ body: directory, headers }))
+      await ctx.route(remote + '**', r => r.fulfill({ body: read(r.request().url().slice(remote.length)), headers }))
+      const page = await ctx.newPage()
+      await page.goto(base + 'stage-3d/?project=' + item.id)
+      await page.locator('main[aria-busy=false]').waitFor()
+      const authoredName = await page.getByLabel('Scene name').inputValue()
+      await page.getByLabel('Language').selectOption(locale)
+      assert.equal(await page.locator('html').getAttribute('lang'), locale)
+      assert.equal(await page.getByLabel(sceneName).inputValue(), authoredName)
+      assert(await page.locator('.scene-header').evaluate(header => header.scrollWidth <= header.clientWidth))
+
+      await page.goto(base)
+      await page.getByRole('button', { name: projectMenu, exact: true }).click()
+      await page.locator('[data-project="' + item.id + '"]').click()
+      await page.locator('.native-surface').waitFor()
+      if (viewport.width < 900) await page.locator('.places button').first().click()
+      await page.getByLabel(addObject).waitFor()
+      await page.getByLabel(name, { exact: true }).selectOption('en')
+      await page.getByLabel('Add 3D object').waitFor()
+      assert.equal(await page.getByLabel('Project name').inputValue(), item.title.en)
+    } finally {
+      await ctx.close()
+    }
+  }
 }
 
 async function recovery() {
@@ -106,6 +141,9 @@ async function recovery() {
   })
   await page.goto(base + 'stage-3d/?project=' + item.id)
   await page.getByRole('alert').waitFor()
+  await page.getByLabel('Language').selectOption('hi')
+  await page.getByRole('alert').filter({ hasText: /[\u0900-\u097f]/ }).waitFor()
+  await page.getByLabel('भाषा').selectOption('en')
   blocked = false
   await page.getByRole('button', { name: 'Retry' }).click()
   await page.locator('nav a').first().waitFor()

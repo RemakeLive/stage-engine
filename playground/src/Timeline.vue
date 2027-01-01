@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { t } from './i18n.ts'
+import { t, formatNumber } from './i18n.ts'
 import { arrangeRows } from './timeline-rows.ts'
 import { ChevronRight, Maximize2, ZoomIn } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
@@ -265,7 +265,7 @@ const targetOf = (motion: Motion) => motion.name ?? motion.channel ?? motion.tar
 <template>
   <section v-if="scene" class="timeline" ref="viewport" :style="{ '--zoom': zoom }" :aria-label="t('Línea de tiempo')">
     <div class="names">
-      <div class="ruler">{{ now === null ? t('Cerrada') : `${(now / 1000).toFixed(2)} s` }}
+      <div class="ruler">{{ now === null ? t('Cerrada') : `${formatNumber(now / 1000, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} s` }}
         <button :aria-label="t('Ampliar línea de tiempo')" :title="t('Ampliar línea de tiempo')" :disabled="zoom >= 12" @click="magnify(1.5)"><ZoomIn /></button>
         <button :aria-label="t('Ajustar línea de tiempo')" :title="t('Ajustar línea de tiempo')" :disabled="zoom === 1" @click="magnify(0)"><Maximize2 /></button>
       </div>
@@ -297,7 +297,7 @@ const targetOf = (motion: Motion) => motion.name ?? motion.channel ?? motion.tar
       <div class="ruler seekable">
         <span v-for="mark in marks" :key="mark.left" :style="{ left: mark.left }" :class="{ trailing: mark.trailing }" aria-hidden="true">{{ mark.label }}</span>
         <input type="range" min="0" :max="length" :value="now ?? 0"
-          :aria-label="t('Mover el cabezal')" :aria-valuetext="now === null ? t('Cerrada') : `${(now / 1000).toFixed(3)} s`"
+          :aria-label="t('Mover el cabezal')" :aria-valuetext="now === null ? t('Cerrada') : `${formatNumber(now / 1000, { minimumFractionDigits: 3, maximumFractionDigits: 3 })} s`"
           @keydown.home="openAtStart" @click="openAtStart"
           @input="run('seek', { scene: scene.id, time: ($event.target as HTMLInputElement).valueAsNumber })">
       </div>

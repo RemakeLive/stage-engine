@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { t, locale } from './i18n.ts'
+import { t, localizeDiagnostic } from './i18n.ts'
+import { interpolate, translatePair, type LocalePairs } from './locale.ts'
+import { additionalEnglishDescriptions, controlLocales } from './i18n-control-locales.ts'
 import { Check, Copy, Play } from '@lucide/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { commands } from './commands.ts'
@@ -15,6 +17,7 @@ const endpoint = `${location.origin}/control`
 const local = Object.entries(commands).filter(([, command]) => !command.remote).map(([name]) => name)
 const command = computed(() => commands[name.value]!)
 const descriptions: Record<string, string> = {
+  ...additionalEnglishDescriptions,
   get_document: 'Returns the open document. Component sources are omitted unless you request sources.',
   get_component: 'Returns the component’s Vue source and declared controls.',
   get_state: 'Returns playback state, selection and layer errors.',
@@ -66,7 +69,12 @@ const descriptions: Record<string, string> = {
   load_example: 'Opens a project by ID from list_catalog.',
   add_block: 'Adds a designed, animated block and its component and typography. Signal-triggered blocks create their own scene unless scene is specified.',
 }
-const description = computed(() => locale.value === 'en' ? descriptions[name.value] ?? command.value.description : command.value.description)
+const localizedDescriptions: LocalePairs = controlLocales
+const description = computed(() => translatePair(
+  command.value.description,
+  descriptions[name.value] ?? command.value.description,
+  localizedDescriptions[name.value],
+))
 
 watch(name, () => {
   const { properties = {}, required = [] } = command.value.input
@@ -82,7 +90,9 @@ async function run() {
   try {
     result.value = JSON.stringify(await studio.execute(name.value, JSON.parse(args.value || '{}'), 'user'), null, 2) ?? ''
   } catch (failure) {
-    result.value = `Error: ${(failure as Error).message}`
+    result.value = interpolate(translatePair('Error: {message}', 'Error: {message}', controlLocales['Error: {message}']), {
+      message: localizeDiagnostic((failure as Error).message),
+    })
   }
 }
 const copied = ref(false)
@@ -107,7 +117,7 @@ const brief = (value: object) => {
       <li v-for="entry in log" :key="entry.id" :class="{ error: entry.error, program: entry.source === 'program' }">
         <b>{{ entry.name }}</b><small>{{ entry.source === 'program' ? t('Programa') : t('Tú') }}</small>
         <code v-if="Object.keys(entry.args).length">{{ brief(entry.args) }}</code>
-        <span v-if="entry.error">{{ entry.error }}</span>
+        <span v-if="entry.error">{{ localizeDiagnostic(entry.error) }}</span>
       </li>
     </ol>
     <details>

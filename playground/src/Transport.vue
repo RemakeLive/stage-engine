@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
-import { t } from './i18n.ts'
+import { t, formatNumber } from './i18n.ts'
 import { Brackets, Pause, Play, SkipBack, SkipForward, StepBack, Zap } from '@lucide/vue'
 import type { Studio } from './studio.ts'
 import { previewDuration } from './position.ts'
@@ -16,7 +16,10 @@ const end = ref<number>()
 const rangeMenu = ref<HTMLDetailsElement>()
 const destination = ref<HTMLInputElement>()
 const clock = ref<HTMLButtonElement>()
-const clockText = computed(() => (displayedTime.value / 1000).toFixed(3) + ' s')
+function seconds(time: number, digits = 1) {
+  return formatNumber(time / 1000, { minimumFractionDigits: digits, maximumFractionDigits: digits }) + ' s'
+}
+const clockText = computed(() => seconds(displayedTime.value, 3))
 const fieldsId = useId()
 const expanded = ref(false)
 let returnToClock = false
@@ -116,7 +119,6 @@ const triggers = computed(() => samples.value.map((sample, i) => {
   const label = sample.button ?? (repeated ? `${sample.signal} ${i + 1}` : sample.signal)
   return { sample, label, title: JSON.stringify(sample.data) }
 }))
-const seconds = (time: number) => `${(time / 1000).toFixed(1)} s`
 </script>
 <template>
   <div v-if="state" class="transport" :class="{ timed: state.duration }">

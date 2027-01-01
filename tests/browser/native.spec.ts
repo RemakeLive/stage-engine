@@ -33,12 +33,13 @@ test('a WebGL scene follows the timeline and works offline', async ({ page, cont
   await expect(stage(page).locator('[aria-busy=true]')).toHaveCount(0, { timeout: 60_000 })
   // Without a graphics card a full picture takes seconds.
   await page.evaluate(() => (globalThis as any).stageControl.execute('update_layer', { scene: 'volcano', layer: 'volcano', changes: { props: { title: 'MISTI', labels: ['Cráter'], quality: 0.25 } } }))
+  const seconds = new Intl.NumberFormat('es', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
   const seek = async (time: number) => {
     await page.getByLabel('Tiempo', { exact: true }).evaluate((input: HTMLInputElement, value) => {
       input.value = String(value)
       input.dispatchEvent(new Event('input'))
     }, time)
-    await expect(page.locator('.transport output').first()).toContainText((time / 1000).toFixed(1), { timeout: 30_000 })
+    await expect(page.locator('.transport output').first()).toContainText(seconds.format(time / 1000), { timeout: 30_000 })
     await expect(stage(page).locator('[aria-busy=true]')).toHaveCount(0, { timeout: 30_000 })
     // The frame that shows the change comes after the answer of the player.
     await page.waitForTimeout(1500)

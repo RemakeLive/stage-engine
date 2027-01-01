@@ -159,7 +159,7 @@ test('the selected stagger member drives the lane, seek and graph without writin
   await expect(page.locator('.stagger-tick.current')).toHaveAttribute('title', /30 · 2070 ms/)
   await first.press('Enter')
   await expect.poll(async () => (await call(page, 'get_state')).state.time).toBe(2070)
-  for (const [time, value] of [[2370, '0.5'], [2220, '0.25']] as const) {
+  for (const [time, value] of [[2370, '0,5'], [2220, '0,25']] as const) {
     await call(page, 'seek', { time })
     await expect(page.locator('.keyframe-editor output')).toHaveText('Cabezal · ' + value)
   }

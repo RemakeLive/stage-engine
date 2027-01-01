@@ -12,6 +12,7 @@ assert.ok(url && [50, 100, 150].includes(+zoom) && Number.isInteger(+count) && +
 assert.ok(project === 'engine' || project === 'yoru')
 const target = project === 'engine' ? { scene: 'engine', layer: 'motor' } : { scene: 'main', layer: 'landscape' }
 const browser = await chromium.launch({
+  headless: process.env.STAGE_HEADED !== '1',
   executablePath: process.env.CHROMIUM_EXECUTABLE_PATH,
   args: process.env.SWIFTSHADER ? ['--enable-unsafe-swiftshader']
     : process.env.STAGE_D3D11 ? ['--enable-gpu', '--use-angle=d3d11'] : [],

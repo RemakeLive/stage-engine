@@ -51,6 +51,14 @@ The probe omits out-of-order boundaries from the phase breakdown, for example wh
 
 On Windows, set `STAGE_D3D11=1` to request hardware acceleration through ANGLE. Check the reported renderer. `SWIFTSHADER=1` takes precedence. Set `CHROMIUM_EXECUTABLE_PATH` to use a local Chromium build.
 
+### Physical GPU preflight
+
+Before comparing against the two-frame target, use a physical display set to a fixed 60 Hz in the operating system. Record the display mode, GPU and driver. Use a full Chromium installation with hardware acceleration enabled and keep the window visible on that display. Set `STAGE_HEADED=1` and unset `SWIFTSHADER`. If only the headless shell is installed, point `CHROMIUM_EXECUTABLE_PATH` at the full browser.
+
+Check WebGL and compositing on `chrome://gpu` in the same browser configuration. Run a short probe first and inspect `runs[].renderer` for both playback states. Confirm the expected hardware adapter. Exclude SwiftShader, llvmpipe, WARP, other software fallbacks and unknown adapters from the hardware result. A launch flag or a 60 Hz callback estimate alone cannot verify the device or refresh rate.
+
+Repeat the 12-drag matrix for both projects at 50% and 150% with the same settings. Record browser version, viewport, actual renderer, matched samples, dropped reports and p95 alongside the 33.3 ms target. Keep software and hardware results separate.
+
 ## Count dropped frames
 
 Each trial reports `framesByState` from Chromium's renderer pipeline between the first pressed move and the release event. The totals for each playback state are in `stats.framesByState`. Use `STATE_DROPPED` for dropped reports. Keep partially presented frames separate. A missing dropped key means zero only when the trace contains other pipeline reports. A report can cover multiple moves and one drag can include many frames.

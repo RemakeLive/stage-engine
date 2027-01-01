@@ -1,7 +1,11 @@
-import { ref, readonly, watch } from 'vue'
+import { interpolate, translatePair, type LocalePairs, type Values } from './locale.ts'
+import { studioLocales } from './i18n-studio-locales.ts'
+import { nativeLocales } from './i18n-native-locales.ts'
+
+export { locale, setLocale, formatNumber, searchText, type Locale } from './locale.ts'
 import { details } from './i18n-details.ts'
 
-const translations = {
+export const translations = {
   ...details,
   "Proyecto": "Project",
   "Empezar desde un ejemplo": "Start from an example",
@@ -165,30 +169,58 @@ const translations = {
 } as const
 
 export type Message = keyof typeof translations
-export type Locale = 'es' | 'en'
-type Values = Record<string, string | number>
-const storage = 'stage-engine:locale'
+const extras: LocalePairs = { ...nativeLocales, ...studioLocales }
+const english: Readonly<Record<string, string>> = translations
 
-function savedLocale(): Locale {
-  try {
-    const saved = localStorage.getItem(storage)
-    if (saved === 'en' || saved === 'es') return saved
-  } catch { /* Session only. */ }
-  return typeof navigator !== 'undefined' && /^es(?:-|$)/i.test(navigator.language) ? 'es' : 'en'
+export function l(es: string, en: string, values?: Values, key = es): string {
+  return interpolate(translatePair(es, en, Object.hasOwn(extras, key) ? extras[key] : undefined), values)
 }
 
-const current = ref<Locale>(savedLocale())
-export const locale = readonly(current)
-export function setLocale(value: Locale) {
-  if (value === 'es' || value === 'en') current.value = value
+export function t(key: Message, values?: Values): string {
+  return l(key, Object.hasOwn(english, key) ? english[key]! : key, values)
 }
 
-watch(current, value => {
-  if (typeof document !== 'undefined') document.documentElement.lang = value
-  try { localStorage.setItem(storage, value) } catch { /* Session only. */ }
-}, { immediate: true })
+const diagnosticLabels: Readonly<Record<string, string>> = {
+  'No native layer': 'No hay una capa 3D nativa',
+  'Stage 3D unavailable': 'Stage 3D no está disponible',
+  'Unsupported Stage source': 'Código fuente de Stage no compatible',
+  'Unknown Stage catalog item': 'Elemento desconocido del catálogo de Stage',
+  'Stage catalog file not found': 'No se encontró el archivo del catálogo de Stage',
+  'Unsupported Stage project data': 'Datos de proyecto Stage no compatibles',
+  'Unsupported 3D adapter': 'Adaptador 3D no compatible',
+  'Incompatible 3D scene': 'Escena 3D incompatible',
+  'Component name Stage3D already in use': 'El nombre de componente Stage3D ya está en uso',
+  'Stage 3D does not support variant overrides': 'Stage 3D no admite sobreescrituras de variantes',
+  'Invalid Stage 3D layer': 'Capa de Stage 3D no válida',
+  'Stage 3D uses direct scene properties': 'Stage 3D usa propiedades directas de la escena',
+  'Invalid Stage 3D shader. Use the standalone Stage 3D editor for custom effects.': 'Shader de Stage 3D no válido. Usa el editor independiente de Stage 3D para los efectos personalizados.',
+  'Stage 3D player unavailable': 'Reproductor de Stage 3D no disponible',
+  'Invalid Stage 3D player': 'Reproductor de Stage 3D no válido',
+}
 
-export function t(key: Message, values: Values = {}): string {
-  const template = current.value === 'en' ? (translations[key] ?? key) : key
-  return template.replace(/\{(\w+)\}/g, (match, name: string) => Object.hasOwn(values, name) ? String(values[name]) : match)
+const studioDiagnostics: Readonly<Record<string, string>> = {
+  'No hay cambios que deshacer': 'No changes to undo',
+  'No hay cambios que rehacer': 'No changes to redo',
+  'La velocidad debe ser mayor que 0': 'Speed must be greater than 0',
+  'El tramo debe quedar dentro de una secuencia finita y tener una duración mayor que cero.': 'The range must fit inside a finite sequence and have a duration greater than zero.',
+  'El proyecto cambió antes de reproducir la señal.': 'The project changed before the signal played.',
+}
+
+const diagnosticPatterns = [
+  [/^Invalid Stage 3D (?<field>[\w. -]+)$/, 'Parámetro de Stage 3D no válido: {field}', 'Invalid Stage 3D {field}', 'Invalid Stage 3D {field}'],
+  [/^No existe el componente "(?<id>.*)"$/, 'No existe el componente "{id}"', 'Component "{id}" does not exist', undefined],
+  [/^No existe el movimiento (?<motion>\d+) en la capa "(?<layer>.*)"$/, 'No existe el movimiento {motion} en la capa "{layer}"', 'Motion {motion} does not exist on layer "{layer}"', undefined],
+  [/^La escena "(?<scene>.*)" no está en la secuencia$/, 'La escena "{scene}" no está en la secuencia', 'Scene "{scene}" is outside the sequence', undefined],
+  [/^No existe el comando "(?<name>.*)"$/, 'No existe el comando "{name}"', 'Command "{name}" does not exist', undefined],
+  [/^"(?<name>.*)" requiere el servidor de control JSON o MCP$/, '"{name}" requiere el servidor de control JSON o MCP', '"{name}" requires the JSON or MCP control server', undefined],
+] as const
+
+export function localizeDiagnostic(message: string): string {
+  if (Object.hasOwn(diagnosticLabels, message)) return l(diagnosticLabels[message]!, message, undefined, message)
+  if (Object.hasOwn(studioDiagnostics, message)) return l(message, studioDiagnostics[message]!)
+  for (const [pattern, es, en, key] of diagnosticPatterns) {
+    const values = pattern.exec(message)?.groups
+    if (values) return l(es, en, values, key)
+  }
+  return message
 }

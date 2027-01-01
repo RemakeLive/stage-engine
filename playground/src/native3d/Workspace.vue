@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { l, formatNumber } from '../i18n.ts'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watchEffect } from 'vue'
 import { Camera, Focus, Keyboard, Magnet, Maximize, Minimize, Move3D, Rotate3D, Scale3D, Diamond } from '@lucide/vue'
 import { runtime, type Viewport } from './runtime.ts'
@@ -6,14 +7,13 @@ import { useCanvasWorkspace } from './useWorkspace.ts'
 import { editable, toggleKey, transform, type Model, type Transform } from './model.ts'
 
 const props = defineProps<{
-  model: Model; id: string; time: number; autoKey: boolean; es: boolean; disabled: boolean
+  model: Model; id: string; time: number; autoKey: boolean; disabled: boolean
   ratio: number; outside: boolean; hidden: boolean; locked: boolean; playing: boolean; wide: boolean
 }>()
 const emit = defineEmits<{
   select: [id: string]; edit: [next: Model]; error: [message: string]; seek: [time: number]
   close: []; auto: []; help: []; expand: []; toggle: []
 }>()
-const l = (es: string, en: string) => props.es ? es : en
 const tools = [
   ['translate', Move3D, 'W', 'Mover', 'Move'],
   ['rotate', Rotate3D, 'E', 'Girar', 'Rotate'],
@@ -113,9 +113,9 @@ onBeforeUnmount(() => { disposed = true; mounted(); viewport.value?.dispose() })
       </div>
       <button data-action="space" :aria-pressed="axes === 'local'" :disabled="effective === 'scale'"
         :title="l('Ejes locales / globales (Q) · Escala siempre local', 'Local / world axes (Q) · Scale is always local')"
-        @click="local = !local; focus()">{{ axes === 'local' ? 'Local' : l('Mundo','World') }}</button>
+        @click="local = !local; focus()">{{ axes === 'local' ? l('Local', 'Local', undefined, 'Local (ejes)') : l('Mundo','World') }}</button>
       <button class="icon" :aria-pressed="snap" :aria-label="l('Ajustar', 'Snap')" :title="l('Ajustar', 'Snap') + ' (S) · 0.25 / 15° / 0.1'" @click="snap = !snap; focus()"><Magnet /></button>
-      <button data-action="auto-key" :aria-pressed="autoKey" :aria-label="l('Clave automática', 'Auto-key')" :title="l('Clave automática', 'Auto-key')" @click="emit('auto'); focus()"><Diamond />Auto</button>
+      <button data-action="auto-key" :aria-pressed="autoKey" :aria-label="l('Clave automática', 'Auto-key')" :title="l('Clave automática', 'Auto-key')" @click="emit('auto'); focus()"><Diamond />{{ l('Auto', 'Auto') }}</button>
       <span class="grow" />
       <button class="icon" data-action="frame" :aria-label="l('Encuadrar', 'Frame selection')" :title="l('Encuadrar', 'Frame selection') + ' (F)'" :disabled="!item && !actor" @click="viewport?.frame(); focus()"><Focus /></button>
       <button class="icon" data-action="camera" :aria-pressed="!free" :aria-label="l('Volver a cámara', 'Reset view')" :title="l('Volver a cámara', 'Reset view') + ' (C)'" @click="viewport?.resetView(); focus()"><Camera /></button>
@@ -125,7 +125,7 @@ onBeforeUnmount(() => { disposed = true; mounted(); viewport.value?.dispose() })
     <div class="native-area" :style="{ '--ratio': ratio }">
       <canvas ref="canvas" class="native-surface" tabindex="0" :aria-label="l('Vista 3D','3D viewport')" aria-describedby="native-guide" @keydown="hotkey" />
       <div v-if="caption" class="native-caption">{{ caption }}</div>
-      <span class="view-label">{{ free ? l('Perspectiva','Perspective') : l('Cámara','Camera') }} · {{ (time / 1000).toFixed(2) }} s</span>
+      <span class="view-label">{{ free ? l('Perspectiva','Perspective') : l('Cámara','Camera') }} · {{ formatNumber(time / 1000, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }} s</span>
       <div v-if="message" class="view-message" role="status">
         {{ message }}
         <button v-if="outside" @click="emit('seek', 0)">{{ l('Ir al inicio', 'Go to start') }}</button>
