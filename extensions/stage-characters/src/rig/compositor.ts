@@ -231,7 +231,7 @@ export function createCompositor(scene:THREE.Scene){
   }
   function modelMaterials(id:string) {
     const state=entries.get(id)?.materials
-    if(state)return {slots:state.slots.map(slot=>({...slot})),preview:state.preview}
+    if(state)return {slots:state.slots.map(slot=>({...slot})),preview:state.preview,surface:state.surface}
   }
   return {group,loadModels,sync,modelMaterials,dispose(){if(disposed)return;disposed=true;for(const entry of entries.values())entry.node.removeFromParent();for(const entry of entries.values())release(entry);entries.clear();group.removeFromParent()}}
 }

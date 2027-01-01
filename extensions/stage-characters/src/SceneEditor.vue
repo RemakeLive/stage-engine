@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import OutdoorInspector from './OutdoorInspector.vue'
+import { outdoorDefaults, type Outdoors } from './rig/outdoors.ts'
 import MaterialInspector from './MaterialInspector.vue'
 import {validateTextureBudget,type MaterialOverrides} from './rig/model-materials.ts'
 import { MAX_TRACK_KEYS, MAX_PROJECT_BYTES, MAX_SCENE_OBJECTS, type AuthoringProject } from './scene-authoring.ts'
@@ -69,6 +71,21 @@ async function loadShaderPack(event:Event){
  catch(error){status.value=error instanceof Error?error.message:String(error)}
 }
 function toggleTerrain(event:Event){remember();if((event.target as HTMLInputElement).checked)props.value.terrain=structuredClone(defaultTerrain);else delete props.value.terrain}
+const outdoors = computed(() => props.value.atmosphere?.outdoors)
+function editOutdoors(update?: (settings: Outdoors) => void) {
+  playing.value = false
+  remember()
+  if (!update) {
+    if (props.value.atmosphere) {
+      delete props.value.atmosphere.outdoors
+      if (!Object.keys(props.value.atmosphere).length) delete props.value.atmosphere
+    }
+    return
+  }
+  props.value.atmosphere ??= {}
+  props.value.atmosphere.outdoors ??= outdoorDefaults()
+  update(props.value.atmosphere.outdoors)
+}
 function setAtmosphere(update:Atmosphere) {
   props.value.atmosphere??={}
   props.value.atmosphereKeys??=[]
@@ -192,6 +209,7 @@ onBeforeUnmount(() => {
 // renderer's same arrays and objects, without rebuilding the WebGL context.
 watch(project, () => { void rebuild() })
 watch(() => snapshot([props.value.environment, props.value.background, props.value.skeleton, props.value.renderStyle, props.value.terrain, props.value.shaderPack, !!props.value.atmosphere, !!props.value.atmosphereKeys,
+  !!outdoors.value, outdoors.value?.water?.object, outdoors.value?.water?.material, outdoors.value?.dome?.object, outdoors.value?.dome?.material,
   props.value.actors.map(a => [a.id, a.look]),props.value.objects?.filter(o=>o.kind==='model').map(o=>[o.id,o.glb,o.voxel?.plan])]), () => { void rebuild() })
 watch(() => project.value.document, () => {
   scheduleDraw()
@@ -356,7 +374,13 @@ function deleteItem() {
   if (!item) return
   remember()
   if (actor.value) props.value.actors.splice(props.value.actors.indexOf(actor.value), 1)
-  else if (selectedObject.value) { const ids=descendants(objects.value,selectedObject.value.id);for(let i=objects.value.length-1;i>=0;i--)if(ids.has(objects.value[i]!.id))objects.value.splice(i,1) }
+  else if (selectedObject.value) {
+    const ids = descendants(objects.value, selectedObject.value.id)
+    const settings = outdoors.value
+    if (settings?.water && ids.has(settings.water.object)) delete settings.water
+    if (settings?.dome && ids.has(settings.dome.object)) delete settings.dome
+    for (let i = objects.value.length - 1; i >= 0; i--) if (ids.has(objects.value[i]!.id)) objects.value.splice(i, 1)
+  }
   select({ kind: 'camera' })
 }
 function keyShot(change: Partial<Shot> = {}) {
@@ -711,6 +735,7 @@ function pointerUp(event: PointerEvent) {
           </template>
         </template>
         <template v-if="props.environment !== 'cinematic'">
+          <OutdoorInspector :settings="outdoors" :objects="objects" @change="editOutdoors" />
           <p class="tree-label">{{ l('Atmósfera · animable','Atmosphere · keyframed') }}</p>
           <label v-for="field in (['sky','horizon','fogColor','sunColor'] as const)" :key="field" class="field">{{ {sky:l('Cielo','Sky'),horizon:l('Horizonte','Horizon'),fogColor:l('Color niebla','Fog color'),sunColor:l('Color sol','Sun color')}[field] }}<input :disabled="transformFull" type="color" :value="atmosphere[field]" @change="remember();setAtmosphere({[field]:($event.target as HTMLInputElement).value})"></label>
           <label v-for="field in (['fogNear','fogFar','sunPower'] as const)" :key="field" class="field">{{ {fogNear:l('Inicio niebla','Fog start'),fogFar:l('Fin niebla','Fog end'),sunPower:l('Potencia sol','Sun power')}[field] }}<input :disabled="transformFull" type="number" min="0" :max="field==='sunPower'?20:200" step=".1" :value="pretty(atmosphere[field])" @change="updateNumeric($event,n=>setAtmosphere({[field]:n}),atmosphere[field],0,field==='sunPower'?20:200)"></label>
