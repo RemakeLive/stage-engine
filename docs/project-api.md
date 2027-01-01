@@ -101,3 +101,13 @@ In **Project → Examples**, use the type selector to switch between Vue and Sta
 The v2 publisher can supply `dimensions` (canvas width and height) and `tags` (stable ID and English and Spanish labels). The menu highlights the selected tag or a less common one on each card. These hints come from the directory, so filtering requires no project downloads. Their absence leaves the project accessible by title or ID. Validating files, paths and hashes remains mandatory.
 
 Deploy the updated Stage Assets v2 directory before Studio to show all filters immediately. Cached versions of either manifest can omit both fields. A malformed display field is ignored independently. If the tour directory is unavailable, retry from the menu to restore the complete list.
+
+## Editable 3D sequences
+
+The optional `sequences` array in `api/v2/tours.json` adds Stage 3D rows with `format: "sequence-v1"`. Older clients ignore the array. A sequence uses the same ID, title, description, duration, thumbnail, gzip and SHA-256 fields as other 3D entries. Its recipe and WebP live under `api/v2/`. The thumbnail can be displayed before the recipe is downloaded.
+
+A recipe contains `version: 1`, a six-digit hex `background` and two to eight ordered `chapters`. Each chapter carries an existing, complete v1 scene row as `project`, including the supplement's attribution and outdoor settings. It also carries a camera `shots` array and integer `duration`, `fadeIn` and `fadeOut` values in milliseconds. Scene IDs must be distinct. All chapters share dimensions and credits. The visible window may trim a source but cannot extend it. Its camera replaces the original camera keys. Fades use ordinary layer opacity motions over the document background.
+
+On selection the editor checks the recipe and budgets, then downloads and verifies only those source scenes, in order. All data is needed for editing and offline exports. The player mounts each chapter as it enters the sequence. The recipe is limited to 256 KiB decoded. The entire selection must fit 12 MiB compressed and 32 MiB decoded. The sum of compressed source sizes is `assetBytes`. Every scene goes through the shipped 3D adapter and native validator. Recipes cannot supply components, URLs to download, nested sequences or custom shaders.
+
+Open a chapter in Layers and choose **3D** to edit its models and camera. Return to **2D** for the full sequence and opacity tracks. Both the saved JSON and standalone HTML include all scene data.

@@ -21,7 +21,7 @@ interface FileEntry {
 }
 export interface Project extends FileEntry, ProjectMetadata {
   readonly editor: 'stage-3d'
-  readonly format?: 'models-v2'
+  readonly format?: 'models-v2' | 'sequence-v1'
   readonly credits?: unknown
   readonly tour?: { id: string; name: string }
   readonly assetBytes?: number
@@ -73,9 +73,14 @@ function validate(item: Entry, block = !('editor' in item)) {
   const prefix = block ? 'block-' : ''
   const image = 'editor' in item && item.editor === 'stage-3d' ? '.webp' : '.jpg'
   const models = 'editor' in item && item.editor === 'stage-3d' && item.format === 'models-v2'
-  check(!('format' in item) || models)
+  const sequence = 'editor' in item && item.editor === 'stage-3d' && item.format === 'sequence-v1'
+  check(!('format' in item) || models || sequence)
+  if (sequence) {
+    check(size(item.assetBytes!, 12 * MiB - item.bytes) && size(item.jsonBytes, 256 * 1024))
+    check(item.outdoors === undefined && item.credits === undefined && item.tour === undefined)
+  }
   if ('editor' in item && item.editor === 'stage-3d') {
-    check(models ? item.assetBytes === 0 || size(item.assetBytes!, 32 * MiB) : item.assetBytes === undefined)
+    if (!sequence) check(models ? item.assetBytes === 0 || size(item.assetBytes!, 32 * MiB) : item.assetBytes === undefined)
     if (item.layerName !== undefined) check(typeof item.layerName === 'string' && item.layerName.length <= 160)
     if (item.outdoors !== undefined) check((item.outdoors as { version?: number } | null)?.version === 1)
     if (item.tour !== undefined) check(validId(item.tour?.id) && typeof item.tour.name === 'string' &&
@@ -174,7 +179,10 @@ export async function extendDirectory(index: Directory, signal: AbortSignal, rev
     return { ...index, partial: true as const }
   }
   check(extra?.version === 2 && Array.isArray(extra.projects) && extra.projects.every(p => p?.editor === 'stage-3d'))
-  const { projects } = parseDirectory({ version: 2, projects: extra.projects, blocks: [] })
+  // Keep the base directory and existing tour list readable by earlier clients.
+  const sequences = (extra as Directory & { sequences?: Project[] }).sequences ?? []
+  check(Array.isArray(sequences) && sequences.every(row => row?.format === 'sequence-v1'))
+  const { projects } = parseDirectory({ version: 2, projects: [...extra.projects, ...sequences], blocks: [] })
   const byId = new Map(index.projects.map(project => [project.id, project]))
   for (const project of projects) {
     const previous = byId.get(project.id)
@@ -334,9 +342,17 @@ async function models(value: unknown, item: Project, signal: AbortSignal, progre
   } finally { stop.abort() }
 }
 
+export interface Chapter {
+  project: Project
+  duration: number
+  shots: unknown[]
+  fadeIn: number
+  fadeOut: number
+}
+
 type ParseProject = (source: Uint8Array, signal: AbortSignal) => Promise<unknown>
 
-export async function projectData(item: Entry, signal: AbortSignal, progress?: (n: number) => void, parse?: ParseProject) {
+export async function projectData(item: Entry, signal: AbortSignal, progress?: (n: number) => void, parse?: ParseProject): Promise<unknown> {
   const data = await verified(item, publisher(item), signal, progress)
   const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))
   const raw = await read(stream, item.jsonBytes, signal)
@@ -344,6 +360,35 @@ export async function projectData(item: Entry, signal: AbortSignal, progress?: (
   const value = parse && raw.length >= MiB ? await parse(raw, signal) : decode(raw)
   signal.throwIfAborted()
   if ('editor' in item && item.editor === 'stage-3d') {
+    if (item.format === 'sequence-v1') {
+      const { version, chapters, background } = value as { version: number; chapters: Chapter[]; background: string }
+      check(typeof background === 'string' && /^#[0-9a-f]{6}$/i.test(background))
+      check(version === 1 && Array.isArray(chapters) && chapters.length >= 2 && chapters.length <= 8)
+      let bytes = 0, expanded = item.jsonBytes, duration = 0
+      const ids = new Set([item.id])
+      for (const chapter of chapters) {
+        const { project, duration: ms, fadeIn, fadeOut } = chapter
+        validate(project)
+        check(project.editor === 'stage-3d' && !project.format && !ids.has(project.id))
+        ids.add(project.id)
+        check(size(ms, project.duration) && ms >= 16 && [fadeIn, fadeOut].every(n => Number.isInteger(n) && n >= 0))
+        check(fadeIn + fadeOut <= ms && Array.isArray(chapter.shots) && chapter.shots.length > 0 && chapter.shots.length <= 1024)
+        bytes += project.bytes
+        expanded += project.jsonBytes
+        duration += ms
+      }
+      check(bytes === item.assetBytes && expanded <= 32 * MiB && duration === item.duration)
+      // Only resolve the chosen sequence, after checking its full budget.
+      let received = item.bytes
+      const parts = []
+      for (const { project, duration, shots, fadeIn, fadeOut } of chapters) {
+        signal.throwIfAborted()
+        const data = await projectData(project, signal, n => progress?.(received + n), parse)
+        parts.push({ project, duration, shots, fadeIn, fadeOut, data })
+        received += project.bytes
+      }
+      return { parts, background }
+    }
     if (item.format === 'models-v2') await models(value, item, signal, progress)
     if (item.outdoors !== undefined) {
       // Keep the original v1 downloads addressable by their digests. Only

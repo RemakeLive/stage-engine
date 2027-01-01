@@ -5,7 +5,7 @@ import { catalogDocument, checkCredits } from '../../../extensions/stage-charact
 import { trustedGrade } from '../../../extensions/stage-characters/src/rig/grade.ts'
 import { heldRates } from '../../../extensions/stage-characters/src/rig/held-rates.ts'
 import source from '../../../extensions/stage-characters/src/Characters.vue?raw'
-import type { Project } from '../project-api.ts'
+import type { Chapter, Project } from '../project-api.ts'
 import { initialModel, validateModel, type Model } from './model.ts'
 import { runtime, validator } from './runtime.ts'
 
@@ -80,7 +80,35 @@ export async function importProject(input: unknown) {
   return { document: validateDocument(document), credits: checkCredits(credits) }
 }
 
+// Reuse the normal catalog adapter and native validation for every chapter.
+// The recipe controls cameras and fades only. No source code crosses the API.
+interface SequenceInput { parts: (Chapter & { data: unknown })[]; background: string }
+async function sequenceProject({ parts, background }: SequenceInput, title: string) {
+  const scenes: StageDocument['scenes'] = []
+  let first: Awaited<ReturnType<typeof importProject>> | undefined
+  for (const { project, duration, shots, fadeIn, fadeOut, data } of parts) {
+    const doc = catalogDocument(data, project.duration, project.title.en, source, undefined, project.credits, project.layerName)
+    Object.assign(doc.scenes[0]!.layers[0]!.props, { shots })
+    const part = await importProject(doc)
+    first ??= part
+    if (part.document.width !== first.document.width || part.document.height !== first.document.height ||
+        JSON.stringify(part.credits) !== JSON.stringify(first.credits)) throw Error('Incompatible sequence')
+    const scene = part.document.scenes[0]!
+    const layer = scene.layers[0]!
+    layer.motions = []
+    if (fadeIn) layer.motions.push({ at: 'start', duration: fadeIn, properties: { opacity: [0, 1] } })
+    if (fadeOut) layer.motions.push({ at: 'end', duration: fadeOut, properties: { opacity: [1, 0] } })
+    scenes.push({ ...scene, id: project.id, name: project.layerName ?? project.title.en,
+      start: 'manual', loop: false, duration })
+  }
+  if (!first) throw Error('Empty sequence')
+  const document = validateDocument({ ...first.document, name: title, background, scenes,
+    sequence: { scenes: scenes.map(scene => scene.id), loop: true } })
+  return { document, credits: first.credits }
+}
+
 export function catalogProject(input: unknown, entry: Project, title: string) {
+  if (entry.format === 'sequence-v1') return sequenceProject(input as SequenceInput, title)
   return importProject(catalogDocument(input, entry.duration, title, source, entry.format, entry.credits, entry.layerName))
 }
 
