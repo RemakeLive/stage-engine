@@ -38,6 +38,7 @@ function flap(model: SceneObject) {
 ## Storm / hurricane
 
 `props.storm` works in any room (village, cinematic or plain). It draws a dark cloud bowl, rotating funnel, wind-blown rain, orbiting debris and lightning light pulses. Intensity, position and radius can be keyed.
+The first key holds before its start time. Later keys inherit omitted channels from the preceding sample. The vertical coordinate moves the complete storm along with its wind field.
 
 | Field | Value |
 | --- | --- |
@@ -104,6 +105,8 @@ Painted Minecraft/Roblox eyes do not move independently; head pitch and yaw sell
 ## Deterministic physics
 
 Objects may declare `physics`. Dynamic bodies use an in-house 120 Hz rigid-body step (gravity, ground, AABB pairs, storm wind). There is no Rapier/cannon dependency: seeking rebuilds from `t = 0` (or continues forward from a cache) so offline frames match the preview.
+
+Physics bodies must be root objects. Remove the parent before enabling physics, or turn off physics before grouping a body. The solver uses world coordinates and rejects parented bodies to prevent invisible collisions. Plane colliders follow the local XY surface and project its rotated extents into the world AABB. Gaze tracks the sampled body position.
 
 | Field | Value |
 | --- | --- |

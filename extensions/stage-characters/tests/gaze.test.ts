@@ -1,3 +1,4 @@
+import { createPhysicsWorld } from '../src/rig/physics.ts'
 import { describe, expect, it } from 'vitest'
 import { applyGaze, sampleGaze, validateGaze } from '../src/rig/gaze.ts'
 import { toFrame, toAngles } from '../src/rig/pose.ts'
@@ -74,4 +75,13 @@ it('looks straight ahead along the actor’s rotated positive Z axis', () => {
     const result = applyGaze(frame, { x: 0, y: 0, z: 0, yaw }, 5, [Math.sin(a), 4.25, Math.cos(a)], 1)
     expect(toAngles(result.rotations.head, 'head')[1]).toBeCloseTo(toAngles(frame.rotations.head, 'head')[1])
   }
+})
+
+it('tracks the simulated pose of a falling body', () => {
+  const actor = { id: 'hero', gaze: { target: { object: 'crate' } } }
+  const objects = [{ id: 'crate', kind: 'box' as const, position: [0, 4, 0] as [number, number, number], physics: { body: 'dynamic' as const } }]
+  const poses = createPhysicsWorld().sample(objects, 500)
+  const target = sampleGaze(actor, 500, [actor], objects, poses).target!
+  expect(target).toEqual(poses.get('crate')!.position)
+  expect(target[1]).toBeLessThan(4)
 })

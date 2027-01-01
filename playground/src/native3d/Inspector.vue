@@ -217,7 +217,7 @@ function onEnter(event: KeyboardEvent) {
         <summary><ChevronDown /><h3>{{ actor ? l('Transformación', 'Transform') : item ? l('Transformación local', 'Local transform') : l('Encuadre', 'Framing') }}</h3></summary>
         <label v-if="item && groups.length" class="prop-row">{{ l('Grupo', 'Parent') }}
           <select :aria-label="l('Grupo', 'Parent')" :title="l('Conserva las coordenadas locales al cambiar de grupo', 'Changing parent preserves local coordinates')"
-            :value="item.parent ?? ''" :disabled="disabled" @change="patch({ parent: ($event.target as HTMLSelectElement).value })">
+            :value="item.parent ?? ''" :disabled="disabled || 'physics' in item" @change="patch({ parent: ($event.target as HTMLSelectElement).value })">
             <option value="">{{ l('Escena', 'Scene') }}</option>
             <option v-for="group in groups" :key="group.id" :value="group.id">{{ title(group) }}</option>
           </select>

@@ -319,7 +319,7 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
           character.object.scale.setScalar((actor.height??nativeHeight)/nativeHeight)
           const { frame, active } = sampleCues(actor.cues, time, actor.clips, character.reach)
           const place = sampleActorPath(actor,time)
-          const gaze = sampleGaze(actor, time, actors, objects)
+          const gaze = sampleGaze(actor, time, actors, objects, physicsPose)
           const posed = applyGaze(frame, place, actor.height ?? nativeHeight, gaze.target, gaze.strength)
           character.object.position.set(place.x, place.y, place.z)
           character.object.rotation.y = place.yaw * Math.PI / 180

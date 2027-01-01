@@ -743,7 +743,7 @@ function pointerUp(event: PointerEvent) {
       <div v-else-if="selectedObject" class="inspector-content">
         <p class="inspector-name"><component :is="icons[selectedObject.kind]" />{{ selectedObject.name ?? selectedObject.id }} <small>{{ objectName(selectedObject.kind) }}</small></p>
         <label class="field">{{ l('Nombre','Name') }}<input :value="selectedObject.name ?? selectedObject.id" maxlength="100" @change="remember();selectedObject.name=($event.target as HTMLInputElement).value"></label>
-        <label class="field">{{ l('Grupo padre','Parent group') }}<select :value="selectedObject.parent ?? ''" @change="setParent"><option value="">{{ l('Raíz','Root') }}</option><option v-for="item in parentChoices" :key="item.id" :value="item.id">{{ item.name ?? item.id }}</option></select></label>
+        <label class="field">{{ l('Grupo padre','Parent group') }}<select :disabled="!!selectedObject.physics" :value="selectedObject.parent ?? ''" @change="setParent"><option value="">{{ l('Raíz','Root') }}</option><option v-for="item in parentChoices" :key="item.id" :value="item.id">{{ item.name ?? item.id }}</option></select></label>
         <div class="row-actions"><button @click="remember();selectedObject.visible=selectedObject.visible===false"><EyeOff v-if="selectedObject.visible===false"/><Eye v-else/>{{ l('Visibilidad','Visibility') }}</button><button @click="duplicateObject"><Copy/>{{ l('Duplicar','Duplicate') }}</button></div>
         <ModelAnimationInspector v-if="modelClips?.length" :key="'animation-' + selectedObject.id"
           :clips="modelClips" :animation="selectedObject.animation" :time="time" @change="editAnimation" />
@@ -767,7 +767,7 @@ function pointerUp(event: PointerEvent) {
         <template v-if="selectedObject.kind !== 'group' && selectedObject.kind !== 'light' && selectedObject.kind !== 'particles'">
           <p class="tree-label">{{ l('Física','Physics') }}</p>
           <label class="field">{{ l('Cuerpo','Body') }}
-            <select :value="selectedObject.physics?.body ?? ''" @change="remember(); {
+            <select :disabled="!!selectedObject.parent" :value="selectedObject.physics?.body ?? ''" @change="remember(); {
               const body = ($event.target as HTMLSelectElement).value
               if (!body) delete selectedObject.physics
               else selectedObject.physics = { body: body as 'static' | 'dynamic', mass: selectedObject.physics?.mass ?? 1 }

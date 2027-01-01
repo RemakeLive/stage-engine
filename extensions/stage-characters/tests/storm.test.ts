@@ -75,3 +75,18 @@ it('holds all channels until the first storm key', () => {
   const keys = [first, { at: 6000, position: [4, 5, 6] as [number, number, number], radius: 10, intensity: 1 }]
   expect(sampleStorm({ keys }, 0)).toMatchObject({ position: first.position, radius: 7, intensity: 0 })
 })
+
+it('keeps omitted channels across keys and moves the whole effect vertically', () => {
+  const position: [number, number, number] = [1, 4, -2]
+  const storm = { intensity: .2, keys: [
+    { at: 0, intensity: 1, position }, { at: 1000, radius: 20 }, { at: 2000, intensity: .5 },
+  ] }
+  const scene = new THREE.Scene()
+  const weather = createStorm(scene)
+  try {
+    weather.draw(sampleStorm(storm, 0))
+    expect(scene.getObjectByName('Stage storm')!.position.toArray()).toEqual(position)
+    expect(sampleStorm(storm, 1000)).toMatchObject({ intensity: 1, position, radius: 20 })
+    expect(sampleStorm(storm, 2000)).toMatchObject({ intensity: .5, position, radius: 20 })
+  } finally { weather.dispose() }
+})

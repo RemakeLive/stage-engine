@@ -1,3 +1,4 @@
+import { Euler, Matrix4 } from 'three'
 import type { Vec3 } from './pose.ts'
 import { sampleObject, type SceneObject, type ObjectTransform } from './compositor.ts'
 import { sampleStorm, sampleStormWind, type StormOptions, type StormSample } from './storm.ts'
@@ -22,12 +23,24 @@ interface BodyState {
   velocity: Vec3
   angular: Vec3
   dynamic: boolean
+  plane: boolean
 }
 
 function cloneVec(v: Vec3): Vec3 { return [v[0], v[1], v[2]] }
 function add(a: Vec3, b: Vec3, s = 1): Vec3 { return [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s] }
 function scale(a: Vec3, s: number): Vec3 { return [a[0] * s, a[1] * s, a[2] * s] }
 function length(a: Vec3) { return Math.hypot(a[0], a[1], a[2]) }
+// Project the local XY plane and its thin Z collision margin onto world axes.
+const rotation = new Euler(), matrix = new Matrix4()
+function planeBounds(transform: ObjectTransform): Vec3 {
+  const [x, y, z] = transform.rotation
+  const rad = Math.PI / 180
+  const m = matrix.makeRotationFromEuler(rotation.set(x * rad, y * rad, z * rad)).elements
+  const [sx, sy, sz] = transform.scale
+  const extent = (i: number) => .5 * (Math.abs(m[i]! * sx) + Math.abs(m[i + 4]! * sy)) + .02 * Math.abs(m[i + 8]! * sz)
+  return [extent(0), extent(1), extent(2)]
+}
+
 
 function halfExtents(item: SceneObject, transform: ObjectTransform): Vec3 {
   const [sx, sy, sz] = transform.scale
@@ -35,11 +48,12 @@ function halfExtents(item: SceneObject, transform: ObjectTransform): Vec3 {
     const r = 0.5 * Math.max(sx, sy, sz)
     return [r, r, r]
   }
-  if (item.kind === 'plane') return [0.5 * sx, 0.02 * Math.max(sy, 0.02), 0.5 * sz]
+  if (item.kind === 'plane') return planeBounds(transform)
   return [0.5 * Math.abs(sx), 0.5 * Math.abs(sy), 0.5 * Math.abs(sz)]
 }
 
 function initialBody(item: SceneObject): BodyState {
+  if (item.parent) throw Error('Physics bodies must be root objects')
   const physics = item.physics!
   const transform = sampleObject(item, 0)
   return {
@@ -56,6 +70,7 @@ function initialBody(item: SceneObject): BodyState {
     velocity: [0, 0, 0],
     angular: [0, 0, 0],
     dynamic: physics.body === 'dynamic',
+    plane: item.kind === 'plane',
   }
 }
 
@@ -124,6 +139,7 @@ function step(bodies: BodyState[], storm: StormSample, dt: number) {
     if (length(body.angular) > 40) body.angular = scale(body.angular, 40 / length(body.angular))
     body.position = add(body.position, body.velocity, dt)
     body.rotation = add(body.rotation, scale(body.angular, 180 / Math.PI), dt)
+    if (body.plane) body.half = planeBounds(body)
   }
   for (const body of bodies) if (body.dynamic) resolveGround(body)
   for (let i = 0; i < bodies.length; i++) {

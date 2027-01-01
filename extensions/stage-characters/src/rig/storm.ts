@@ -102,11 +102,16 @@ export function sampleStorm(storm: StormOptions | undefined, time: number): Stor
   const keys = storm.keys ?? []
   if (keys.length) {
     let i = 0
-    while (i + 1 < keys.length && keys[i + 1]!.at <= at) i++
-    const a = keys[i]!, b = keys[i + 1]
-    intensity = a.intensity ?? intensity
-    position = [...(a.position ?? position)] as Vec3
-    radius = a.radius ?? radius
+    // Sparse keys inherit each channel independently from its last authored value.
+    do {
+      const key = keys[i]!
+      intensity = key.intensity ?? intensity
+      position = key.position ?? position
+      radius = key.radius ?? radius
+      i++
+    } while (i < keys.length && keys[i]!.at <= at)
+    const a = keys[i - 1]!, b = keys[i]
+    position = [...position]
     if (b) {
       const t = ease(clamp01((at - a.at) / Math.max(1, b.at - a.at)))
       intensity = mix(intensity, b.intensity ?? intensity, t)
@@ -240,7 +245,7 @@ export function createStorm(scene: THREE.Scene) {
         return
       }
       if (!fogOwned) { scene.fog = fog; fogOwned = true }
-      root.position.set(position[0], 0, position[2])
+      root.position.set(...position)
       const scale = radius / 18
       clouds.scale.set(22 * scale, 10 * scale, 22 * scale)
       funnel.scale.set(scale, scale, scale)

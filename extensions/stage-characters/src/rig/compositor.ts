@@ -48,6 +48,7 @@ export function validateHierarchy(objects: SceneObject[]) {
   if(ids.size!==objects.length)throw Error('Duplicate object ID')
   const checked=new Map<string, number>()
   for(const item of objects){
+    if (item.parent && item.physics) throw Error('Physics bodies must be root objects')
     if (!item.parent || checked.has(item.id)) continue
     let cursor=item
     const visited=new Set<string>()

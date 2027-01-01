@@ -98,3 +98,22 @@ it('takes a newly dynamic primitive out of a live batch', () => {
     expect(box?.position.y).toBe(poses.get('0')!.position[1])
   } finally { renderer.dispose() }
 })
+
+it('rejects group-local physics instead of colliding in the wrong space', () => {
+  const items: SceneObject[] = [
+    { id: 'mount', kind: 'group', position: [10, 0, 0] },
+    { id: 'crate', parent: 'mount', kind: 'box', position: [0, 1, 0], physics: { body: 'dynamic' } },
+  ]
+  expect(() => createPhysicsWorld().sample(items, 100)).toThrow(/root/)
+  const renderer = createCompositor(new Scene())
+  try { expect(() => renderer.sync(items, 0)).toThrow(/root/) } finally { renderer.dispose() }
+})
+
+it('projects the local XY plane into world bounds for walls and floors', () => {
+  const height = (angle: number) => createPhysicsWorld().sample([
+    { id: 'wall', kind: 'plane', position: [0, 3, 0], rotation: [angle, 0, 0], scale: [4, 4, 1], physics: { body: 'static' } },
+    { id: 'crate', kind: 'box', position: [0, 6, 0], physics: { body: 'dynamic', linearDamping: 0, restitution: 0 } },
+  ], 1300).get('crate')!.position[1]
+  expect(height(0)).toBeCloseTo(5.5)
+  expect(height(-90)).toBeCloseTo(3.52)
+})

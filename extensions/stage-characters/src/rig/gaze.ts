@@ -109,13 +109,14 @@ function resolveTarget(
   self: GazeActorRef,
   actors: GazeActorRef[],
   objects: SceneObject[],
+  poses?: ReadonlyMap<string, { position: Vec3 }>,
 ): Vec3 | undefined {
   if (!target) return undefined
   if (target.point) return [...target.point] as Vec3
   if (target.object) {
     const item = objects.find(o => o.id === target.object)
     if (!item) return undefined
-    return sampleObject(item, time).position
+    return poses?.get(item.id)?.position ?? sampleObject(item, time).position
   }
   if (target.actor) {
     if (target.actor === self.id) return undefined
@@ -138,6 +139,7 @@ export function sampleGaze(
   time: number,
   actors: GazeActorRef[],
   objects: SceneObject[],
+  poses?: ReadonlyMap<string, { position: Vec3 }>,
 ): GazeSample {
   const gaze = actor.gaze
   if (!gaze) return { strength: 0 }
@@ -160,7 +162,7 @@ export function sampleGaze(
       }
     }
   }
-  return { target: resolveTarget(target, time, actor, actors, objects), strength: clamp(strength, 0, 1) }
+  return { target: resolveTarget(target, time, actor, actors, objects, poses), strength: clamp(strength, 0, 1) }
 }
 
 /**
