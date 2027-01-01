@@ -34,7 +34,7 @@ const projects = computed(() => {
         :title="item.description[locale]" :aria-current="item.id === current" @click="$emit('open', item.id)">
         <img :src="thumbnail(item)" referrerpolicy="no-referrer" crossorigin="anonymous" alt="" width="480" height="270" loading="lazy">
         <span>{{ item.title[locale] }}<small v-if="item.editor === 'stage-2d'">{{ item.category[locale] }}</small>
-          <small v-else>Stage 3D · {{ item.duration / 1000 }} s · {{ (transferBytes(item) / 1048576).toFixed(1) }} MiB</small>
+          <small v-else>Stage 3D · {{ item.duration / 1000 }}&nbsp;s · {{ (transferBytes(item) / 1048576).toFixed(1) }}&nbsp;MiB</small>
         </span>
         <Check v-if="item.id === current" />
       </button>
@@ -50,6 +50,7 @@ const projects = computed(() => {
 .filter label { position: relative; width: 52% }
 .filter svg { position: absolute; width: 14px; top: 50%; left: 10px; transform: translateY(-50%); pointer-events: none }
 .filter input { width: 100%; padding-left: 30px }
-.examples button { scroll-margin-top: 55px; min-width: 0; overflow-wrap: anywhere }
+.examples button { scroll-margin-top: 55px; min-width: 0; white-space: normal; overflow-wrap: anywhere }
+.examples span { min-width: 0 }
 .examples img { flex: none; aspect-ratio: 16 / 9; object-fit: cover }
 </style>

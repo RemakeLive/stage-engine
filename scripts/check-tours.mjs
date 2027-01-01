@@ -73,6 +73,7 @@ async function testTour(item, mobile, reload) {
     const rows = page.locator('#project-menu [data-project]')
     await rows.first().waitFor()
     assert.deepEqual((await rows.evaluateAll(nodes => nodes.map(el => el.dataset.project))).sort(), ids)
+    assert(await rows.evaluateAll(nodes => nodes.every(el => el.scrollWidth <= el.clientWidth)))
     assert.deepEqual(files, [])
     await page.getByRole('searchbox').fill(item.tour?.id ?? item.id)
     const choice = page.locator('[data-project="' + item.id + '"]')
