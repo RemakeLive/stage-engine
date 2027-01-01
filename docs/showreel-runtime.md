@@ -14,7 +14,7 @@ Animals from the Stage Assets pack often have no embedded animation clip. Add an
 | `amplitude` | Size from 0 to 2. Default 1. |
 | `phaseMs` | Millisecond offset. Default 0. |
 
-The binder looks for wing/leg node names (`Wing`, `WingL`, `Ala`, `Leg`, …), skips child meshes once a parent limb is classified, and falls back to whole-body rock, bob or wiggle on a single mesh. Side comes from Left/Right tokens (including camelCase `WingL` / `WingR`) or the node's local X. Flap opens outward from a shoulder pivot estimated on the body-facing edge of the wing bounds, so folded CC0 birds spread and beat instead of swinging through the torso. It runs after GLB clip seeking, so a model can still play an embedded clip for the body while `life` drives secondary motion.
+The binder looks for wing/leg node names (`Wing`, `WingL`, `Ala`, `Leg`, …), skips child meshes once a parent limb is classified, and falls back to whole-body rock, bob or wiggle on a single mesh. Side comes from Left/Right tokens (including camelCase `WingL` / `WingR`) or the node's local X. Flap pivots at the shoulder (body-facing edge of the wing bounds) and oscillates around an open pose with eased strokes, short glide holds and a synced body bob: folded bird wings beat about a positive open bias so tips never cross the torso; spread insect wings rise and fall through the authored rest. Legs keep their authored origin under `hop`/`walk` so hip pivots do not slide. It runs after GLB clip seeking, so a model can still play an embedded clip for the body while `life` drives secondary motion.
 
 ```json
 {
@@ -37,7 +37,7 @@ function flap(model: SceneObject) {
 
 ## Storm / hurricane
 
-`props.storm` works in any room (village, cinematic or plain). It draws a dark cloud bowl, rotating funnel, wind-blown rain, orbiting debris and lightning light pulses. Intensity, position and radius can be keyed.
+`props.storm` works in any room (village, cinematic or plain). It draws layered volumetric-looking clouds, a swirling dusty funnel with density falloff, wind-streaked rain, branching lightning that lights the clouds, a ground dust ring, and debris that orbits then flings outward. Intensity 1 is already dramatic; the range goes to 2. Intensity, position and radius can be keyed.
 The first key holds before its start time. Later keys inherit omitted channels from the preceding sample. The vertical coordinate moves the complete storm along with its wind field.
 
 | Field | Value |
@@ -70,7 +70,7 @@ Cinematic `vfx.weather` remains for the Last Signal portal story. Prefer `storm`
 
 ## Character gaze and reactions
 
-Actors accept an optional `gaze` block. After cue poses, the head (and a little torso) aim at a world point, another object or another actor.
+Actors accept an optional `gaze` block. After cue poses, the body turns toward the target and the head/torso finish the glance with eased blends.
 
 | Field | Value |
 | --- | --- |

@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest'
 import {
   bindProceduralLife,
   classify,
-  flapOpenAngle,
+  flapStroke,
+  jointPivot,
   lifeTimeMs,
   sideOf,
+  wingStanceFromBox,
   validateProceduralLife,
   type ProceduralLife,
 } from '../src/rig/procedural-life.ts'
@@ -170,38 +172,89 @@ it('detects camelCase WingL/WingR and falls back to local X when the name is amb
   const right = foldedWing('WingR', -0.1)
   root.add(left, right)
   const binding = bindProceduralLife(root)
-  expect(binding.parts()).toEqual([
-    { name: 'WingL', side: -1, role: 'wing' },
-    { name: 'WingR', side: 1, role: 'wing' },
+  const parts = binding.parts()
+  expect(parts.map(p => ({ name: p.name, side: p.side, role: p.role, stance: p.stance }))).toEqual([
+    { name: 'WingL', side: -1, role: 'wing', stance: 'folded' },
+    { name: 'WingR', side: 1, role: 'wing', stance: 'folded' },
   ])
+  // Shoulder = body-facing edge (min X on left / max X on right), not the outer tip.
+  expect(parts[0]!.pivot[0]).toBeLessThan(0)
+  expect(parts[1]!.pivot[0]).toBeGreaterThan(0)
   binding.seek({ mode: 'flap' }, 180)
   // Mirrored flap: opposite Z signs, same magnitude.
   expect(Math.sign(left.quaternion.z || 1)).not.toBe(Math.sign(right.quaternion.z || 1))
   expect(Math.abs(left.quaternion.z)).toBeCloseTo(Math.abs(right.quaternion.z), 5)
 })
 
-it('opens folded wings outward so tips never cross the body proxy', () => {
-  expect(flapOpenAngle(0, 1)).toBeGreaterThan(0.5)
-  expect(flapOpenAngle(1000 / 2.4 / 4, 1)).toBeGreaterThan(flapOpenAngle(0, 1) - 1) // always positive open
-  for (let t = 0; t < 1000; t += 40) expect(flapOpenAngle(t / 1000, 1)).toBeGreaterThan(0.5)
+it('pivots at the shoulder and oscillates around an open pose for folded and spread wings', () => {
+  // Folded birds: always open (positive), beat around ~0.72 with glide holds — never through the torso.
+  expect(flapStroke(0, 1, 'folded')).toBeCloseTo(0.72, 5)
+  const foldedAngles = Array.from({ length: 40 }, (_, i) => flapStroke(i / 40, 1, 'folded'))
+  expect(Math.min(...foldedAngles)).toBeGreaterThan(0.2)
+  expect(Math.max(...foldedAngles)).toBeLessThan(1.25)
+  expect(Math.min(...foldedAngles)).toBeLessThan(0.72)
+  expect(Math.max(...foldedAngles)).toBeGreaterThan(0.72)
+
+  // Spread insects: signed stroke around rest so the wing rises and falls through the authored pose.
+  const spreadAngles = Array.from({ length: 40 }, (_, i) => flapStroke(i / 40, 1, 'spread'))
+  expect(Math.min(...spreadAngles)).toBeLessThan(-0.25)
+  expect(Math.max(...spreadAngles)).toBeGreaterThan(0.25)
+  expect(spreadAngles.some(a => a < 0) && spreadAngles.some(a => a > 0)).toBe(true)
+
+  const left = foldedWing('WingL', 0.1)
+  const tipX = jointPivot(left, -1, 'wing').x
+  const box = new THREE.Box3().setFromObject(left.children[0]!)
+  // Local tip is the outer (+X) edge; shoulder must be the inner edge.
+  left.updateWorldMatrix(true, true)
+  const inv = left.matrixWorld.clone().invert()
+  const local = box.clone().applyMatrix4(inv)
+  expect(tipX).toBeCloseTo(local.min.x, 5)
+  expect(tipX).toBeLessThan(local.max.x - 0.01)
+  expect(wingStanceFromBox(local)).toBe('folded')
+
+  const spread = new THREE.Group(); spread.name = 'Wing_L'; spread.position.x = 0.05
+  const flat = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.04, 0.18))
+  flat.position.set(0.12, 0.01, 0)
+  spread.add(flat)
+  expect(wingStanceFromBox(new THREE.Box3().setFromObject(flat))).toBe('spread')
 
   const root = new THREE.Group()
   const body = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.2, 0.28))
   body.name = 'Body'
-  const left = foldedWing('WingL', 0.09)
-  const right = foldedWing('WingR', -0.09)
-  root.add(body, left, right)
+  const leftWing = foldedWing('WingL', 0.09)
+  const rightWing = foldedWing('WingR', -0.09)
+  root.add(body, leftWing, rightWing)
   const binding = bindProceduralLife(root)
   const tip = new THREE.Vector3()
   for (let t = 0; t <= 2000; t += 50) {
     binding.seek({ mode: 'flap', amplitude: 1 }, t)
     root.updateWorldMatrix(true, true)
-    // Outer tip of each wing mesh: local corner away from the body.
-    tip.set(0.04, -0.12, -0.1).applyMatrix4(left.children[0]!.matrixWorld)
+    tip.set(0.04, -0.12, -0.1).applyMatrix4(leftWing.children[0]!.matrixWorld)
     expect(tip.x).toBeGreaterThan(0.02)
-    tip.set(-0.04, -0.12, -0.1).applyMatrix4(right.children[0]!.matrixWorld)
+    tip.set(-0.04, -0.12, -0.1).applyMatrix4(rightWing.children[0]!.matrixWorld)
     expect(tip.x).toBeLessThan(-0.02)
   }
+})
+
+it('keeps hop/walk leg pivots at the authored origin so hips do not slide', () => {
+  const root = new THREE.Group()
+  const leg = new THREE.Group(); leg.name = 'Leg_L'; leg.position.set(0.08, 0, 0)
+  const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.06))
+  thigh.position.set(0.01, -0.1, 0.02)
+  leg.add(thigh)
+  root.add(leg)
+  const parts = classify(root)
+  expect(parts).toHaveLength(1)
+  expect(parts[0]!.role).toBe('leg')
+  expect(parts[0]!.pivot.toArray()).toEqual([0, 0, 0])
+
+  const binding = bindProceduralLife(root)
+  const restY = leg.position.y
+  const restX = leg.position.x
+  binding.seek({ mode: 'hop', amplitude: 1 }, 120)
+  // Body lifts; leg rotates about origin without an extra mesh-edge translation.
+  expect(leg.position.x).toBeCloseTo(restX, 8)
+  expect(Math.abs(leg.position.y - restY)).toBeLessThan(1e-8)
 })
 
 function skinnedWingGlb() {

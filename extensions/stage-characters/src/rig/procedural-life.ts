@@ -17,6 +17,8 @@ export function lifeTimeMs(life: ProceduralLife, layerTimeMs: number) {
   return time * rate + phase
 }
 
+export type WingStance = 'folded' | 'spread'
+
 type Rest = { position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }
 type Part = {
   node: THREE.Object3D
@@ -25,6 +27,7 @@ type Part = {
   role: 'wing' | 'leg' | 'body'
   /** Local-space shoulder/hip pivot used when the node origin is not the joint. */
   pivot: THREE.Vector3
+  stance: WingStance
 }
 
 function sideScore(name: string, side: 'left' | 'right') {
@@ -81,15 +84,29 @@ function localBounds(node: THREE.Object3D): THREE.Box3 | undefined {
   return found ? box : undefined
 }
 
-/** Shoulder/hip = body-facing edge of the mesh when the origin is not already there. */
-function jointPivot(node: THREE.Object3D, side: -1 | 0 | 1, role: 'wing' | 'leg'): THREE.Vector3 {
+/** Insects ship wide and flat; birds often hang the wing under the joint. */
+export function wingStanceFromBox(box: THREE.Box3): WingStance {
+  const size = box.getSize(new THREE.Vector3())
+  const center = box.getCenter(new THREE.Vector3())
+  if (size.x >= size.y * 1.15 && center.y >= -size.y * 0.2) return 'spread'
+  return 'folded'
+}
+
+/**
+ * Shoulder/hip = body-facing edge of the mesh when the origin is not already there.
+ * Left wings live at +X, so the body is toward −X (box.min.x). Right wings mirror.
+ */
+export function jointPivot(node: THREE.Object3D, side: -1 | 0 | 1, role: 'wing' | 'leg'): THREE.Vector3 {
   const box = localBounds(node)
   if (!box || box.isEmpty()) return new THREE.Vector3()
   const size = box.getSize(new THREE.Vector3())
-  const towardBody = side !== 0 ? -side : (Math.abs(node.position.x) > 1e-5 ? -Math.sign(node.position.x) : -1)
-  // Left (side −1, +X) → min X; right (side +1, −X) → max X. Legs use the same hip cue.
+  // Direction in local X that points toward the body midline.
+  const towardBody = side !== 0 ? side : (Math.abs(node.position.x) > 1e-5 ? -Math.sign(node.position.x) : -1)
+  // Left (side −1, +X) → min X; right (side +1, −X) → max X.
   const x = towardBody < 0 ? box.min.x : box.max.x
-  const y = role === 'wing' ? box.max.y : THREE.MathUtils.clamp(0, box.min.y, box.max.y)
+  const y = role === 'wing'
+    ? THREE.MathUtils.clamp(0, box.min.y, box.max.y)
+    : box.max.y
   const z = (box.min.z + box.max.z) * 0.5
   const pivot = new THREE.Vector3(x, y, z)
   // Origin already near the joint — keep the authored pivot.
@@ -117,13 +134,16 @@ export function classify(root: THREE.Object3D): Part[] {
     // Parent group already drives this limb — skip child meshes like `Wing_R • Wildlife`.
     if (ancestorHasRole(node, role, driven)) return
     const side = sideOf(node.name, node.position.x)
+    const box = localBounds(node)
     driven.set(node, role)
     parts.push({
       node,
       rest: capture(node),
       side,
       role,
-      pivot: jointPivot(node, side, role),
+      // Legs keep the authored origin: hop/walk should not slide the hip via a mesh-edge pivot.
+      pivot: role === 'wing' ? jointPivot(node, side, role) : new THREE.Vector3(),
+      stance: role === 'wing' && box ? wingStanceFromBox(box) : 'folded',
     })
   })
   return parts
@@ -141,18 +161,51 @@ function applyEuler(node: THREE.Object3D, rest: Rest, euler: Vec3, pivot?: THREE
   node.position.copy(rest.position).add(delta.applyQuaternion(rest.quaternion))
 }
 
-/** Outward flap angle in radians: always opens away from the body, never through it. */
-export function flapOpenAngle(seconds: number, amplitude: number) {
-  const beat = Math.sin(seconds * TAU * 2.4)
-  // 0 = spread/open, 1 = raised. Folded rest is not revisited.
-  const raised = 0.5 + 0.5 * beat
-  return (0.55 + 0.7 * raised) * amplitude
+const smooth01 = (v: number) => {
+  const t = Math.min(1, Math.max(0, v))
+  return t * t * (3 - 2 * t)
+}
+
+/**
+ * Flap Z angle relative to rest. Positive values open/raise in the −side × angle sense.
+ * Cycle = powered strokes with eased sine, then a short glide that holds near the open pose.
+ * Spread wings (insects) oscillate through rest; folded wings (birds) keep a positive open bias.
+ */
+export function flapStroke(seconds: number, amplitude: number, stance: WingStance = 'folded') {
+  const cycle = ((seconds * 2.35) % 1 + 1) % 1
+  const powered = cycle < 0.72
+  const local = powered ? cycle / 0.72 : 0
+  // Ease through mid-stroke so the beat is not a raw sine kink.
+  const wave = powered ? Math.sin(local * TAU) * (0.65 + 0.35 * smooth01(Math.sin(local * Math.PI))) : 0
+  if (stance === 'spread') {
+    // Glide holds near the authored rest (0); powered strokes go above and below.
+    return (powered ? wave * 0.58 : Math.sin(seconds * TAU * 0.35) * 0.04) * amplitude
+  }
+  const open = 0.72
+  const beat = powered ? wave * 0.42 : Math.sin(seconds * TAU * 0.4) * 0.03
+  return (open + beat) * amplitude
+}
+
+/** Body bob synced to the powered flap stroke (positive on the down-beat). */
+export function flapBodyBob(seconds: number, amplitude: number) {
+  const cycle = ((seconds * 2.35) % 1 + 1) % 1
+  if (cycle >= 0.72) return 0.01 * amplitude
+  const local = cycle / 0.72
+  return Math.max(0, -Math.sin(local * TAU)) * 0.045 * amplitude
+}
+
+/** @deprecated Use flapStroke. Kept as an alias for older call sites. */
+export function flapOpenAngle(seconds: number, amplitude: number, stance: WingStance = 'folded') {
+  return flapStroke(seconds, amplitude, stance)
 }
 
 /** Bind once after GLB load. Seek each frame with absolute layer time. */
 export function bindProceduralLife(root: THREE.Object3D) {
   const parts = classify(root)
-  const body = { node: root, rest: capture(root), side: 0 as const, role: 'body' as const, pivot: new THREE.Vector3() }
+  const body = {
+    node: root, rest: capture(root), side: 0 as const, role: 'body' as const,
+    pivot: new THREE.Vector3(), stance: 'folded' as const,
+  }
   const channels = [...parts, body]
   const wings = parts.filter(p => p.role === 'wing')
   const legs = parts.filter(p => p.role === 'leg')
@@ -168,7 +221,10 @@ export function bindProceduralLife(root: THREE.Object3D) {
   return {
     reset,
     /** Test helper: limb nodes the binder will drive. */
-    parts: () => parts.map(p => ({ name: p.node.name, side: p.side, role: p.role })),
+    parts: () => parts.map(p => ({
+      name: p.node.name, side: p.side, role: p.role, stance: p.stance,
+      pivot: p.pivot.toArray() as Vec3,
+    })),
     seek(life: ProceduralLife | undefined, layerTimeMs: number) {
       reset()
       if (!life || life.enabled === false) {
@@ -185,16 +241,20 @@ export function bindProceduralLife(root: THREE.Object3D) {
       const seconds = lifeTimeMs(life, layerTimeMs) / 1000
       const amp = life.amplitude ?? 1
       if (life.mode === 'flap') {
+        const bob = flapBodyBob(seconds, amp)
         if (wings.length) {
-          const open = flapOpenAngle(seconds, amp)
           for (const wing of wings) {
             const side = wing.side || (wing.node.position.x >= 0 ? -1 : 1)
-            // Negative side × positive open ⇒ left (+X) rotates +Z (tip swings out), right mirrors.
-            applyEuler(wing.node, wing.rest, [0.12 * amp, 0, -side * open], wing.pivot)
+            const stroke = flapStroke(seconds, amp, wing.stance)
+            const pitch = wing.stance === 'folded' ? 0.06 * amp : Math.sin(seconds * TAU * 2.35) * 0.03 * amp
+            // Negative side × angle ⇒ left (+X) rotates +Z when angle > 0 (tip swings out).
+            applyEuler(wing.node, wing.rest, [pitch, 0, -side * stroke], wing.pivot)
           }
+          applyEuler(body.node, body.rest, [-bob * 1.8, Math.sin(seconds * TAU * 0.55) * 0.03 * amp, 0])
+          body.node.position.y = body.rest.position.y + bob
         } else {
           // Single-mesh birds: rock and pump the whole body.
-          const beat = Math.sin(seconds * TAU * 2.4)
+          const beat = Math.sin(seconds * TAU * 2.35)
           applyEuler(body.node, body.rest, [beat * 0.18 * amp, 0, Math.sin(seconds * TAU * 1.2) * 0.08 * amp])
           body.node.position.y = body.rest.position.y + Math.max(0, -beat) * 0.06 * amp
         }
@@ -205,7 +265,7 @@ export function bindProceduralLife(root: THREE.Object3D) {
         if (legs.length) {
           for (const leg of legs) {
             const side = leg.side || (legs.indexOf(leg) % 2 ? 1 : -1)
-            applyEuler(leg.node, leg.rest, [side * gait * 0.55 * amp, 0, 0], leg.pivot)
+            applyEuler(leg.node, leg.rest, [side * gait * 0.55 * amp, 0, 0])
           }
         } else {
           body.node.position.y = body.rest.position.y + Math.abs(gait) * 0.04 * amp
@@ -213,7 +273,8 @@ export function bindProceduralLife(root: THREE.Object3D) {
         }
         if (wings.length) for (const wing of wings) {
           const side = wing.side || (wing.node.position.x >= 0 ? -1 : 1)
-          applyEuler(wing.node, wing.rest, [0.15 * amp, 0, -side * (0.45 + gait * 0.08) * amp], wing.pivot)
+          const held = wing.stance === 'spread' ? 0.12 : 0.45
+          applyEuler(wing.node, wing.rest, [0.1 * amp, 0, -side * (held + gait * 0.08) * amp], wing.pivot)
         }
         return
       }
@@ -223,10 +284,12 @@ export function bindProceduralLife(root: THREE.Object3D) {
         const lift = u < 0.45 ? Math.sin((u / 0.45) * Math.PI) : 0
         body.node.position.y = body.rest.position.y + lift * 0.35 * amp
         applyEuler(body.node, body.rest, [-lift * 0.25 * amp, 0, 0])
-        if (legs.length) for (const leg of legs) applyEuler(leg.node, leg.rest, [lift * 0.9 * amp, 0, 0], leg.pivot)
+        // Legs rotate about their authored origin so hop clearance matches earlier builds.
+        if (legs.length) for (const leg of legs) applyEuler(leg.node, leg.rest, [lift * 0.9 * amp, 0, 0])
         if (wings.length) for (const wing of wings) {
           const side = wing.side || (wing.node.position.x >= 0 ? -1 : 1)
-          applyEuler(wing.node, wing.rest, [0, 0, -side * (0.4 + lift * 0.55) * amp], wing.pivot)
+          const base = wing.stance === 'spread' ? 0.1 : 0.4
+          applyEuler(wing.node, wing.rest, [0, 0, -side * (base + lift * 0.55) * amp], wing.pivot)
         }
         return
       }
@@ -238,7 +301,7 @@ export function bindProceduralLife(root: THREE.Object3D) {
           const side = part.side || (part.node.position.x >= 0 ? -1 : 1)
           applyEuler(part.node, part.rest, part.role === 'wing'
             ? [0.25 * amp + wave * 0.25 * amp, 0, -side * 0.45 * amp]
-            : [wave * side * 0.4 * amp, 0, 0], part.pivot)
+            : [wave * side * 0.4 * amp, 0, 0], part.role === 'wing' ? part.pivot : undefined)
         }
       }
       applyEuler(body.node, body.rest, [0.15 * amp, wiggle * 0.25 * amp, wave * 0.08 * amp])
