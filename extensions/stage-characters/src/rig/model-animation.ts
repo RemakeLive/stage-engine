@@ -113,12 +113,14 @@ export function bindModelAnimations({scene, animations, parser}: GLTF) {
   if (!clips.length) return
   let mixer: AnimationMixer | undefined
   let action: AnimationAction | undefined
+  let lastSample: number | undefined
   function seek(animation: ModelAnimation | undefined, time: number) {
     if (!animation?.enabled && !action) return
     const selected = animation?.enabled ? available.get(animation.clip) : undefined
     if (action && action.getClip() !== selected) {
       action.stop() // Restore all bind channels before switching or detaching.
       action = undefined
+      lastSample = undefined
     }
     if (selected && animation) {
       mixer ??= new AnimationMixer(scene)
@@ -127,9 +129,12 @@ export function bindModelAnimations({scene, animations, parser}: GLTF) {
       const t = modelTimeMs(animation, duration, time)
       // Match the float32 input accessor, including the exact frame where
       // a STEP channel changes (for example 400 ms is 0.40000000596 s).
-      action.time = t === duration ? selected.duration : Math.fround(t / 1000)
+      const sample = t === duration ? selected.duration : Math.fround(t / 1000)
+      if (sample === lastSample) return
+      action.time = sample
       // Updating at zero delta evaluates the final key without wrapping it.
       mixer.update(0)
+      lastSample = sample
     }
     // Three caches skinned bounds across poses, including for picking.
     for (const mesh of skin) {
@@ -143,6 +148,7 @@ export function bindModelAnimations({scene, animations, parser}: GLTF) {
       mixer?.stopAllAction()
       mixer?.uncacheRoot(scene)
       mixer = action = undefined
+      lastSample = undefined
     },
   }
 }

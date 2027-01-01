@@ -1,7 +1,7 @@
 import { bindMaterials, materialSlots, validateOverrides, validateTextureBudget, type MaterialOverrides } from './model-materials.ts'
 import { bindModelAnimations, modelClips, validateModelAnimation, type AnimationSource, type ModelAnimation } from './model-animation.ts'
 import * as THREE from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import type { Vec3 } from './pose.ts'
 import {sameVoxelPlan,createVoxelReveal,validateVoxelBuild,MAX_VOXEL_PIECES,type VoxelBuild,type VoxelPlan} from './voxel-composition.ts'
 
@@ -159,43 +159,108 @@ export function validateBuilds(items:SceneObject[]){
   if(total>MAX_VOXEL_PIECES)throw Error('Scene exceeds voxel piece limit')
  }
 }
-interface Entry {motion?:ReturnType<typeof bindModelAnimations>;materials?:ReturnType<typeof bindMaterials>;plan?:VoxelPlan;kind:ObjectKind; node:THREE.Object3D; glb?:string; reveal?:ReturnType<typeof createVoxelReveal>}
+// Cloning a rigid hierarchy keeps geometry, materials and textures shared, but
+// gives each placement its own transforms, morph weights and animation mixer.
+// UUID-addressed tracks and resources with node-specific disposal need a fresh parse.
+function canShare(gltf: GLTF) {
+  let safe = true
+  const targets = new Set<string>()
+  gltf.scene.traverse(node => {
+    if (node instanceof THREE.SkinnedMesh || node instanceof THREE.InstancedMesh || node instanceof THREE.Light)
+      safe = false
+    if (node.name) targets.add(node.name)
+  })
+  return safe && gltf.animations.every(clip => clip.tracks.every(track =>
+    targets.has(track.name.slice(0, track.name.lastIndexOf('.')))))
+}
+
+interface ModelOwners { count: number }
+interface Entry {
+  kind: ObjectKind
+  node: THREE.Object3D
+  glb?: string
+  owners?: ModelOwners
+  motion?: ReturnType<typeof bindModelAnimations>
+  materials?: ReturnType<typeof bindMaterials>
+  plan?: VoxelPlan
+  reveal?: ReturnType<typeof createVoxelReveal>
+}
 export function createCompositor(scene:THREE.Scene){
   const group=new THREE.Group();scene.add(group)
   const entries=new Map<string,Entry>();let disposed=false,revision=0
-  const release=(entry:Entry)=>{entry.node.removeFromParent();entry.motion?.dispose();entry.materials?.reset();disposeMeshTree(entry.node)}
+  function release(entry: Entry) {
+    entry.node.removeFromParent()
+    entry.motion?.dispose()
+    entry.materials?.reset()
+    if (!entry.owners || --entry.owners.count === 0) disposeMeshTree(entry.node)
+  }
   async function loadModels(items:SceneObject[]){
     if(disposed)throw Error('Compositor closed')
     validateHierarchy(items)
     validateBuilds(items)
     const current=++revision
     const pending=new Map<string,Entry>()
+    // Keep the parser and pristine hierarchy only for this atomic load.
+    const templates = new Map<string, { source: GLTF; owners: ModelOwners }>()
+    const seen = new Set<string>()
+    const duplicates = new Set<string>()
+    for (const item of items) {
+      if (item.kind !== 'model' || item.voxel || !item.glb) continue
+      if (seen.has(item.glb)) duplicates.add(item.glb)
+      seen.add(item.glb)
+    }
     try{
       for(const item of items)if(item.kind==='model'){
         if(!item.glb)throw Error('Model data is missing')
-        const manager=new THREE.LoadingManager().setURLModifier(url=>{if(!/^(data:|blob:)/i.test(url))throw Error('External model resource is not supported');return url})
-        const loader=new GLTFLoader(manager).register(parser=>{parser.textureLoader=new THREE.TextureLoader(manager);return {name:'stage-embedded-textures'}})
-        const {glb,id}=item
-        const plan:VoxelPlan|undefined=item.voxel ? JSON.parse(JSON.stringify(item.voxel.plan)) : undefined
-        const gltf=await loader.parseAsync(decodeGLB(glb,undefined,undefined,item.animation),'')
-        if(disposed || current!==revision || id!==item.id || glb!==item.glb || !sameVoxelPlan(plan,item.voxel?.plan)){
-          disposeMeshTree(gltf.scene);throw Error('Model load superseded')
+        const { glb, id } = item
+        const plan: VoxelPlan | undefined = item.voxel ? JSON.parse(JSON.stringify(item.voxel.plan)) : undefined
+        let shared = plan ? undefined : templates.get(glb)
+        let gltf: GLTF
+        if (shared) {
+          gltf = { ...shared.source, scene: shared.source.scene.clone() }
+        } else {
+          const manager = new THREE.LoadingManager().setURLModifier(url => {
+            if (!/^(data:|blob:)/i.test(url)) throw Error('External model resource is not supported')
+            return url
+          })
+          const loader = new GLTFLoader(manager).register(parser => {
+            parser.textureLoader = new THREE.TextureLoader(manager)
+            return { name: 'stage-embedded-textures' }
+          })
+          gltf = await loader.parseAsync(decodeGLB(glb, undefined, undefined, item.animation), '')
+          if (disposed || current !== revision || id !== item.id || glb !== item.glb || !sameVoxelPlan(plan, item.voxel?.plan)) {
+            disposeMeshTree(gltf.scene)
+            throw Error('Model load superseded')
+          }
+          gltf.scene.traverse(child => {
+            if (!(child instanceof THREE.Mesh)) return
+            if (!child.geometry.getAttribute('normal')) child.geometry.computeVertexNormals()
+            child.castShadow = child.receiveShadow = true
+          })
+          if (!plan && duplicates.has(glb) && canShare(gltf)) {
+            shared = { source: gltf, owners: { count: 0 } }
+            templates.set(glb, shared)
+            gltf = { ...gltf, scene: gltf.scene.clone() }
+          }
         }
-        gltf.scene.traverse(child=>{if(child instanceof THREE.Mesh){if(!child.geometry.getAttribute('normal'))child.geometry.computeVertexNormals();child.castShadow=true;child.receiveShadow=true}})
+        if (shared) shared.owners.count++
         const node=new THREE.Group();node.add(gltf.scene);node.userData.stageObjectId=item.id
-        let reveal:ReturnType<typeof createVoxelReveal>|undefined
+        const entry: Entry = { kind: 'model', node, glb, plan, owners: shared?.owners }
         try{
           if(plan){
-            reveal=createVoxelReveal(plan,gltf.scene)
+            entry.reveal=createVoxelReveal(plan,gltf.scene)
             gltf.scene.visible=false
-            node.add(reveal.object)
+            node.add(entry.reveal.object)
           }
-          const motion=plan?undefined:bindModelAnimations(gltf)
-          validatePlayback(item,motion?.clips??[])
-          const materials=bindMaterials(node,gltf)
-          materials.update(item.materialOverrides)
-          pending.set(id,{kind:'model',node,glb,reveal,plan,materials,motion})
-        }catch(error){disposeMeshTree(node);throw error}
+          entry.motion = plan ? undefined : bindModelAnimations(gltf)
+          validatePlayback(item, entry.motion?.clips ?? [])
+          entry.materials = bindMaterials(node, gltf)
+          entry.materials.update(item.materialOverrides)
+          pending.set(id, entry)
+        } catch (error) {
+          release(entry)
+          throw error
+        }
       }
     }catch(error){pending.forEach(release);throw error}
     // Commit only after the entire replacement is ready.

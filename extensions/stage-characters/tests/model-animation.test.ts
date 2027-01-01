@@ -1,8 +1,11 @@
 import { expect, test, vi } from 'vitest'
 import * as T from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { bindModelAnimations } from '../src/rig/model-animation.ts'
 import { fromCatalog, openProject } from '../src/project.ts'
 import {
   createCompositor,
+  decodeGLB,
   encodeGLB,
   listModelAnimations,
   type SceneObject,
@@ -263,4 +266,114 @@ test('only active scene targets with compatible accessor shapes can play', async
   c.sync([mixed],250)
   expect(wing(c.group).position.x).toBeCloseTo(1)
   c.dispose()
+})
+
+test('held and clamped poses evaluate once until the effective sample or clip changes', async () => {
+  const compositor = createCompositor(new T.Scene())
+  const update = vi.spyOn(T.AnimationMixer.prototype, 'update')
+  const animation = { ...motion, rate: 0, phaseMs: 250 }
+  const items = [{ ...base, animation }]
+  try {
+    await compositor.loadModels(items)
+    for (let i = 0; i < 60; i++) compositor.sync(items, i * 16)
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(wing(compositor.group).position.x).toBe(1)
+    Object.assign(animation, { loop: false, rate: 1, phaseMs: 0 })
+    for (let i = 0; i < 60; i++) compositor.sync(items, 1000 + i * 16)
+    expect(update).toHaveBeenCalledTimes(2)
+    expect(wing(compositor.group).position.x).toBe(4)
+    compositor.sync(items, 500)
+    animation.clip = 1
+    compositor.sync(items, 500)
+    expect(update).toHaveBeenCalledTimes(4)
+    animation.enabled = false
+    compositor.sync(items, 500)
+    animation.enabled = true
+    compositor.sync(items, 500)
+    expect(update).toHaveBeenCalledTimes(5)
+  } finally {
+    update.mockRestore()
+    compositor.dispose()
+  }
+})
+
+test('duplicate GLBs retain shared resources until the last placement retires', async () => {
+  const c = createCompositor(new T.Scene())
+  const other = { ...base, id: 'other' }
+  const items = [base, other, { ...base, id: 'different', glb: fixture(false) }]
+  await c.loadModels(items)
+  c.sync(items, 0)
+  const [first, second, different] = c.group.children.map(wing)
+  expect(first).not.toBe(second)
+  expect(first!.geometry).toBe(second!.geometry)
+  expect(first!.material).toBe(second!.material)
+  expect(first!.geometry).not.toBe(different!.geometry)
+  const release = vi.spyOn(first!.geometry, 'dispose')
+  const releaseBase = vi.spyOn(first!.material, 'dispose')
+  other.materialOverrides = { version: 1, slots: { 'material:0': { color: '#ff0000' } } }
+  c.sync(items, 0)
+  const releaseCopy = vi.spyOn(second!.material, 'dispose')
+  expect(first!.material).not.toBe(second!.material)
+  c.sync([base], 0)
+  expect(releaseCopy).toHaveBeenCalledOnce()
+  expect(release).not.toHaveBeenCalled()
+  expect(releaseBase).not.toHaveBeenCalled()
+  await expect(c.loadModels([base, { ...other, animation: { ...motion, clip: 99 } }])).rejects.toThrow()
+  c.sync([base], 0)
+  expect(wing(c.group)).toBe(first)
+  c.dispose()
+  c.dispose()
+  expect(release).toHaveBeenCalledOnce()
+  expect(releaseBase).toHaveBeenCalledOnce()
+})
+
+test('held samples retain skinned bounds and invalidate them on pose change or reset', async () => {
+  const gltf = await new GLTFLoader().parseAsync(decodeGLB(glb), '')
+  const skin = new T.SkinnedMesh()
+  gltf.scene.add(skin)
+  const binding = bindModelAnimations(gltf)!
+  const held = { ...motion, rate: 0, phaseMs: 250 }
+  binding.seek(held, 100)
+  const sphere = new T.Sphere()
+  const box = new T.Box3()
+  skin.boundingSphere = sphere
+  skin.boundingBox = box
+  binding.seek(held, 500)
+  expect(skin.boundingSphere).toBe(sphere)
+  expect(skin.boundingBox).toBe(box)
+  held.phaseMs = 500
+  binding.seek(held, 500)
+  expect(skin.boundingSphere).toBeNull()
+  expect(skin.boundingBox).toBeNull()
+  skin.boundingSphere = sphere
+  binding.seek(undefined, 500)
+  expect(skin.boundingSphere).toBeNull()
+  binding.dispose()
+})
+
+test('a superseded load releases pending shared geometry and its base texture once', async () => {
+  const compositor = createCompositor(new T.Scene())
+  const source = await new GLTFLoader().parseAsync(decodeGLB(glb), '')
+  const mesh = wing(source.scene)
+  const texture = new T.Texture()
+  mesh.material.map = texture
+  const releaseTexture = vi.spyOn(texture, 'dispose')
+  const releaseGeometry = vi.spyOn(mesh.geometry, 'dispose')
+  const loader = vi.spyOn(GLTFLoader.prototype, 'parseAsync')
+  loader.mockResolvedValueOnce(source)
+  loader.mockImplementationOnce(async () => {
+    await compositor.loadModels([])
+    return new GLTFLoader().parseAsync(decodeGLB(fixture(false)), '')
+  })
+  try {
+    await expect(compositor.loadModels([
+      base, { ...base, id: 'copy' }, { ...base, id: 'third', glb: fixture(false) },
+    ])).rejects.toThrow('superseded')
+    expect(releaseTexture).toHaveBeenCalledOnce()
+    expect(releaseGeometry).toHaveBeenCalledOnce()
+    expect(compositor.group.children).toHaveLength(0)
+  } finally {
+    loader.mockRestore()
+    compositor.dispose()
+  }
 })

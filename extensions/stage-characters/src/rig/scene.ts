@@ -110,6 +110,7 @@ export function createWorld(canvas: HTMLCanvasElement, background = '#cfe0ea') {
   const sun = new THREE.DirectionalLight('#fff3dc', 2.6)
   sun.position.set(-7, 15, 11); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048)
   Object.assign(sun.shadow.camera, { left: -17, right: 17, top: 13, bottom: -13, near: 1, far: 50 })
+  sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.bias = -.0006; sun.shadow.normalBias = .02
   const tile = document.createElement('canvas')
   tile.width = tile.height = 2
@@ -125,6 +126,76 @@ export function createWorld(canvas: HTMLCanvasElement, background = '#cfe0ea') {
     resize(width: number, height: number, ratio = 1) { renderer.setPixelRatio(ratio); renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix() },
     render() { renderer.render(scene, camera) },
     dispose() { map.dispose(); floor.geometry.dispose(); floor.material.dispose(); sun.shadow.dispose(); renderer.dispose() },
+  }
+}
+
+// Cache only the fixed directional light of a plain scene. Track actual
+// caster state after sync so in-place edits, hierarchy changes and seeks
+// cannot reuse the previous map. Dynamic environments stay on Three's path.
+function staticShadows({ sun, camera }: ReturnType<typeof createWorld>, group: THREE.Group) {
+  const shadow = sun.shadow
+  const position = new THREE.Vector3()
+  const target = new THREE.Vector3()
+  const projection = new THREE.Matrix4()
+  const size = new THREE.Vector2()
+  const casters: Array<{
+    mesh: THREE.Mesh
+    matrix: THREE.Matrix4
+    geometry: THREE.BufferGeometry
+    material: THREE.Material
+    side: THREE.Side
+    transparent: boolean
+    opacity: number
+  }> = []
+  let index = 0, dirty = true, supported = true, layers = 0
+
+  function check(node: THREE.Object3D) {
+    if (!node.castShadow || !(node instanceof THREE.Mesh)) return
+    if (node instanceof THREE.SkinnedMesh || node instanceof THREE.InstancedMesh || Array.isArray(node.material)) {
+      supported = false
+      return
+    }
+    const previous = casters[index]
+    if (!previous || previous.mesh !== node || previous.geometry !== node.geometry ||
+        previous.material !== node.material || previous.side !== node.material.side ||
+        previous.transparent !== node.material.transparent || previous.opacity !== node.material.opacity) {
+      casters[index] = {
+        mesh: node, matrix: node.matrixWorld.clone(), geometry: node.geometry,
+        material: node.material, side: node.material.side,
+        transparent: node.material.transparent, opacity: node.material.opacity,
+      }
+      dirty = true
+    } else if (!previous.matrix.equals(node.matrixWorld)) {
+      previous.matrix.copy(node.matrixWorld)
+      dirty = true
+    }
+    index++
+  }
+
+  return (objects: SceneObject[]) => {
+    if (objects.some(item => item.animation?.enabled || item.voxel)) {
+      shadow.autoUpdate = true
+      casters.length = 0
+      return
+    }
+    dirty = shadow.autoUpdate || !shadow.map || !position.equals(sun.position) ||
+      !target.equals(sun.target.position) || !projection.equals(shadow.camera.projectionMatrix) ||
+      !size.equals(shadow.mapSize) || layers !== camera.layers.mask
+    supported = true
+    index = 0
+    group.updateMatrixWorld()
+    group.traverseVisible(check)
+    if (index !== casters.length) dirty = true
+    casters.length = index
+    shadow.autoUpdate = !supported
+    if (dirty) {
+      shadow.needsUpdate = true
+      position.copy(sun.position)
+      target.copy(sun.target.position)
+      projection.copy(shadow.camera.projectionMatrix)
+      size.copy(shadow.mapSize)
+      layers = camera.layers.mask
+    }
   }
 }
 
@@ -190,6 +261,8 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
     })
     if (outdoors) owned.push(outdoors.dispose)
     for (const { actor, character } of cast) character.object.userData.stageObjectId = actor.id
+    const updateShadows = !cast.length && !environment && !terrain && !outdoors && !shaderPack && renderStyle !== 'voxel'
+      ? staticShadows(world, primitives.group) : undefined
     const raycaster = new THREE.Raycaster()
     const views: SkeletonView[] = []
     if (skeleton) for (const { character } of cast) { const view = new SkeletonView(character); views.push(view); owned.push(() => view.dispose()) }
@@ -242,6 +315,7 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
           if(fog){fog.color.set(look.fogColor);fog.near=look.fogNear;fog.far=Math.max(look.fogNear+.1,look.fogFar)}
         }
         primitives.sync(objects,time)
+        updateShadows?.(objects)
         if(renderStyle==='voxel'){applyVoxelStyle(world.scene);world.renderer.shadowMap.type=THREE.PCFShadowMap;world.renderer.toneMapping=THREE.ACESFilmicToneMapping}
         if (!cinematic && renderStyle!=='voxel') world.renderer.toneMapping = lighting?.exposure === undefined || lighting.exposure === 1 ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping
         world.renderer.toneMappingExposure = lighting?.exposure ?? 1

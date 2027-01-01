@@ -124,6 +124,21 @@ export function createOutdoorPass(world: World, config: Outdoors, surface: (ref:
   const rain = precipitation(uniforms.envWind)
   scene.add(sky, rain.lines)
   let mirror: ReturnType<typeof mirrorPass> | undefined
+  const frustum = new T.Frustum()
+  const viewProjection = new T.Matrix4()
+  function inView(meshes: T.Mesh[]) {
+    // The main render has yet to update camera and scene matrices for this seek.
+    camera.updateMatrixWorld()
+    viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    frustum.setFromProjectionMatrix(viewProjection)
+    return meshes.some(mesh => {
+      if (!visible(mesh) || !mesh.layers.test(camera.layers)) return false
+      // Deformed bounds may still describe the previous pose.
+      if (!mesh.frustumCulled || mesh instanceof T.SkinnedMesh || mesh.morphTargetInfluences) return true
+      mesh.updateWorldMatrix(true, false)
+      return frustum.intersectsObject(mesh)
+    })
+  }
   const point = new T.Vector3(),
     up = new T.Vector3(),
     normalMatrix = new T.Matrix3()
@@ -180,19 +195,20 @@ export function createOutdoorPass(world: World, config: Outdoors, surface: (ref:
     try {
       hide(dome)
       if (water && lake && visible(lake.root)) {
-        hide(lake)
         uniforms.envReflect.value = water.reflectivity
         uniforms.envRipples.value = water.ripples
         uniforms.envPlanar.value = 0
         lake.root.updateWorldMatrix(true, false)
         const height = point.set(0, water.level, 0).applyMatrix4(lake.root.matrixWorld).y
         up.set(0, 1, 0).applyNormalMatrix(normalMatrix.getNormalMatrix(lake.root.matrixWorld))
-        if (
+        const reflect =
           water.reflection === 'planar' &&
           water.reflectivity > 0 &&
           up.y > 0.99999 &&
-          camera.position.y > height + 0.01
-        ) {
+          camera.position.y > height + 0.01 &&
+          inView(lake.meshes)
+        hide(lake)
+        if (reflect) {
           mirror ??= mirrorPass()
           mirror.render(world, height, uniforms.envMirror.value)
           uniforms.envImage.value = mirror.target.texture
