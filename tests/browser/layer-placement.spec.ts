@@ -151,9 +151,9 @@ for (const [project, scene, layerId] of [['engine', 'engine', 'motor'], ['yoru',
     })
     await page.evaluate(() => {
       const post = Worker.prototype.postMessage
-      Worker.prototype.postMessage = function (message, options = {}) {
+      Worker.prototype.postMessage = function (message, ...args) {
         if (message?.document && message.id !== undefined) (window as any).compiled = true
-        return post.call(this, message, options)
+        return Reflect.apply(post, this, [message, ...args])
       }
     })
     await page.keyboard.down('Alt')
