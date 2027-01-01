@@ -1,4 +1,4 @@
-import { revealPose, type Reveal } from './reveal.ts'
+import { revealPose, type ObjectTransform, type Reveal } from './reveal.ts'
 import { primitiveBatches } from './primitive-batches.ts'
 import { checkObjectBudget, MAX_COMPLEX_OBJECTS, MAX_PARTICLES, ObjectBudgetError } from '../object-budget.ts'
 import { bindMaterials, materialSlots, validateOverrides, validateTextureBudget, type MaterialOverrides } from './model-materials.ts'
@@ -9,7 +9,7 @@ import type { Vec3 } from './pose.ts'
 import {sameVoxelPlan,createVoxelReveal,validateVoxelBuild,MAX_VOXEL_PIECES,type VoxelBuild,type VoxelPlan} from './voxel-composition.ts'
 
 export type ObjectKind = 'group' | 'box' | 'sphere' | 'cylinder' | 'cone' | 'plane' | 'torus' | 'light' | 'model' | 'particles'
-export interface ObjectTransform { position: Vec3; rotation: Vec3; scale: Vec3 }
+export type { ObjectTransform } from './reveal.ts'
 export interface TransformKey extends ObjectTransform { at: number; interpolation?: 'linear' | 'smooth' | 'hold' }
 export interface SurfaceMaterial { roughness?: number; metalness?: number; emissive?: string; emissiveIntensity?: number; opacity?: number }
 export interface SceneObject {

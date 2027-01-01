@@ -1,4 +1,6 @@
-import type { ObjectTransform } from './compositor.ts'
+// Keep this module usable by Studio without the optional renderer installed.
+type Vec3 = [number, number, number]
+export interface ObjectTransform { position: Vec3; rotation: Vec3; scale: Vec3 }
 
 // Times are absolute layer milliseconds. An exit before entry wraps across
 // the layer boundary. No timers, playback direction or accumulated state.
