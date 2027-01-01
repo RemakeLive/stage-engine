@@ -351,3 +351,19 @@ test('model sharing caps concurrent reads, preserves indices and reports aggrega
     expect(progress.at(-1)).toBe(transferBytes(entry))
   }
 })
+
+test('optional display hints are bounded independently of immutable file validation', () => {
+  const dimensions = { width: 1234, height: 800 }
+  const tag = { id: 'paper', en: 'Paper', es: 'Papel' }
+  const parse = (hints: object) => parseDirectory({ ...index, projects: [{ ...row, ...hints }] }).projects[0]
+  expect(parse({})).toEqual(row)
+  expect(parse({ tags: [tag], dimensions })).toEqual({ ...row, tags: [tag], dimensions })
+  for (const tags of [null, {}, [null], [tag, tag], [{ ...tag, id: '../path' }], [{ ...tag, es: ' ' }],
+    [{ ...tag, en: 'x'.repeat(41) }], Array.from({ length: 13 }, (_, i) => ({ ...tag, id: 't' + i }))]) {
+    expect(parse({ tags, dimensions })).toEqual({ ...row, dimensions })
+  }
+  for (const bad of [null, { width: 1 }, { width: 0, height: 1 }, { width: 2, height: 16385 }]) {
+    expect(parse({ dimensions: bad, tags: [tag] })).toEqual({ ...row, tags: [tag] })
+  }
+  expect(() => parse({ tags: [tag], file: 'unknown' })).toThrow()
+})

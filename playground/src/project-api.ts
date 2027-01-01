@@ -4,6 +4,11 @@ const base = 'https://remakelive.github.io/stage-assets/api/'
 const root = base + 'v2/'
 const MiB = 1024 * 1024
 type Labels = Readonly<Record<'en' | 'es', string>>
+export type ProjectTag = Labels & { readonly id: string }
+interface ProjectMetadata {
+  readonly tags?: readonly ProjectTag[]
+  readonly dimensions?: { readonly width: number; readonly height: number }
+}
 interface FileEntry {
   readonly id: string
   readonly title: Labels
@@ -14,7 +19,7 @@ interface FileEntry {
   readonly encoding: 'gzip'
   readonly sha256: string
 }
-export interface Project extends FileEntry {
+export interface Project extends FileEntry, ProjectMetadata {
   readonly editor: 'stage-3d'
   readonly format?: 'models-v2'
   readonly credits?: unknown
@@ -25,7 +30,7 @@ export interface Project extends FileEntry {
   readonly description: Labels
   readonly duration: number
 }
-export interface Example extends FileEntry {
+export interface Example extends FileEntry, ProjectMetadata {
   readonly editor: 'stage-2d'
   readonly description: Labels
   readonly category: Labels
@@ -112,6 +117,23 @@ function validate(item: Entry, block = !('editor' in item)) {
   }
 }
 
+// Optional display hints can roll out independently of the project files.
+// Drop a malformed field without weakening validation of loadable content.
+function displayFields(item: Example | Project) {
+  const { tags, dimensions, ...project } = item
+  const result: Example | Project = project
+  const ids = new Set<string>()
+  if (Array.isArray(tags) && tags.length > 0 && tags.length <= 12 && tags.every((tag: ProjectTag) => {
+    if (!labels(tag) || !validId(tag.id) || tag.id.length > 32 || ids.has(tag.id)) return false
+    ids.add(tag.id)
+    return [tag.en, tag.es].every(s => s.length <= 40 && s === s.trim() && !/[\x00-\x1f\x7f]/.test(s))
+  })) Object.assign(result, { tags: tags.map(({ id, en, es }) => ({ id, en, es })) })
+  if (dimensions && [dimensions.width, dimensions.height].every(n => Number.isFinite(n) && n >= 1 && n <= 16384)) {
+    Object.assign(result, { dimensions: { width: dimensions.width, height: dimensions.height } })
+  }
+  return result
+}
+
 export function parseDirectory(input: unknown): Directory {
   const data = input as Directory
   check(data?.version === 2 && (data.tours === undefined || data.tours === 'tours.json'))
@@ -128,7 +150,7 @@ export function parseDirectory(input: unknown): Directory {
       }
     }
   }
-  return data
+  return { ...data, projects: data.projects.map(displayFields) }
 }
 export function parseCatalog(input: unknown) {
   return parseDirectory(input).projects.filter((item): item is Project => item.editor === 'stage-3d')
