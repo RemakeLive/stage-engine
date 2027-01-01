@@ -77,6 +77,15 @@ it('looks straight ahead along the actor’s rotated positive Z axis', () => {
   }
 })
 
+it('looks at the world pose of a parented object', () => {
+  const actor = { id: 'hero', gaze: { target: { object: 'marker' } } }
+  const objects = [
+    { id: 'mount', kind: 'group' as const, position: [10, 2, -1] as [number, number, number] },
+    { id: 'marker', parent: 'mount', kind: 'sphere' as const, position: [1, 0, 0] as [number, number, number] },
+  ]
+  expect(sampleGaze(actor, 0, [actor], objects).target).toEqual([11, 2, -1])
+})
+
 it('tracks the simulated pose of a falling body', () => {
   const actor = { id: 'hero', gaze: { target: { object: 'crate' } } }
   const objects = [{ id: 'crate', kind: 'box' as const, position: [0, 4, 0] as [number, number, number], physics: { body: 'dynamic' as const } }]

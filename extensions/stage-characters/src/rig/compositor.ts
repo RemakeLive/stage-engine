@@ -41,6 +41,43 @@ export function sampleObject(item: SceneObject,time:number): ObjectTransform {
   return {position:mix(a.position,b.position),rotation:mix(a.rotation,b.rotation),scale:mix(a.scale,b.scale)}
 }
 
+const worldEuler = new THREE.Euler(), worldPosition = new THREE.Vector3(), worldQuaternion = new THREE.Quaternion(), worldScale = new THREE.Vector3()
+function localMatrix(transform: ObjectTransform) {
+  const rad = Math.PI / 180
+  worldEuler.set(transform.rotation[0] * rad, transform.rotation[1] * rad, transform.rotation[2] * rad, 'XYZ')
+  return new THREE.Matrix4().compose(
+    new THREE.Vector3(...transform.position),
+    new THREE.Quaternion().setFromEuler(worldEuler),
+    new THREE.Vector3(...transform.scale),
+  )
+}
+
+/** Compose parent groups so gaze and other world-space queries match the rendered pose. */
+export function sampleWorldObject(item: SceneObject, items: SceneObject[], time: number, local?: ObjectTransform): ObjectTransform {
+  const byId = new Map(items.map(row => [row.id, row]))
+  const chain: SceneObject[] = []
+  let cursor: SceneObject | undefined = item
+  const seen = new Set<string>()
+  while (cursor && !seen.has(cursor.id)) {
+    seen.add(cursor.id)
+    chain.push(cursor)
+    cursor = cursor.parent ? byId.get(cursor.parent) : undefined
+  }
+  const matrix = new THREE.Matrix4()
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const node = chain[i]!
+    matrix.multiply(localMatrix(node === item && local ? local : sampleObject(node, time)))
+  }
+  matrix.decompose(worldPosition, worldQuaternion, worldScale)
+  worldEuler.setFromQuaternion(worldQuaternion, 'XYZ')
+  const deg = 180 / Math.PI
+  return {
+    position: [worldPosition.x, worldPosition.y, worldPosition.z],
+    rotation: [worldEuler.x * deg, worldEuler.y * deg, worldEuler.z * deg],
+    scale: [worldScale.x, worldScale.y, worldScale.z],
+  }
+}
+
 /** Validate parent references before graph mutation. Only groups may parent nodes. */
 export function validateHierarchy(objects: SceneObject[]) {
   checkObjectBudget(objects)

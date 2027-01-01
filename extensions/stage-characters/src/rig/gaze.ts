@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { Frame, Vec3 } from './pose.ts'
 import { toAngles, toQuaternion } from './pose.ts'
-import { sampleObject, type SceneObject } from './compositor.ts'
+import { sampleObject, sampleWorldObject, type SceneObject } from './compositor.ts'
 
 /** Head (and soft eye) tracking toward a world point or another scene object/actor. */
 export interface GazeTarget {
@@ -116,7 +116,9 @@ function resolveTarget(
   if (target.object) {
     const item = objects.find(o => o.id === target.object)
     if (!item) return undefined
-    return poses?.get(item.id)?.position ?? sampleObject(item, time).position
+    const simulated = poses?.get(item.id)
+    const local = simulated ? { ...sampleObject(item, time), position: [...simulated.position] as Vec3 } : undefined
+    return sampleWorldObject(item, objects, time, local).position
   }
   if (target.actor) {
     if (target.actor === self.id) return undefined

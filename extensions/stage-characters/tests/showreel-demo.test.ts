@@ -5,6 +5,7 @@ import { showreelDemo } from '../src/showreel-demo.ts'
 import { createPhysicsWorld } from '../src/rig/physics.ts'
 import { sampleStorm } from '../src/rig/storm.ts'
 import { sampleGaze } from '../src/rig/gaze.ts'
+import { validateNativeProps } from '../src/native-validation.ts'
 
 describe('showreel demo', () => {
   it('validates the combined storm, gaze, life and physics project', () => {
@@ -31,5 +32,6 @@ describe('showreel demo', () => {
     const after = physics.sample(project.props.objects ?? [], 2500).get('plank')!
     expect(after.position).not.toEqual(before.position)
     expect(physics.sample(project.props.objects ?? [], 2500).get('plank')!.position).toEqual(after.position)
+    expect(validateNativeProps(props, 8000)).toBe(props)
   })
 })

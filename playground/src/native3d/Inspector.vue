@@ -103,6 +103,8 @@ function patch(changes: Partial<Item>) {
   if (!updated.name) delete updated.name
   if (!updated.animation) delete updated.animation
   if (!updated.materialOverrides) delete updated.materialOverrides
+  if (!updated.life) delete updated.life
+  if (!updated.physics) delete updated.physics
   emit('edit', replace(props.model, updated))
 }
 const reveal = computed(() => item.value?.reveal)
@@ -289,7 +291,46 @@ function onEnter(event: KeyboardEvent) {
         :overrides="item.materialOverrides" @change="patch({ materialOverrides: $event })" />
       <p v-else class="hint">{{ l('Cargando materiales…', 'Loading materials…') }}</p>
     </fieldset>
-    <details v-else-if="item && item.kind !== 'group'" open>
+    <details v-if="item?.kind === 'model' && !('voxel' in item)" open>
+      <summary><ChevronDown /><h3>{{ l('Vida procedural', 'Procedural life') }}</h3></summary>
+      <label class="prop-row">{{ l('Modo', 'Mode') }}
+        <select :aria-label="l('Modo', 'Mode')" :disabled="disabled" :value="item.life?.mode ?? ''"
+          @change="patch({ life: ($event.target as HTMLSelectElement).value
+            ? { mode: ($event.target as HTMLSelectElement).value as NonNullable<Item['life']>['mode'], enabled: true, rate: item.life?.rate ?? 1, amplitude: item.life?.amplitude ?? 1, phaseMs: item.life?.phaseMs ?? 0 }
+            : undefined })">
+          <option value="">{{ l('Ninguno', 'None') }}</option>
+          <option value="flap">flap</option><option value="walk">walk</option>
+          <option value="hop">hop</option><option value="swim">swim</option>
+        </select>
+      </label>
+      <label v-if="item.life" class="prop-row">{{ l('Velocidad', 'Rate') }}
+        <input type="number" min="-8" max="8" step=".05" :disabled="disabled" :value="item.life.rate ?? 1"
+          @change="numeric($event, item.life.rate ?? 1, rate => patch({ life: { ...item!.life!, rate } }))">
+      </label>
+      <label v-if="item.life" class="prop-row">{{ l('Amplitud', 'Amplitude') }}
+        <input type="number" min="0" max="2" step=".05" :disabled="disabled" :value="item.life.amplitude ?? 1"
+          @change="numeric($event, item.life.amplitude ?? 1, amplitude => patch({ life: { ...item!.life!, amplitude } }))">
+      </label>
+    </details>
+    <details v-if="item && item.kind !== 'group' && item.kind !== 'light' && item.kind !== 'particles'" open>
+      <summary><ChevronDown /><h3>{{ l('Física', 'Physics') }}</h3></summary>
+      <label class="prop-row">{{ l('Cuerpo', 'Body') }}
+        <select :aria-label="l('Cuerpo', 'Body')" :disabled="disabled || !!item.parent" :value="item.physics?.body ?? ''"
+          @change="patch({ physics: ($event.target as HTMLSelectElement).value
+            ? { body: ($event.target as HTMLSelectElement).value as 'static' | 'dynamic', mass: item.physics?.mass ?? 1 }
+            : undefined })">
+          <option value="">{{ l('Ninguno', 'None') }}</option>
+          <option value="static">{{ l('Estático', 'Static') }}</option>
+          <option value="dynamic">{{ l('Dinámico', 'Dynamic') }}</option>
+        </select>
+      </label>
+      <label v-if="item.physics?.body === 'dynamic'" class="prop-row">{{ l('Masa', 'Mass') }}
+        <input type="number" min=".01" max="1000" step=".05" :disabled="disabled" :value="item.physics.mass ?? 1"
+          @change="numeric($event, item.physics.mass ?? 1, mass => patch({ physics: { ...item!.physics!, mass } }))">
+      </label>
+      <p v-if="item.parent" class="hint">{{ l('Quita el grupo padre antes de activar la física.', 'Remove the parent group before enabling physics.') }}</p>
+    </details>
+    <details v-if="item && item.kind !== 'group' && item.kind !== 'model'" open>
       <summary><ChevronDown /><h3>{{ item.kind === 'light' ? l('Luz puntual', 'Point light') : l('Material', 'Material') }}</h3></summary>
       <label class="prop-row">{{ l('Color', 'Color') }}<input type="color" :disabled="disabled" :value="item.color ?? (item.kind === 'light' ? '#ffffff' : '#d6c7ad')" @change="patch({ color: ($event.target as HTMLInputElement).value })"></label>
       <label v-if="item.kind === 'light'" class="prop-row">{{ l('Intensidad', 'Intensity') }}
@@ -321,6 +362,40 @@ function onEnter(event: KeyboardEvent) {
         <input type="number" :min="m.min" max="2" step=".05" :value="model.lighting[m.name] ?? 1" :disabled="disabled"
           @change="numeric($event, model.lighting[m.name] ?? 1, n => emit('edit', { ...model, lighting: { ...model.lighting, [m.name]: n } }))">
       </label>
+      <label class="prop-row"><span>{{ l('Activar tormenta', 'Enable storm') }}</span>
+        <input type="checkbox" :aria-label="l('Activar tormenta', 'Enable storm')" :disabled="disabled" :checked="!!model.storm"
+          @change="emit('edit', ($event.target as HTMLInputElement).checked
+            ? { ...model, storm: { intensity: 1, position: [0, 0, 0], radius: 18, seed: 1 } }
+            : (({ storm, ...rest }) => rest)(model))">
+      </label>
+      <template v-if="model.storm">
+        <label class="prop-row">{{ l('Intensidad', 'Intensity') }}
+          <input type="number" min="0" max="2" step=".05" :disabled="disabled" :value="model.storm.intensity ?? 1"
+            @change="numeric($event, model.storm.intensity ?? 1, intensity => emit('edit', { ...model, storm: { ...model.storm, intensity } }))">
+        </label>
+        <label class="prop-row">{{ l('Radio', 'Radius') }}
+          <input type="number" min="1" max="500" step="1" :disabled="disabled" :value="model.storm.radius ?? 18"
+            @change="numeric($event, model.storm.radius ?? 18, radius => emit('edit', { ...model, storm: { ...model.storm, radius } }))">
+        </label>
+        <label class="prop-row">{{ l('Semilla', 'Seed') }}
+          <input type="number" min="0" max="1000000000" step="1" :disabled="disabled" :value="model.storm.seed ?? 1"
+            @change="numeric($event, model.storm.seed ?? 1, seed => emit('edit', { ...model, storm: { ...model.storm, seed: Math.round(seed) } }))">
+        </label>
+        <fieldset>
+          <legend>{{ l('Posición de la tormenta', 'Storm position') }}</legend>
+          <div class="coordinates">
+            <label v-for="(name, i) in axes" :key="'storm-' + name">
+              <span>{{ name }}</span>
+              <input type="number" min="-500" max="500" step=".25" :disabled="disabled" :value="pretty((model.storm.position ?? [0, 0, 0])[i]!)"
+                @change="numeric($event, (model.storm.position ?? [0, 0, 0])[i]!, n => {
+                  const position = [...(model.storm?.position ?? [0, 0, 0])] as Vec3
+                  position[i] = n
+                  emit('edit', { ...model, storm: { ...model.storm, position } })
+                })">
+            </label>
+          </div>
+        </fieldset>
+      </template>
       <fieldset v-if="readSlots && model.environment !== 'cinematic'" :disabled="disabled">
         <OutdoorInspector :objects="model.objects" :settings="model.atmosphere?.outdoors"
           :read-slots="readSlots" :reveal-water="revealWater" @change="emit('edit', editOutdoors(model, $event))" />

@@ -75,7 +75,7 @@ Actors accept an optional `gaze` block. After cue poses, the head (and a little 
 | Field | Value |
 | --- | --- |
 | `target.point` | World `[x,y,z]` |
-| `target.object` | Scene object id |
+| `target.object` | Scene object id. Uses the world pose, including parent groups and simulated physics. |
 | `target.actor` | Other actor id (chest height) |
 | `strength` | 0–1 blend. Default 1. |
 | `keys` | Optional timed overrides |
