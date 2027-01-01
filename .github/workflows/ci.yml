@@ -69,3 +69,4 @@ jobs:
       - run: bun run setup:catalog-tests
       - run: node scripts/check-catalog.mjs .tmp/catalog/dist/api
       - run: node extensions/stage-characters/scripts/check-materials.mjs
+      - run: node extensions/stage-characters/scripts/check-model-animation.mjs
