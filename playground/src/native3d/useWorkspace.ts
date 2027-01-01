@@ -28,13 +28,19 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
   const active = computed(() => requested.value && !!model.value)
   const start = computed(() => layer.value?.start ?? 0)
   const now = computed(() => state.value?.active.findLast(item => item.scene === selection.scene)?.time)
-  const time = computed(() => Math.max(0, Math.round((now.value ?? 0) - start.value)))
   // The exact closing frame belongs to the scene, but a trimmed layer's end
   // stays exclusive even when the playhead reaches the end of the scene.
   function inLayer(t: number) {
     const end = layer.value?.end
-    return t >= start.value && (end === undefined || t < end || (t === end && end === scene.value?.duration))
+    return t >= start.value && t <= (scene.value?.duration ?? Infinity)
+      && (end === undefined || t < end || (t === end && end === scene.value?.duration))
   }
+  const time = computed(() => {
+    const elapsed = Math.max(0, (now.value ?? 0) - start.value)
+    const rounded = Math.round(elapsed)
+    // Fractional playback times can round up into an excluded clip endpoint.
+    return inLayer(start.value + rounded) ? rounded : Math.floor(elapsed)
+  })
   const outside = computed(() => now.value === undefined || !inLayer(now.value))
   const isLocked = computed(() => !!key.value && locked.has(key.value))
   const playing = computed(() => !!state.value?.playing && !state.value.ended)

@@ -189,6 +189,10 @@ async function desktop() {
   }
   await button(page, 'Go to start').click()
   await expect(timeline(page)).toHaveValue('500')
+  await page.evaluate(() => window.stageControl.execute('seek', { scene: 'main', time: 3499.75 }))
+  await surface.press('k')
+  await expect(button(page, 'Box · 3499 ms')).toHaveCount(1)
+  await button(page, 'Undo').click()
   await timeline(page).fill('1500')
   await page.locator('[data-node="group"]').click()
   await expect(page.getByLabel('Rotation (°) Y', { exact: true })).toHaveValue('90')
