@@ -1,15 +1,15 @@
 # Animate sky and water
 
-Use the optional [Stage 3D editor](./project-api.md#build-and-check-the-site) at `/stage-3d/`. Open a project, select **World** and check **Animated outdoors**. Drag the playhead to move the sun and clouds. Adjust the existing sky, horizon and sun colors with atmosphere keys. Increase **Rain** to add streaks, more cloud cover and softer daylight.
+Open a [3D project in Studio](./project-api.md#try-a-project), select **Lighting** in the scene tree and check **Animated outdoors**. Drag the playhead to move the sun and clouds. Increase **Rain** to add streaks, more cloud cover and softer daylight.
 
-These controls belong to the full Stage 3D editor. The main Studio viewport handles a smaller set of primitives. The cinematic room uses its own lighting.
+The [standalone editor](https://remakelive.github.io/stage-engine/stage-3d/) has the same panel under **World** and offers atmosphere keys for the sky, horizon and sun colors. The cinematic room uses its own lighting.
 
 ## Turn a GLB into a reflecting surface
 
 1. Select a **Water model** and **Water material**. Pick a horizontal mesh with an explicit metallic-roughness material. Every primitive using that slot in this instance gets the effect. [Material edits](./model-materials.md), textures, vertex colors and transparency remain in use.
 2. Start with **Sky** reflections. For reflected scenery, choose **Planar** and set **Water level (local Y)** to the authored surface height relative to the Stage model origin. Moving the model or a parent moves the plane. This setting controls the reflection plane only.
 3. If a model already contains a painted sky, select **Sky dome model** and **Sky dome material**. This hides just that material, including unlit domes. Clear the binding to restore it.
-4. Choose **Export Stage** for editable JSON. Reopen the file and use **Export HTML** to play it offline. Turning off **Animated outdoors** removes its settings. **Undo** restores them.
+4. Choose **Project → Save as JSON** in Studio or **Export Stage** in the standalone editor. Reopen the file and use **Export HTML** to play it offline. Turning off **Animated outdoors** removes its settings. **Undo** restores them.
 
 For the current [Hanami Pond](./hanami.md) geometry, try the planting model with **Jade pond** at 11 seconds. Set local Y to `0.965753`, ripples to `0.62` and reflectivity to `0.97`. For [Costa](./costa.md), use **Turquoise bay** at `0.04348` and hide **Harbor sky** on the same model. Aim a camera from `[-19, 4.3, 13]` toward `[2, 0.5, 24]` with a 52° field of view during the first four seconds. Try azimuth 115°, elevation 9° and travel 22°. Recheck material indices and heights if the GLBs change. The catalog projects need explicit settings to enable this effect.
 

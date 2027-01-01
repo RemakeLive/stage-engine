@@ -12,7 +12,7 @@ import { clearAssetCache } from './native-assets.ts'
 import { liveScene, refreshScene } from './native-scene.ts'
 
 export { validateNativeProps }
-export { encodeNativeGLB as encodeGLB } from './native-assets.ts'
+export { encodeNativeGLB as encodeGLB, outdoorSlots } from './native-assets.ts'
 export const presetNames = Object.keys(presets)
 type Show = Awaited<ReturnType<typeof createShow>>
 

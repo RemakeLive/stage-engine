@@ -1,44 +1,8 @@
 import { decodeGLB, type SceneObject } from './compositor.ts'
 import { surfaceIndices, type MaterialId } from './model-materials.ts'
 
-export interface SurfaceBinding {
-  object: string
-  material: MaterialId
-}
-export interface WaterSurface extends SurfaceBinding {
-  /** Height in the Stage model's local coordinates, before parent transforms. */
-  level: number
-  ripples: number
-  reflectivity: number
-  reflection: 'sky' | 'planar'
-}
-export interface Outdoors {
-  version: 1
-  cycleMs: number
-  /** Clockwise from -Z. Travel is the maximum excursion on either side, in degrees. */
-  azimuth: number
-  elevation: number
-  travel: number
-  clouds: number
-  wind: number
-  rain: number
-  water?: WaterSurface
-  /** Optional baked dome to suppress while the dynamic sky is active. */
-  dome?: SurfaceBinding
-}
-
-export function outdoorDefaults(): Outdoors {
-  return {
-    version: 1,
-    cycleMs: 20000,
-    azimuth: 315,
-    elevation: 35,
-    travel: 12,
-    clouds: 0.4,
-    wind: 0.45,
-    rain: 0,
-  }
-}
+import type { OutdoorSlot, Outdoors, SurfaceBinding } from './outdoor-data.ts'
+export { outdoorDefaults, type OutdoorSlot, type Outdoors, type SurfaceBinding, type WaterSurface } from './outdoor-data.ts'
 
 export function outdoorSlots(encoded: string) {
   const bytes = decodeGLB(encoded)
@@ -46,6 +10,10 @@ export function outdoorSlots(encoded: string) {
   const doc = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, length))) as Parameters<
     typeof surfaceIndices
   >[0]
+  return outdoorSlotsFromDocument(doc)
+}
+
+export function outdoorSlotsFromDocument(doc: Parameters<typeof surfaceIndices>[0]): OutdoorSlot[] {
   return surfaceIndices(doc).flatMap((index) => {
     const material = doc.materials?.[index]
     if (!material) return []
@@ -74,7 +42,7 @@ function range(n: number, min = 0, max = 1) {
   check(Number.isFinite(n) && n >= min && n <= max)
 }
 
-export function validateOutdoors(data: Outdoors, objects: SceneObject[]) {
+export function validateOutdoors(data: Outdoors, objects: SceneObject[], slotsOf = outdoorSlots) {
   fields(data, [
     'version',
     'cycleMs',
@@ -95,11 +63,11 @@ export function validateOutdoors(data: Outdoors, objects: SceneObject[]) {
   range(data.clouds)
   range(data.wind)
   range(data.rain)
-  const models = new Map<string, ReturnType<typeof outdoorSlots>>()
+  const models = new Map<string, OutdoorSlot[]>()
   function surface(ref: SurfaceBinding) {
     const model = objects.find((o) => o.id === ref.object)
     check(model?.kind === 'model' && !model.voxel && model.glb)
-    if (!models.has(model.id)) models.set(model.id, outdoorSlots(model.glb))
+    if (!models.has(model.id)) models.set(model.id, slotsOf(model.glb))
     const material = models.get(model.id)!.find((s) => s.id === ref.material)
     check(material)
     return material

@@ -67,7 +67,7 @@ try {
   await mobile()
   await page.close()
   assert.deepEqual(errors, [])
-  console.log('Native GLB clips, materials, actors, keys, mobile and offline export passed')
+  console.log('Native GLB clips, materials, actors, keys, outdoors, mobile and offline export passed')
 } catch (error) {
   if (page && !page.isClosed()) {
     await page.screenshot({ path: out + 'failure.png' })
@@ -283,6 +283,43 @@ async function studio() {
   await button('Undo').click()
   await expect.poll(snapshot).toEqual(saved)
   await download('Export HTML', 'scene.html')
+
+  // Exercise the shared outdoor controls with real GLB material indices.
+  // No separate editor or secondary undo stack may be involved.
+  await page.locator('[data-node="@world"]').click()
+  await field('Animated outdoors').check()
+  await input('Rain', .25)
+  await field('Water model').selectOption('model')
+  await field('Water material').selectOption('material:0')
+  await field('Reflections').selectOption('planar')
+  await input('Water level (local Y)', .65)
+  await field('Sky dome model').selectOption('model')
+  await field('Sky dome material').selectOption('material:1')
+  await expect.poll(async () => (await props()).atmosphere?.outdoors?.dome?.material).toBe('material:1')
+  const weather = await snapshot()
+  const outdoors = layer(weather).props.atmosphere.outdoors
+  assert.equal(outdoors.rain, .25)
+  assert.equal(outdoors.water.level, .65)
+  assert.equal(outdoors.water.reflection, 'planar')
+  await page.locator('[data-node="model"]').click()
+  await button('Delete object').click()
+  await expect.poll(async () => (await props()).objects.length).toBe(2)
+  const cleaned = (await props()).atmosphere.outdoors
+  assert.equal(cleaned.water, undefined)
+  assert.equal(cleaned.dome, undefined)
+  await button('Undo').click()
+  await expect.poll(snapshot).toEqual(weather)
+  await button('Project').click()
+  await download('Save as JSON', 'weather.json')
+  await button('Project').click()
+  await button('New document').click()
+  await field('Open a document').setInputFiles(out + 'weather.json')
+  await selection('box')
+  await page.locator('[data-node="@world"]').click()
+  await expect(field('Water material')).toHaveValue('material:0')
+  await expect(field('Sky dome material')).toHaveValue('material:1')
+  await expect.poll(snapshot).toEqual(weather)
+  await expect(page.getByText('3D view unavailable')).toHaveCount(0)
 }
 
 async function offline() {
@@ -346,6 +383,15 @@ async function mobile() {
   await page.screenshot({ path: out + 'mobile.png' })
   await panel('Lienzo').tap()
   await expect(page.locator('.native-workspace')).toHaveAttribute('data-selection', 'actor')
+  await panel('Contenido').tap()
+  await page.locator('[data-node="@world"]').tap()
+  await panel('Editar').tap()
+  await page.getByLabel('Exterior animado').tap()
+  await page.getByLabel('Modelo de agua').selectOption('model')
+  await page.getByLabel('Material de agua').selectOption('material:0')
+  await expect(page.getByLabel('Reflejos', { exact: true })).toHaveValue('sky')
+  assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
+  await page.screenshot({ path: out + 'outdoors-mobile.png' })
 }
 
 async function largeProjectReload() {

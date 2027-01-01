@@ -1,6 +1,7 @@
 import { modelClips, validateModelAnimation, type AnimationSource } from './rig/model-animation.ts'
 import { decodeGLB, encodeGLB, type SceneObject } from './rig/compositor.ts'
 import { materialSlots, validateOverrides, type MaterialOverrides } from './rig/model-materials.ts'
+import { outdoorSlotsFromDocument } from './rig/outdoors.ts'
 
 function check(ok: unknown): asserts ok {
   if (!ok) throw Error('Invalid or unsupported embedded Stage 3D asset')
@@ -170,6 +171,7 @@ function inspect(data: ArrayBuffer) {
   }
   return {
     pixels, samples, nodes: nodes.length, slots: materialSlots(gltf), clips: modelClips(gltf as AnimationSource),
+    outdoor: outdoorSlotsFromDocument(gltf),
     names: new Set(gltf.materials?.map(m => m.name)),
   }
 }
@@ -207,6 +209,19 @@ export function encodeNativeGLB(buffer: ArrayBuffer) {
   return encoded
 }
 
+function modelInfo(encoded: string): Info {
+  const cached = assets.get(encoded)?.value
+  return typeof cached === 'object' ? cached : inspect(decodeGLB(encoded))
+}
+
+// Includes unlit domes. Give the inspector a copy so selection edits cannot
+// mutate the surface metadata used to validate subsequent history entries.
+export function outdoorSlots(encoded: string) {
+  const info = modelInfo(encoded)
+  remember(encoded, info)
+  return info.outdoor.map(slot => ({ ...slot }))
+}
+
 export function sameData(a: unknown, b: unknown): boolean {
   if (a === b) return true
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false
@@ -230,8 +245,7 @@ export function assetBudget() {
     },
     model(item: SceneObject) {
       const encoded = item.glb!
-      const cached = assets.get(encoded)?.value
-      const info: Info = typeof cached === 'object' ? cached : inspect(decodeGLB(encoded))
+      const info = modelInfo(encoded)
       if (item.animation !== undefined) {
         check(!item.voxel)
         validateModelAnimation(item.animation, info.clips)

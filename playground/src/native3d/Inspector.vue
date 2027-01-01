@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, inject } from 'vue'
+import { computed, defineAsyncComponent, inject, shallowRef, watch } from 'vue'
 import { ChevronDown, ChevronLeft, ChevronRight, Copy, DiamondMinus, DiamondPlus, RotateCcw, Trash2 } from '@lucide/vue'
-import { actorPose, camera, descendants, duplicate, editable, marks, maxActors, maxLights, maxObjects,
-  pose, replace, setShot, title, toggleKey, transform,
+import { actorPose, camera, descendants, duplicate, editable, editOutdoors, marks, maxActors, maxLights, maxObjects,
+  pose, removeObject, replace, setShot, title, toggleKey, transform,
   type Item, type Key, type Model, type Particle, type Shot, type Transform, type Vec3 } from './model.ts'
 import type { ModelClip } from '../../../extensions/stage-characters/src/rig/animation-data.ts'
-import type { Materials } from './runtime.ts'
+import type { OutdoorSlot } from '../../../extensions/stage-characters/src/rig/outdoor-data.ts'
+import { runtime, type Materials } from './runtime.ts'
 import ActorOptions from './ActorOptions.vue'
+const OutdoorInspector = defineAsyncComponent(() => import('../../../extensions/stage-characters/src/OutdoorInspector.vue'))
 const ModelAnimationInspector = defineAsyncComponent(() => import('../../../extensions/stage-characters/src/ModelAnimationInspector.vue'))
 const MaterialInspector = defineAsyncComponent(() => import('../../../extensions/stage-characters/src/MaterialInspector.vue'))
 
@@ -19,6 +21,12 @@ const modelMaterials = inject<(id: string) => Materials | undefined>('nativeMode
 const modelClips = inject<(id: string) => ModelClip[] | undefined>('nativeModelClips')
 const clips = computed(() => item.value?.kind === 'model' ? modelClips?.(item.value.id) : undefined)
 const surface = computed(() => item.value?.kind === 'model' ? modelMaterials?.(item.value.id) : undefined)
+const readSlots = shallowRef<(encoded: string) => OutdoorSlot[]>()
+watch(() => props.id, async id => {
+  if (id !== '@world' || readSlots.value) return
+  try { readSlots.value = (await runtime()).outdoorSlots }
+  catch (error) { emit('error', String(error)) }
+}, { immediate: true })
 const children = computed(() => descendants(props.model, props.id))
 const groups = computed(() => props.model.objects.filter(o => o.kind === 'group' && !children.value.has(o.id)))
 const value = computed(() => actor.value ? actorPose(actor.value, props.time) : item.value && pose(item.value, props.time))
@@ -118,7 +126,7 @@ function remove() {
     return
   }
   if (children.value.size !== 1 || !item.value) return
-  emit('edit', { ...props.model, objects: props.model.objects.filter(o => o !== item.value) }, item.value.parent ?? '')
+  emit('edit', removeObject(props.model, item.value.id), item.value.parent ?? '')
 }
 function copy() {
   if (canDuplicate.value && !props.disabled) emit('edit', ...duplicate(props.model, props.id))
@@ -237,6 +245,10 @@ function onEnter(event: KeyboardEvent) {
         <input type="number" :min="m.min" max="2" step=".05" :value="model.lighting[m.name] ?? 1" :disabled="disabled"
           @change="numeric($event, model.lighting[m.name] ?? 1, n => emit('edit', { ...model, lighting: { ...model.lighting, [m.name]: n } }))">
       </label>
+      <fieldset v-if="readSlots && model.environment !== 'cinematic'" :disabled="disabled">
+        <OutdoorInspector :es="es" :objects="model.objects" :settings="model.atmosphere?.outdoors"
+          :read-slots="readSlots" @change="emit('edit', editOutdoors(model, $event))" />
+      </fieldset>
     </template>
   </section>
 </template>

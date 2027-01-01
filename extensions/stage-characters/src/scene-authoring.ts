@@ -1,4 +1,4 @@
-import { validateOutdoors } from './rig/outdoors.ts'
+import { validateOutdoors, type outdoorSlots } from './rig/outdoors.ts'
 import { Euler, Matrix3, Matrix4, Vector3 } from 'three'
 import {validShaderPack} from './rig/shader-pack.ts'
 import {validTerrain} from './rig/terrain.ts'
@@ -94,7 +94,7 @@ function* sceneTracks(props: AuthoringProps): Generator<{ at: number }[]> {
 }
 
 /** Common data contract for the legacy document and a single native layer. */
-export function validateSceneProps(p: unknown, duration: number, nativeModel?: (item: SceneObject) => void): AuthoringProps {
+export function validateSceneProps(p: unknown, duration: number, nativeModel?: (item: SceneObject) => void, slotsOf?: typeof outdoorSlots): AuthoringProps {
   if (!object(p) || !inRange(duration, 0, 3600000) || !Array.isArray(p.actors) || p.actors.length > 32 || !Array.isArray(p.shots)
     || !p.shots.length || p.shots.length > MAX_TRACK_KEYS || !p.shots.every(shot => object(shot) && inRange(shot.at, 0, duration)
       && vector(shot.from) && vector(shot.to) && shot.from.some((coord, i) => Math.abs(coord - (shot.to as Vec3)[i]!) > 1e-6)
@@ -150,7 +150,7 @@ export function validateSceneProps(p: unknown, duration: number, nativeModel?: (
   }
   validateHierarchy(props.objects ?? [])
   validateBuilds(props.objects ?? [])
-  if (props.atmosphere?.outdoors !== undefined) validateOutdoors(props.atmosphere.outdoors, props.objects ?? [])
+  if (props.atmosphere?.outdoors !== undefined) validateOutdoors(props.atmosphere.outdoors, props.objects ?? [], slotsOf)
   for (const item of props.objects ?? []) if (item.kind === 'model') {
     if (nativeModel) nativeModel(item)
     else decodeGLB(item.glb!, item.voxel?.plan, item.materialOverrides, item.animation)

@@ -1,3 +1,4 @@
+import { outdoorDefaults, type Outdoors } from '../../../extensions/stage-characters/src/rig/outdoor-data.ts'
 import type { ModelAnimation } from '../../../extensions/stage-characters/src/rig/animation-data.ts'
 import type { MaterialOverrides } from '../../../extensions/stage-characters/src/rig/material-data.ts'
 
@@ -34,6 +35,8 @@ export type Model = {
   lighting: { exposure?: number; fill?: number; fog?: number }
   skeleton?: boolean
   captions?: { at: number; text: string }[]
+  environment?: 'cinematic' | 'village' | ''
+  atmosphere?: { outdoors?: Outdoors; [key: string]: unknown }
   atmosphereKeys?: { at: number }[]
 }
 export const maxObjects = 2048
@@ -189,6 +192,34 @@ export function put<T extends { at: number }>(keys: T[], key: T): T[] {
 
 export function replace(model: Model, item: Item): Model {
   return { ...model, objects: model.objects.map(o => o.id === item.id ? item : o) }
+}
+
+// The shared panel applies its patch to a private copy. Keep all existing
+// atmosphere colors and keys, and never mutate bindings in a history entry.
+export function editOutdoors(model: Model, update?: (settings: Outdoors) => void): Model {
+  const atmosphere = { ...model.atmosphere }
+  const next: Model = { ...model, atmosphere }
+  if (update) {
+    const settings = { ...(atmosphere.outdoors ?? outdoorDefaults()) }
+    if (settings.water) settings.water = { ...settings.water }
+    if (settings.dome) settings.dome = { ...settings.dome }
+    update(settings)
+    atmosphere.outdoors = settings
+  } else {
+    delete atmosphere.outdoors
+    if (!Object.keys(atmosphere).length) delete next.atmosphere
+  }
+  return next
+}
+
+export function removeObject(model: Model, id: string): Model {
+  const next = { ...model, objects: model.objects.filter(o => o.id !== id) }
+  const settings = model.atmosphere?.outdoors
+  if (settings?.water?.object !== id && settings?.dome?.object !== id) return next
+  return editOutdoors(next, outdoors => {
+    if (outdoors.water?.object === id) delete outdoors.water
+    if (outdoors.dome?.object === id) delete outdoors.dome
+  })
 }
 
 export function replaceActor(model: Model, actor: Actor): Model {

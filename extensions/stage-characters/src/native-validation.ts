@@ -1,4 +1,4 @@
-import { assetBudget } from './native-assets.ts'
+import { assetBudget, outdoorSlots } from './native-assets.ts'
 import { MAX_PROJECT_BYTES, validateSceneProps } from './scene-authoring.ts'
 import { trustedGrade } from './rig/grade.ts'
 import { joints, limbs } from './rig/pose.ts'
@@ -91,7 +91,7 @@ export function validateNativeProps(value: unknown, duration: number) {
   const { shaderPack } = value as Record<string, unknown>
   check(shaderPack === undefined || trustedGrade(shaderPack))
   const assets = assetBudget()
-  const props = validateSceneProps(value, duration, assets.model)
+  const props = validateSceneProps(value, duration, assets.model, outdoorSlots)
   check([undefined, 'natural', 'voxel'].includes(props.renderStyle))
   if (props.terrain) {
     fields(props.terrain, ['version', 'seed', 'size', 'relief', 'waterLevel', 'vegetation', 'biome', 'clearing'])

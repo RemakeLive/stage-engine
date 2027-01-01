@@ -1,3 +1,4 @@
+import type { OutdoorSlot } from '../../../extensions/stage-characters/src/rig/outdoor-data.ts'
 import type { ModelClip } from '../../../extensions/stage-characters/src/rig/animation-data.ts'
 import type { MaterialId, ModelMaterial } from '../../../extensions/stage-characters/src/rig/material-data.ts'
 import type { Model, Transform } from './model.ts'
@@ -34,6 +35,7 @@ interface Runtime {
   }): Viewport
   validateNativeProps(value: unknown, duration: number): Model
   encodeGLB(bytes: ArrayBuffer): string
+  outdoorSlots(encoded: string): OutdoorSlot[]
   presetNames: string[]
 }
 

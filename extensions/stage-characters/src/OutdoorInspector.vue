@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from 'vue'
-import { locale } from './i18n.ts'
-import type { SceneObject } from './rig/compositor.ts'
-import { outdoorDefaults, outdoorSlots, type Outdoors } from './rig/outdoors.ts'
+import { outdoorDefaults, type OutdoorSlot, type Outdoors } from './rig/outdoor-data.ts'
 
 type Target = 'water' | 'dome'
-const props = defineProps<{ settings?: Outdoors; objects: SceneObject[] }>()
+const props = defineProps<{
+  es: boolean
+  settings?: Outdoors
+  objects: { id: string; name?: string; kind: string; glb?: string; voxel?: unknown }[]
+  readSlots: (encoded: string) => OutdoorSlot[]
+}>()
 const emit = defineEmits<{ change: [update?: (settings: Outdoors) => void] }>()
-const l = (es: string, en: string) => (locale.value === 'es' ? es : en)
+const l = (es: string, en: string) => (props.es ? es : en)
 
 const skyFields = [
   ['cycleMs', 'Ciclo (ms)', 'Cycle (ms)', 1000, 3600000],
@@ -88,11 +91,11 @@ function chooseModel(target: Target, event: Event) {
   }
 }
 const slots = computed(() => {
-  const cache = new Map<string, ReturnType<typeof outdoorSlots>>()
+  const cache = new Map<string, OutdoorSlot[]>()
   function read(target: Target) {
     const glb = models.value.find((m) => m.id === model(target))?.glb
     if (!glb) return []
-    if (!cache.has(glb)) cache.set(glb, outdoorSlots(glb))
+    if (!cache.has(glb)) cache.set(glb, props.readSlots(glb))
     return cache.get(glb)!
   }
   return { water: read('water').filter((s) => !s.unlit), dome: read('dome') }
@@ -251,5 +254,8 @@ select {
   width: min(82px, 47%);
   flex: none;
   color: var(--text);
+}
+@media (max-width: 900px), (pointer: coarse) {
+  input[type='number'], select, button, .toggle { min-height: 40px }
 }
 </style>

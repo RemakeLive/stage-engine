@@ -4,6 +4,7 @@ import { clearAssetCache, encodeNativeGLB } from '../src/native-assets.ts'
 import { liveScene, refreshScene } from '../src/native-scene.ts'
 import { resolveGrade } from '../src/rig/grade.ts'
 import { defaultTerrain } from '../src/rig/terrain.ts'
+import { outdoorDefaults } from '../src/rig/outdoors.ts'
 import { authoringProject } from '../src/scene-authoring.ts'
 import type { Actor, SceneObject } from '../src/rig/scene.ts'
 
@@ -137,6 +138,21 @@ test('cached model bytes survive cloning but mutable overrides and changed asset
   item.glb = 'QUJD'
   expect(() => validateNativeProps(value, 2000)).toThrow()
   expect(decoder).toHaveBeenCalledTimes(1)
+})
+
+test('live weather reuses the render pass while history retains the old atmosphere', () => {
+  const props = validateNativeProps({ ...scene, atmosphere: { outdoors: outdoorDefaults() } }, 2000)
+  const state = liveScene(props)
+  const settings = state.atmosphere!.outdoors!
+  const next = structuredClone(props)
+  next.atmosphere!.outdoors!.rain = .5
+  expect(refreshScene(state, next)).toBe(true)
+  expect(state.atmosphere!.outdoors).toBe(settings)
+  expect(settings.rain).toBe(.5)
+  expect(props.atmosphere!.outdoors!.rain).toBe(0)
+  expect(refreshScene(state, props)).toBe(true)
+  expect(settings.rain).toBe(0)
+  expect(refreshScene(state, { ...props, atmosphere: { sky: '#aaaaaa' } })).toBe(false)
 })
 
 test('live edits preserve actor and renderer bindings, structural changes request a rebuild', () => {

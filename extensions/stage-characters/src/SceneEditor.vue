@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import OutdoorInspector from './OutdoorInspector.vue'
-import { outdoorDefaults, type Outdoors } from './rig/outdoors.ts'
+import { outdoorDefaults, outdoorSlots, type Outdoors } from './rig/outdoors.ts'
 import MaterialInspector from './MaterialInspector.vue'
 import ModelAnimationInspector from './ModelAnimationInspector.vue'
 import type { ModelAnimation } from './rig/model-animation.ts'
@@ -750,7 +750,7 @@ function pointerUp(event: PointerEvent) {
           </template>
         </template>
         <template v-if="props.environment !== 'cinematic'">
-          <OutdoorInspector :settings="outdoors" :objects="objects" @change="editOutdoors" />
+          <OutdoorInspector :es="locale === 'es'" :read-slots="outdoorSlots" :settings="outdoors" :objects="objects" @change="editOutdoors" />
           <p class="tree-label">{{ l('Atmósfera · animable','Atmosphere · keyframed') }}</p>
           <label v-for="field in (['sky','horizon','fogColor','sunColor'] as const)" :key="field" class="field">{{ {sky:l('Cielo','Sky'),horizon:l('Horizonte','Horizon'),fogColor:l('Color niebla','Fog color'),sunColor:l('Color sol','Sun color')}[field] }}<input :disabled="transformFull" type="color" :value="atmosphere[field]" @change="remember();setAtmosphere({[field]:($event.target as HTMLInputElement).value})"></label>
           <label v-for="field in (['fogNear','fogFar','sunPower'] as const)" :key="field" class="field">{{ {fogNear:l('Inicio niebla','Fog start'),fogFar:l('Fin niebla','Fog end'),sunPower:l('Potencia sol','Sun power')}[field] }}<input :disabled="transformFull" type="number" min="0" :max="field==='sunPower'?20:200" step=".1" :value="pretty(atmosphere[field])" @change="updateNumeric($event,n=>setAtmosphere({[field]:n}),atmosphere[field],0,field==='sunPower'?20:200)"></label>
