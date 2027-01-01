@@ -42,8 +42,8 @@ const hint = (row: Scene) => {
 }
 
 async function open(id: string) {
-  await run('select', { scene: id })
-  await run('preview_scene', { scene: id })
+  const revision = studio.projectRevision.value
+  if (await run('select', { scene: id }, revision)) await run('preview_scene', { scene: id }, revision)
 }
 async function addScene() {
   const id = free('escena', document.value.scenes.map(row => row.id))

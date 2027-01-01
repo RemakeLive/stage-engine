@@ -174,7 +174,7 @@ export function createStudio(inFrame = false) {
   const draftValidationError = ref('')
   const log = ref<LogEntry[]>([])
   const objects = objectSelection()
-  const selection = reactive<{ scene: string; layer: string | null; motion: number | null }>({ scene: 'main', layer: null, motion: null })
+  const selection = reactive<{ scene: string; layer: string | null; motion: number | null }>({ scene: document.value.scenes[0]?.id ?? '', layer: null, motion: null })
   // Selected point is an editor cursor, never part of the project or export.
   const keyframe = shallowRef<{ key: string; index: number }>()
   const memberIndex = ref(0)
@@ -734,7 +734,11 @@ export function createStudio(inFrame = false) {
       const repeated = last && last.name === name && last.source === source && ['seek', 'get_state'].includes(name)
       log.value = [...(repeated ? log.value.slice(0, -1) : log.value), entry].slice(-200)
     }
-    if (guard === undefined) record()
+    // Blur can submit a scene edit after a replacement is queued but before
+    // the old inspector becomes inert. Even identical IDs have different owners.
+    // Programmatic batches intentionally address the new document.
+    const sceneAction = source === 'user' && args.scene !== undefined
+    if (guard === undefined && !sceneAction) record()
     // Disable edits as soon as a switch is queued, including time spent behind other commands.
     const switching = ['load_example', 'open_file', 'new_document', 'set_document'].includes(name)
     if (switching && source === 'user' && preparing) request?.abort()
@@ -751,10 +755,11 @@ export function createStudio(inFrame = false) {
     queued++
     const task = queue.then(async () => {
       try {
+        if (sceneAction && revision !== projectRevision.value) return skipped
         if (guard !== undefined) {
           if (typeof guard === 'number' ? guard !== projectRevision.value : !guard()) return skipped
-          record()
         }
+        if (guard !== undefined || sceneAction) record()
         // A form submission or trigger already dispatched by the old UI belongs to that project.
         // Programmatic batches can intentionally open a document and then signal it.
         if (source === 'user' && revision !== projectRevision.value && (name === 'send_signal' || name === 'play')) {
