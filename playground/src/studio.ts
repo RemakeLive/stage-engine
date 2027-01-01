@@ -354,6 +354,13 @@ export function createStudio(inFrame = false) {
     if (restart) await player.flush()
   }
 
+  // Send the authored basis so each live instance can resolve its own
+  // content sizes. A single projected box would collapse stacked runs.
+  function measuredPlacement(layer: Layer, doc: StageDocument): Placement {
+    const { x, y, width, height, stackX, stackY, scale, rotate, opacity } = layoutFor(layer, doc)
+    return { basis: { x, y, width, height, stackX, stackY, scale, rotate, opacity } }
+  }
+
   async function previewLayerEdit(next: StageDocument, target: LiveLayerEdit) {
     if (!player || !bundle.value || !loaded || loadFailed || failures.value.length) return false
     const source = findLayer(next, target)
@@ -378,10 +385,7 @@ export function createStudio(inFrame = false) {
       }
       // A resize may reflow siblings. Update them together without reloading the player.
       if (scene.layers.some(row => layoutFor(row, next).fitContent)) {
-        // Each run has its own text. Send authored geometry so the player can
-        // reflow every instance independently, including after a font loads.
-        const { x, y, width, height, stackX, stackY, scale, rotate, opacity } = layoutFor(layer, next)
-        await player.setPlacement(target.scene, layer.id, { basis: { x, y, width, height, stackX, stackY, scale, rotate, opacity } })
+        await player.setPlacement(target.scene, layer.id, measuredPlacement(layer, next))
       } else if (members) {
         const ids = new Set(members)
         await Promise.all(layoutScene(scene, next).layers.filter(row => ids.has(row.id)).map(apply))
@@ -835,6 +839,17 @@ export function createStudio(inFrame = false) {
     locked,
     /** Shows a layer in another place while it is dragged, without changing the document. */
     place: (scene: string, layer: string, placement: Placement) => player?.place(scene, layer, placement),
+    restorePlacement(scene: string, id: string, resolved: Placement) {
+      if (!player) return
+      const source = document.value
+      const row = source.scenes.find(item => item.id === scene)
+      const layer = row?.layers.find(item => item.id === id)
+      if (!row || !layer) return
+      if (!row.layers.some(item => layoutFor(item, source).fitContent)) return player.place(scene, id, resolved)
+      player.setPlacement(scene, id, measuredPlacement(layer, source)).catch(failure => {
+        if (!loading.value && document.value === source) error.value = failure instanceof Error ? failure.message : String(failure)
+      })
+    },
     previewProps(scene: string, layer: string, props: NonNullable<Layer['props']>) {
       if (!player || loading.value) return
       const source = document.value

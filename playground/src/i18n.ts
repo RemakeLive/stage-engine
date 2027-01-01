@@ -103,6 +103,8 @@ const translations = {
   "{count} en cola": "{count} queued",
   "Velocidad": "Speed",
   "Tramo de reproducción": "Playback range",
+  "Cabezal (ms)": "Playhead (ms)",
+  "Pausar e ir": "Pause and go",
   "Inicio (ms)": "Start (ms)",
   "Fin (ms)": "End (ms)",
   "Inicio en el cabezal": "Start at playhead",

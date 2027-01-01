@@ -42,3 +42,35 @@ The script opens the project in fresh browser contexts, seeks to 2700 ms and mov
 For the compositor trace, use `presentationMs`. The script marks the pointer event timestamp and the first iframe animation callback after each preview. It pairs that callback with a fully presented Chromium main-frame commit and measures through compositor presentation. This estimates when the placement reached the compositor, not the monitor. Check `samples` against `expected` before comparing runs. Coalesced trials and unmatched frames do not contribute. The raw durations are in `presentation`.
 
 On Windows, set `STAGE_D3D11=1` to request hardware acceleration through ANGLE. Check the reported renderer. `SWIFTSHADER=1` takes precedence. Set `CHROMIUM_EXECUTABLE_PATH` to use a local Chromium build.
+
+## Count dropped frames
+
+Each trial reports `framesByState` from Chromium's renderer pipeline between the first pressed move and the release event. The totals for each playback state are in `stats.framesByState`. Use `STATE_DROPPED` for dropped reports. Keep partially presented frames separate. A missing dropped key means zero only when the trace contains other pipeline reports. A report can cover multiple moves and one drag can include many frames.
+
+Compare these counts with `missed60Hz` and `presentationMs`. The former estimates missing host animation callbacks. The latter covers only pointer moves matched to entirely presented frames. Neither value measures physical display scanout. Run one probe at a time and keep the JSON, browser, renderer, project, zoom, sample coverage and commit together.
+
+## Studio acceptance matrix
+
+Run the browser suites below with the [pinned catalog fixture](./contributing.md#development) and the production editor. File names are relative to `tests/browser/`. The local CLI requires the preview server's control bridge. The public Pages editor intentionally has no such bridge.
+
+| Issue | Reproducible check | Evidence or remaining gate |
+| --- | --- | --- |
+| #16 | Follow the [Motor walkthrough](#motor-walkthrough) and inspect the same lens on the canvas, in the tree, inspector and motion track. | `motor-handoff.spec.ts`, `objects.spec.ts`, `motor-tracks.spec.ts` |
+| #16 | Test English keyboard seeking, Spanish editing, invalid times, reduced motion, range wrap and portrait framing. Compare the reopened project with offline HTML at 0, 1500, 2700, 4717 and 5400 ms. | `motor-handoff.spec.ts`, `playback-range.spec.ts`, `engine.spec.ts`. Pixel equality covers the Motor canvas on one backend. |
+| #16 | Check Yoru composition, Resonancia audio, Tribuna Sur signals and offline playback. | `yoru.spec.ts`, `impact.spec.ts`, `playground.spec.ts` |
+| #17 | Coalesce input, commit the last point once and restore the preview on Escape, window blur or pointer cancellation. Restore overlapping instances with distinct measured heights. Reject stale scene picks. Exercise mouse, touch, Shift, Alt, guides and opposing rotated anchors. | `canvas-gestures.spec.ts`, `content-fit.spec.ts` |
+| #17 | Preserve WebGL, audio, playhead and instance state on placement. Check undo and redo, and compile again for a structural source change. | `layer-placement.spec.ts`, `player-continuity.spec.ts`, [placement trace](#measure-placement-latency) |
+| #23 | Change one instance and then a component default. Check the second instance, source and JSON. Keep unapplied drafts through selection, rename, history and reload. Dismiss and accept a real CLI conflict without losing independent edits. | `code-drafts.spec.ts`, `property-controls.spec.ts` |
+| #23 | Retain the last good preview, report file and line/column, reject a retired compiler's delayed reply, reopen JSON and compare offline output. | `code-drafts.spec.ts`, `loading.spec.ts` |
+| #23 | Check first and subsequent literal text and scoped CSS edits against structural compilation. Count opening downloads separately from editing. | Run `node scripts/measure-source-edits.mjs http://localhost:4261/ 5 .tmp/catalog/dist` against the same production preview. |
+| #16, #17 | Ask an independent participant to repeat the workflow and measure a physical GPU at 60 Hz. | Manual gates. Automation and SwiftShader alone cannot establish these results. |
+
+## Motor walkthrough
+
+Ask someone who did not write the scene to perform the following task on both builds with the same browser, machine, viewport and catalog. Give them the desired result first. Record elapsed time, interactions, wrong turns and any moment they need help or open Code. Keep the steps below as an answer key.
+
+1. Open **Engine build**. Choose **Playback range**, enter **4717** in **Playhead (ms)** and press **Enter**. Select the front lens, **Lente**, on the canvas. With reduced motion the motor stays assembled, so use the object tree for identification.
+2. Open the lens departure track. The stagger member is **11**. Change **Motion start** from **2700** to **2900** ms. The selected member's first diamond moves from **4400** to **4600** ms. This edits a shared track. Set **Curve** to `cubic-bezier(0.25,0.1,0.25,1)`.
+3. Set the playback range to **4600–4900** ms, enable **Loop range**, play through a wrap and pause. Confirm that the lens remains selected. Undo and redo the curve change.
+4. Choose the **1080 × 1920** canvas format. Inspect the framing. Save JSON, switch projects, reopen the downloaded file and export HTML. Disconnect networking and check the five times above. Use the same motion preference for both views.
+5. For the hardware gate, run the placement trace on the designated 60 Hz machine at both zoom levels, paused and playing, on Motor and Yoru. Confirm the reported renderer is hardware accelerated. Report median, p95, matched samples, dropped reports and release cost. The initial target is p95 within two refresh intervals, approximately 33.3 ms. Investigate missing samples and retain failing rows.

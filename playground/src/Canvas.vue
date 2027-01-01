@@ -183,7 +183,9 @@ function preview(at: { scene: string; layer: string }, layer: Layer, next: Box, 
   if (guides.value.x !== lines.x || guides.value.y !== lines.y) guides.value = lines
   if (moved.value && sameBox(moved.value, next)) return true
   moved.value = next
-  place(at.scene, at.layer, { ...next, scale: layer.scale, opacity: layer.opacity })
+  const placement = { ...next, scale: layer.scale, opacity: layer.opacity }
+  if (sameBox(next, boxOf(layer))) studio.restorePlacement(at.scene, at.layer, placement)
+  else place(at.scene, at.layer, placement)
   return true
 }
 
@@ -267,6 +269,7 @@ async function capture(
     cancel()
   }
   function release() {
+    window.removeEventListener('blur', cancel)
     target.removeEventListener('pointerrawupdate', onMove)
     target.removeEventListener('pointermove', onMove)
     target.removeEventListener('pointerup', onUp)
@@ -308,6 +311,7 @@ async function capture(
   target.addEventListener('pointerup', onUp)
   target.addEventListener('pointercancel', onCancel)
   target.addEventListener('lostpointercapture', onCancel)
+  window.addEventListener('blur', cancel)
   window.addEventListener('keydown', onKey, true)
   gesture = await prepare(valid, project)
   if (!valid()) return
@@ -387,7 +391,7 @@ function restorePlacement({ scene, layer }: { scene: string; layer: string }) {
   // A successful commit already applied the provisional geometry in the iframe.
   if (provisional && sameBox(provisional, current)) return
   const { x, y, width, height, rotate, scale, opacity } = committed
-  place(scene, layer, { x, y, width, height, rotate, scale, opacity })
+  studio.restorePlacement(scene, layer, { x, y, width, height, rotate, scale, opacity })
 }
 
 function layerDrag(event: PointerEvent, layer: Layer, at: { scene: string; layer: string }, project: number, edges?: [x: number, y: number]): Gesture {
