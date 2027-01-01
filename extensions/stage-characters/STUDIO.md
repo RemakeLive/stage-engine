@@ -56,11 +56,26 @@ The native check loads a local test document through Studio's file input. It exe
 
 ## Large 3D layers
 
-A layer can contain **8,192 objects**, including parent groups and hidden nodes. At most **2,048** of those can be anything other than boxes, planes or groups, combined. For example, 1,900 models leave room for 148 spheres and 6,144 boxes if all other limits permit. This keeps the previous ceiling for expensive meshes, lights, emitters and model decoding. Above 2,048 objects the standalone editor and compositor allow at most 32 parent links. Native layers still allow eight. The document format is unchanged. Older builds reject projects above their original limit.
+Studio counts authored records, including hidden objects and groups. Existing projects keep their format. Readers built before these limits reject larger files.
 
-The count is a ceiling, not a frame-rate target. Prefer a shared model table in models-v2 catalogs and the existing instanced voxel path for repeated blocks. Prefabs still allow 512 parts. Each placement counts and the parent group takes one slot. The 8 MiB per GLB and 32 MiB expanded catalog model budgets still count repeated references. The native layer and standalone project each retain their respective 64 MiB serialized limits. Use smaller assets if a byte limit is reached first.
+| Quantity | Prior | Expanded |
+| --- | ---: | ---: |
+| Objects per layer | 8,192 | 81,920 |
+| Subset other than groups, boxes and planes | 2,048 | 20,480 |
+| Native point lights | 8 | 80 |
+| Actors | 32 | 320 |
+| Keys per track | 1,024 | 10,240 |
+| Native object transform keys combined | 65,536 | 655,360 |
+| Native parent links | 8 | 80 |
+| Parts per prefab | 512 | 5,120 |
+| Particles per emitter | 4,096 | 40,960 |
+| Voxel pieces | 100,000 | 1,000,000 |
 
-Within one compositor, primitives reuse geometry by shape and material by appearance. Editing one appearance detaches it from the shared material. Individual nodes remain pickable and still issue individual draws. Large transparent surfaces, shadows, animation and many distinct materials can be substantially slower than plain boxes. Studio pages the object list in sets of 128. Picking in the viewport follows the selection to its page.
+The standalone compositor limits scenes above 20,480 objects to 320 parent links. Each prefab placement consumes a slot and the parent group takes another. The independent 8 MiB GLB, 32 MiB expanded catalog model and 64 MiB native layer or standalone document budgets still apply. Repeated model references count towards expanded bytes. These limits interact, so some combinations cannot be serialized. The hosted Stage Assets project writer separately allows 2,048 objects, 1,024 camera keys and zero actors. Use local projects for larger scenes.
+
+The renderer sends visible point lights to Three.js. They have no shadow maps. The directional sun casts a shadow at 2,048 × 2,048. Light counts affect shader compilation and pixel cost. Check the target device before relying on many simultaneous lights. Copy the project and hide unnecessary lamps to reduce the active count while keeping their transforms.
+
+For scenes with at least 512 objects, 32 or more static opaque root boxes or planes with the same appearance can share an instanced draw per pass. Each item keeps its own ID for picking, framing, editing and undo. Parenting, hiding, adding transform keys or changing opacity moves an item out of its batch. Other primitives still share geometry and materials. Studio pages the object list in sets of 128. Large transparent surfaces, shadows, animation and many distinct materials can be substantially slower than plain boxes.
 
 ### Reproduce the capacity probe
 
@@ -70,7 +85,7 @@ After installing and building both packages as above, run from the repository ro
 VITE_STAGE_STATIC=1 VITE_STAGE_3D=1 bun run build:playground
 node scripts/assemble-3d.mjs
 bun x playwright install --only-shell chromium
-node scripts/measure-3d-capacity.mjs
+node scripts/measure-3d-capacity.mjs 8192 81920
 ```
 
-The probe uses the assembled Studio in headless Chromium with SwiftShader and a fresh context per box grid. Pass 2048 as the only argument to compare against an older checkout. Opening ends when the first tree row and canvas are visible. Selection and hiding end when the corresponding DOM state changes. The heap delta is collected JavaScript heap usage after forced GC in the inspected target. It excludes GPU memory and is not peak process memory. The probe verifies undo at every size and tests JSON save, reopen and offline HTML playback at the largest size. These timings do not measure frame presentation or physical GPU speed.
+The probe uses the assembled Studio in headless Chromium with SwiftShader and a fresh context per box grid. Use the previous checkout’s own probe when comparing older versions. The expanded probe checks the actual WebGL instanced draw size during offline playback. Opening ends when the first tree row and canvas are visible. Selection and hiding end when the corresponding DOM state changes. The heap delta is collected JavaScript heap usage after forced GC in the inspected target. It excludes GPU memory and is not peak process memory. The probe verifies undo at every size and tests JSON save, reopen and offline HTML playback at the largest size. These timings do not measure frame presentation or physical GPU speed.

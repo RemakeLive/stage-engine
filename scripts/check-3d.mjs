@@ -318,8 +318,8 @@ async function exercise({ id, file: binary, bytes, duration, title }, es) {
       { id: 'child', kind: 'box', position: [0, 0, 0], parent: 'mount' },
     ]
     // Fill the camera track and check that a valid replacement survives reopening.
-    data.scenes[0].layers[0].props.shots = Array.from({ length: 1024 }, (_, i) => ({
-      at: i + 1,
+    data.scenes[0].layers[0].props.shots = Array.from({ length: 10240 }, (_, i) => ({
+      at: (i + 1) / 10,
       from: [0, 1, 4],
       to: [0, 1, 0],
     }))
@@ -340,8 +340,8 @@ async function exercise({ id, file: binary, bytes, duration, title }, es) {
     const full = out + 'full.stage.json'
     await save('Export Stage', full)
     const shots = JSON.parse(readFileSync(full)).scenes[0].layers[0].props.shots
-    assert.equal(shots.length, 1024)
-    assert.equal(shots[999].fov, 43)
+    assert.equal(shots.length, 10240)
+    assert.equal(shots[9999].fov, 43)
     await page.goto(base + 'stage-3d/')
     await page.locator('input[type=file]').setInputFiles(full)
     await ready.waitFor()

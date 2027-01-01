@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { MAX_PARTICLES } from '../../../extensions/stage-characters/src/object-budget.ts'
 import { l, formatNumber } from '../i18n.ts'
 import { computed, defineAsyncComponent, inject, ref, shallowRef, watch } from 'vue'
 import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Copy, DiamondMinus, DiamondPlus, RotateCcw, Trash2 } from '@lucide/vue'
@@ -87,7 +88,7 @@ const material = computed(() => [
   { name: 'emissiveIntensity', label: l('Emisión', 'Emission'), fallback: 0, max: 10 },
 ] as const)
 const particles = computed(() => [
-  { name: 'count', label: l('Cantidad', 'Count'), min: 0, max: 4096 },
+  { name: 'count', label: l('Cantidad', 'Count'), min: 0, max: MAX_PARTICLES },
   { name: 'speed', label: l('Velocidad', 'Speed'), min: -10, max: 10 },
   { name: 'spread', label: l('Dispersión', 'Spread'), min: .1, max: 100 },
   { name: 'size', label: l('Tamaño', 'Size'), min: .1, max: 32 },

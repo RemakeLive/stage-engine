@@ -101,7 +101,7 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
     for (const layer of scene.value.layers) {
       if (layer.component !== 'Stage3D' || layer.end !== undefined) continue
       const { objects, shots, actors, captions, atmosphereKeys } = api.value!.inspectModel(layer)
-      const last = Math.max(shots.at(-1)!.at, ...objects.map(o => o.keys?.at(-1)?.at ?? 0),
+      const last = Math.max(shots.at(-1)!.at, objects.reduce((t, o) => Math.max(t, o.keys?.at(-1)?.at ?? 0), 0),
         ...actors.map(a => Math.max(a.path?.at(-1)?.at ?? 0, a.cues.at(-1)?.at ?? 0)),
         captions?.at(-1)?.at ?? 0, atmosphereKeys?.at(-1)?.at ?? 0)
       end = Math.max(end, (layer.start ?? 0) + last)

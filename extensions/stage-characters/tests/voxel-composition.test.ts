@@ -60,7 +60,7 @@ test('rejects bad materials, dimensions, counts and timing before rendering', as
   expect(() => createVoxelReveal(plan, new T.Group())).toThrow('Missing')
   for (const duration of [Infinity, 0, NaN, -1]) expect(() => revealCount(3, 0, 0, duration)).toThrow()
   expect(() => validateVoxelBuild({ plan, start: 3599999, duration: 2 })).toThrow()
-  expect(() => parseVoxelPlan({ ...plan, pieces: new Array(100001) })).toThrow()
+  expect(() => parseVoxelPlan({ ...plan, pieces: new Array(1_000_001) })).toThrow()
   expect(() => parseVoxelPlan({ ...plan, pieces: [{ ...plan.pieces[0], position: [0, -1, 0] }] })).toThrow()
   await expect(
     compositor.loadModels([

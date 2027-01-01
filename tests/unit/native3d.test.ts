@@ -71,7 +71,7 @@ test('host data rejects unsupported capabilities and malformed scene graphs', ()
     { lighting: { fill: 1, injected: true } }, { shots: [] }, { shots: [shot, shot] }, { shots: [{ ...shot, to: shot.from }] },
     { objects: [{ ...box, parent: 'missing' }] }, { objects: [...initial.objects, box] },
     { objects: [{ ...box, parent: 'box' }] }, { objects: [{ ...box, kind: 'group', parent: 'box' }] },
-    { objects: Array.from({ length: 9 }, (_, i) => ({ kind: 'light', id: 'light' + i, position: [0, 0, 0] })) },
+    { objects: Array.from({ length: 81 }, (_, i) => ({ kind: 'light', id: 'light' + i, position: [0, 0, 0] })) },
     ...[
       { id: '@world' }, { kind: 'model', glb: 'url' }, { glb: 'url' }, { scale: [0, 1, 1] }, { position: [0, NaN, 2] },
       { material: { url: 'remote' } }, { keys: [{ ...moved, at: 0, interpolation: 'unknown' }] },

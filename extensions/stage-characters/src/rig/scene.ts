@@ -1,3 +1,4 @@
+import { instanceId } from './primitive-batches.ts'
 import { createOutdoorPass } from './outdoor-pass.ts'
 import { validateOutdoors } from './outdoors.ts'
 import {createShaderPass,type ShaderPack} from './shader-pack.ts'
@@ -141,6 +142,7 @@ function staticShadows({ sun, camera }: ReturnType<typeof createWorld>, group: T
   const casters: Array<{
     mesh: THREE.Mesh
     matrix: THREE.Matrix4
+    instanceVersion?: number
     geometry: THREE.BufferGeometry
     material: THREE.Material
     side: THREE.Side
@@ -151,16 +153,20 @@ function staticShadows({ sun, camera }: ReturnType<typeof createWorld>, group: T
 
   function check(node: THREE.Object3D) {
     if (!node.castShadow || !(node instanceof THREE.Mesh)) return
-    if (node instanceof THREE.SkinnedMesh || node instanceof THREE.InstancedMesh || Array.isArray(node.material)) {
+    // Our own batches bump instanceMatrix.version on a matrix or count change.
+    // Untracked GLB instances may mutate independently of the authoring state.
+    const batch = node instanceof THREE.InstancedMesh
+    if (node instanceof THREE.SkinnedMesh || (batch && !instanceId(node, 0)) || Array.isArray(node.material)) {
       supported = false
       return
     }
+    const instanceVersion = batch ? node.instanceMatrix.version : undefined
     const previous = casters[index]
-    if (!previous || previous.mesh !== node || previous.geometry !== node.geometry ||
+    if (!previous || previous.instanceVersion !== instanceVersion || previous.mesh !== node || previous.geometry !== node.geometry ||
         previous.material !== node.material || previous.side !== node.material.side ||
         previous.transparent !== node.material.transparent || previous.opacity !== node.material.opacity) {
       casters[index] = {
-        mesh: node, matrix: node.matrixWorld.clone(), geometry: node.geometry,
+        mesh: node, matrix: node.matrixWorld.clone(), instanceVersion, geometry: node.geometry,
         material: node.material, side: node.material.side,
         transparent: node.material.transparent, opacity: node.material.opacity,
       }
@@ -282,7 +288,7 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
         for (const { character } of cast) for (const mesh of character.meshes) if (mesh instanceof THREE.SkinnedMesh) mesh.computeBoundingSphere()
         for (const hit of raycaster.intersectObjects([...cast.map(({character})=>character.object), primitives.group], true)) {
           if (outdoors?.isDome(hit.object)) continue
-          let parent: THREE.Object3D | null = hit.object, id: string | undefined, hidden = false
+          let parent: THREE.Object3D | null = hit.object, id = instanceId(hit.object, hit.instanceId), hidden = false
           while (parent) {
             if (!parent.visible) { hidden = true; break }
             if (!id && typeof parent.userData.stageObjectId === 'string') id = parent.userData.stageObjectId

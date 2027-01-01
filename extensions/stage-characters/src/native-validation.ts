@@ -1,4 +1,4 @@
-import { checkObjectBudget } from './object-budget.ts'
+import { checkObjectBudget, MAX_SCENE_LIGHTS, MAX_TRANSFORM_KEYS, MAX_PARENT_DEPTH } from './object-budget.ts'
 import { assetBudget, outdoorSlots } from './native-assets.ts'
 import { MAX_PROJECT_BYTES, validateSceneProps } from './scene-authoring.ts'
 import { trustedGrade } from './rig/grade.ts'
@@ -64,7 +64,7 @@ function validateActor(actor: Actor, skin: (value: string) => void) {
     check(cue.play.length <= 100 && (cue.speed ?? 1) <= 1000 && (cue.fade ?? 0) <= 3600000)
   }
   const clips = Object.entries(actor.clips ?? {})
-  check(clips.length <= 128)
+  check(clips.length <= 1280)
   for (const [name, clip] of clips) {
     fields(clip, ['keys', 'duration', 'loop', 'prop'])
     check(name.length && name.length <= 100 && !['__proto__', 'prototype', 'constructor'].includes(name) &&
@@ -115,7 +115,7 @@ export function validateNativeProps(value: unknown, duration: number) {
     fields(item, ['kind', 'id', 'name', 'position', 'parent', 'rotation', 'scale', 'visible', 'color', 'intensity',
       'keys', 'particle', 'material', 'glb', 'materialOverrides', 'voxel', 'animation'])
     check(item.id !== '@world' && item.parent !== '' && (item.kind === 'model' || (item.glb === undefined && item.animation === undefined)))
-    if (item.kind === 'light') check(++lights <= 8)
+    if (item.kind === 'light') check(++lights <= MAX_SCENE_LIGHTS)
     if (item.particle !== undefined) {
       check(item.kind === 'particles')
       fields(item.particle, ['count', 'speed', 'spread', 'size'])
@@ -129,12 +129,12 @@ export function validateNativeProps(value: unknown, duration: number) {
     pose(item)
     for (const key of item.keys ?? []) {
       fields(key, ['at', 'position', 'rotation', 'scale', 'interpolation'])
-      check(++keys <= 65536 && [undefined, 'linear', 'smooth', 'hold'].includes(key.interpolation))
+      check(++keys <= MAX_TRANSFORM_KEYS && [undefined, 'linear', 'smooth', 'hold'].includes(key.interpolation))
       pose(key)
     }
     let parent = item.parent, depth = 0
     while (parent) {
-      check(++depth <= 8)
+      check(++depth <= MAX_PARENT_DEPTH)
       parent = objects.get(parent)?.parent
     }
   }

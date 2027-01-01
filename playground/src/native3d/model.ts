@@ -41,9 +41,9 @@ export type Model = {
   atmosphereKeys?: { at: number }[]
 }
 export { MAX_SCENE_OBJECTS as maxObjects } from '../../../extensions/stage-characters/src/object-budget.ts'
-export const maxActors = 32
-export const maxLights = 8
-export const maxKeys = 1024
+import { MAX_ACTORS as maxActors, MAX_TRACK_KEYS as maxKeys, MAX_SCENE_LIGHTS as maxLights,
+  MAX_PARENT_DEPTH } from '../../../extensions/stage-characters/src/object-budget.ts'
+export { maxActors, maxLights, maxKeys }
 
 export function initialModel(): Model {
   return {
@@ -86,12 +86,12 @@ function track(value: unknown, duration: number, names: string[], validate: (key
   }
 }
 
-// Fast path for the original primitive schema. Keep its existing limits:
+// Fast path for the original primitive schema. Keep a separate, smaller working set here:
 // models and advanced properties must go through extension validation.
 export function validateModel(value: unknown, duration: number): Model {
   fields(value, ['actors', 'objects', 'shots', 'background', 'lighting'])
   check(Number.isFinite(duration) && duration >= 0 && Array.isArray(value.actors) && !value.actors.length
-    && color(value.background) && Array.isArray(value.objects) && value.objects.length <= 256, 'layer')
+    && color(value.background) && Array.isArray(value.objects) && value.objects.length <= 2560, 'layer')
   const light = value.lighting
   fields(light, ['exposure', 'fill', 'fog'])
   check((light.exposure === undefined || within(light.exposure, .3, 2))
@@ -121,7 +121,7 @@ export function validateModel(value: unknown, duration: number): Model {
     poseFields(item)
     if (item.keys !== undefined) {
       track(item.keys, duration, ['position', 'rotation', 'scale', 'interpolation'], key => {
-        check(++keys <= 8192 && [undefined, 'linear', 'smooth', 'hold'].includes(key.interpolation as string), 'key')
+        check(++keys <= 81_920 && [undefined, 'linear', 'smooth', 'hold'].includes(key.interpolation as string), 'key')
         poseFields(key, true)
       })
     }
@@ -131,7 +131,7 @@ export function validateModel(value: unknown, duration: number): Model {
     let p = item.parent, depth = 0
     while (p) {
       const group = items.get(p)
-      check(++depth <= 8 && group?.kind === 'group', 'hierarchy')
+      check(++depth <= MAX_PARENT_DEPTH && group?.kind === 'group', 'hierarchy')
       p = group.parent
     }
   }

@@ -1,3 +1,4 @@
+import { instanceBounds, instanceId } from '../src/rig/primitive-batches.ts'
 import { expect, test } from 'vitest'
 import * as THREE from 'three'
 import { createCompositor, descendants, sampleObject, validateHierarchy, encodeGLB, decodeGLB, type SceneObject } from '../src/rig/compositor.ts'
@@ -70,11 +71,51 @@ test('primitive instances share geometry and immutable surfaces until the final 
 })
 
 test('large hierarchies are bounded in either traversal order', () => {
-  const items: SceneObject[] = Array.from({ length: 2049 }, (_, i) => ({
-    kind: 'group', id: String(i), position: [0, 0, 0], parent: i && i <= 32 ? String(i - 1) : undefined,
+  const items: SceneObject[] = Array.from({ length: 20481 }, (_, i) => ({
+    kind: 'group', id: String(i), position: [0, 0, 0], parent: i && i <= 320 ? String(i - 1) : undefined,
   }))
   validateHierarchy(items)
-  items[33]!.parent = '32'
-  expect(() => validateHierarchy(items)).toThrow('32 parent groups')
-  expect(() => validateHierarchy(items.reverse())).toThrow('32 parent groups')
+  items[321]!.parent = '320'
+  expect(() => validateHierarchy(items)).toThrow('320 parent groups')
+  expect(() => validateHierarchy(items.reverse())).toThrow('320 parent groups')
+})
+
+test('opaque root boxes batch without losing pick IDs, framing, edits or hierarchy', () => {
+  const scene = new THREE.Scene(), c = createCompositor(scene)
+  const items: SceneObject[] = Array.from({ length: 600 }, (_, i) =>
+    ({ id: 'tile' + i, kind: 'box', position: [i, 0, 0] }))
+  c.sync(items, 0)
+  const batch = c.group.children[0] as THREE.InstancedMesh
+  expect(c.group.children).toHaveLength(1)
+  expect(batch.count).toBe(600)
+  expect(instanceId(batch, 201)).toBe('tile201')
+  expect(instanceBounds(batch, 'tile201')?.min.x).toBeCloseTo(200.5)
+  items[201]!.position[0] = 992
+  items[0]!.visible = false
+  items[1]!.material = { opacity: .5 }
+  items[2]!.parent = group.id
+  items[3]!.keys = box.keys
+  c.sync([...items, group], 500)
+  expect(batch.count).toBe(596)
+  expect(instanceId(batch, 197)).toBe('tile201')
+  expect(instanceBounds(batch, 'tile201')?.max.x).toBeCloseTo(992.5)
+  expect(instanceBounds(batch, 'tile3')).toBeUndefined()
+  expect(c.group.children.find(n => n.userData.stageObjectId === 'tile3')?.position.x).toBe(3)
+  expect(c.group.children.find(n => n.userData.stageObjectId === group.id)?.children).toHaveLength(1)
+  c.sync(items.slice(4, 104), 0)
+  expect(c.group.children).toHaveLength(100)
+  expect(instanceId(batch, 197)).toBeUndefined()
+  c.dispose()
+})
+
+test('every point light remains individually visible at the expanded native limit', () => {
+  const c = createCompositor(new THREE.Scene())
+  const items: SceneObject[] = Array.from({ length: 80 }, (_, i) =>
+    ({ id: 'lamp' + i, kind: 'light', position: [i, 2, 0], intensity: 2 }))
+  c.sync(items, 0)
+  expect(c.group.children.filter(n => n instanceof THREE.PointLight && !n.castShadow)).toHaveLength(80)
+  items[79]!.intensity = 9
+  c.sync(items, 400)
+  expect((c.group.children[79] as THREE.PointLight).intensity).toBe(9)
+  c.dispose()
 })
