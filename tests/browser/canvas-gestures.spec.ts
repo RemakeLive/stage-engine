@@ -180,7 +180,7 @@ test('Escape cancels a held drag and leaves the project history unchanged', asyn
   expect(await command(page, 'get_state')).toMatchObject({ canUndo, canRedo })
 })
 
-test('resizing a rotated layer at 150% keeps its opposite corner fixed', async ({ page }) => {
+async function resizeRotated(page: Page, touch = false) {
   await command(page, 'update_layer', { scene: 'main', layer: 'box', changes: { rotate: 35, scale: 1.25 } })
   await command(page, 'select', { scene: 'main', layer: 'box' })
   const zoom = page.getByRole('button', { name: 'Acercar', exact: true })
@@ -194,19 +194,58 @@ test('resizing a rotated layer at 150% keeps its opposite corner fixed', async (
   }
   const origin = await center(anchor)
   const moving = await center(handle)
-  await page.mouse.move(moving.x, moving.y)
-  await page.mouse.down()
-  await page.mouse.move(moving.x + 45, moving.y + 30, { steps: 4 })
-  await page.mouse.up()
+  if (touch) {
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [moving] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: moving.x + 45, y: moving.y + 30 }] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  } else {
+    await page.mouse.move(moving.x, moving.y)
+    await page.mouse.down()
+    await page.mouse.move(moving.x + 45, moving.y + 30, { steps: 4 })
+    await page.mouse.up()
+  }
   const { scenes } = await command(page, 'get_document')
   expect(scenes[0].layers[0].width).toBeGreaterThan(200)
   expect(scenes[0].layers[0]).toMatchObject({ rotate: 35, scale: 1.25 })
   const result = await center(anchor)
-  expect(Math.hypot(result.x - origin.x, result.y - origin.y)).toBeLessThan(1.5)
+  expect(Math.hypot(result.x - origin.x, result.y - origin.y)).toBeLessThan(0.1)
+}
+
+test('resizing a rotated layer at 150% keeps its opposite corner fixed', async ({ page }) => {
+  await resizeRotated(page)
 })
 
 test.describe('touch', () => {
   test.use({ hasTouch: true })
+
+  test('resizing a rotated layer at 150% keeps its opposite corner fixed', async ({ page }) => {
+    await resizeRotated(page, true)
+  })
+
+  test('Shift locks a touch drag to an axis and Alt releases the guide', async ({ page }) => {
+    const cdp = await page.context().newCDPSession(page)
+    const point = await points(page)
+    const touch = (type: 'touchStart' | 'touchMove', px: number, py: number, modifiers: number) => {
+      const [x, y] = point(px, py)
+      return cdp.send('Input.dispatchTouchEvent', { type, modifiers, touchPoints: [{ x, y }] })
+    }
+    const shift = 8
+    const alt = 1
+    // The left edge starts at 100. Snap to the document edge, then move off it.
+    await touch('touchStart', 200, 155, shift)
+    await touch('touchMove', 103, 165, shift)
+    const layer = page.frameLocator('.stage iframe').locator('[data-layer=box]')
+    await expect(layer).toHaveCSS('left', '0px')
+    await expect(page.locator('.canvas u.x')).toHaveCount(1)
+    await touch('touchMove', 104, 165, shift | alt)
+    await expect(layer).toHaveCSS('left', /^(3|4|5)px$/)
+    await expect(page.locator('.canvas u')).toHaveCount(0)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', modifiers: shift | alt, touchPoints: [] })
+    expect((await position(page)).y).toBe(105)
+    await command(page, 'undo')
+    expect(await position(page)).toEqual({ x: 100, y: 105 })
+  })
 
   test('a second finger cannot move the layer and cancelling restores the preview without an edit', async ({ page }) => {
     const cdp = await page.context().newCDPSession(page)
@@ -362,7 +401,7 @@ test('guides snap to the rendered edges of a scaled, rotated neighbor at half zo
   await zoom.click()
   // The canvas resizes synchronously but fitElement scales the iframe in a
   // ResizeObserver. Wait for both before converting document to client points.
-  await expect.poll(async () => Math.abs((await iframe.boundingBox())!.width - fit / 2)).toBeLessThan(1.5)
+  await expect.poll(async () => Math.abs((await iframe.boundingBox())!.width - fit / 2)).toBeLessThan(0.1)
   const point = await points(page)
   await page.mouse.move(...point(200, 155))
   await page.mouse.down()
@@ -372,4 +411,62 @@ test('guides snap to the rendered edges of a scaled, rotated neighbor at half zo
   await expect(page.locator('.canvas u.x')).toHaveCount(1)
   await page.mouse.up()
   expect([262, 263]).toContain((await position(page)).x)
+})
+
+async function delayHit(page: Page) {
+  const point = await points(page)
+  await page.mouse.move(...point(200, 155))
+  await page.evaluate(() => {
+    window.MessageChannel = class extends MessageChannel {
+      constructor() {
+        super()
+        this.port1.addEventListener('message', event => {
+          if (event.data?.layer !== 'box') return
+          event.stopImmediatePropagation()
+          Object.assign(window, { deliverHit: () => this.port1.dispatchEvent(new MessageEvent('message', { data: event.data })) })
+        }, { once: true })
+      }
+    }
+  })
+  await page.mouse.down()
+  await page.mouse.move(...point(260, 155))
+  await page.mouse.up()
+  await page.waitForFunction(() => 'deliverHit' in window, null, { timeout: 3000 })
+  return async () => {
+    await page.evaluate(() => (window as any).deliverHit())
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  }
+}
+
+test('a delayed hit cannot replace a newer selection or commit a released drag', async ({ page }) => {
+  await command(page, 'add_layer', { scene: 'main', layer: {
+    id: 'other', component: 'Box', x: 600, y: 400, width: 100, height: 80,
+  } })
+  await command(page, 'select', { scene: 'main' })
+  await expect(page.frameLocator('.stage iframe').locator('[data-layer=other]')).toBeAttached()
+  const deliver = await delayHit(page)
+  await command(page, 'select', { scene: 'main', layer: 'other' })
+  await deliver()
+  expect((await command(page, 'get_state')).selection.layer).toBe('other')
+  expect(await position(page)).toEqual({ x: 100, y: 105 })
+})
+
+test('a delayed hit from an evicted scene instance cannot select its replacement', async ({ page }) => {
+  await command(page, 'set_document', { document: {
+    version: 1, width: 800, height: 600,
+    components: { Box: { source: '<template><div style="background:red"></div></template>' } },
+    scenes: [
+      { id: 'main', duration: 5000, layers: [{ id: 'base', component: 'Box' }] },
+      { id: 'alert', start: { signal: 'notify' }, overlap: 'stack', limit: 1, layers: [{ id: 'box', component: 'Box' }] },
+    ],
+    sequence: { scenes: ['main'] },
+  } })
+  await command(page, 'pause')
+  await command(page, 'send_signal', { name: 'notify' })
+  await command(page, 'select', { scene: 'main', layer: 'base' })
+  await expect(page.frameLocator('.stage iframe').locator('[data-layer=box]')).toBeAttached()
+  const deliver = await delayHit(page)
+  await command(page, 'send_signal', { name: 'notify' })
+  await deliver()
+  expect((await command(page, 'get_state')).selection).toMatchObject({ scene: 'main', layer: 'base' })
 })

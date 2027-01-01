@@ -1,12 +1,16 @@
 /** node scripts/measure-placement.mjs http://localhost:4180/ > drag.json
  * Use a production preview. Optional arguments: zoom relative to fit (50/100/150), sample count.
+ * Optional fourth argument: engine (default) or yoru.
  * A double rAF brackets a paint opportunity. It cannot tell when a monitor actually scanned it out.
  */
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { chromium } from '@playwright/test'
 
-const [, , url, zoom = '100', count = '12'] = process.argv
+const [, , url, zoom = '100', count = '12', project = 'engine'] = process.argv
 assert.ok(url && [50, 100, 150].includes(+zoom) && Number.isInteger(+count) && +count > 0)
+assert.ok(project === 'engine' || project === 'yoru')
+const target = project === 'engine' ? { scene: 'engine', layer: 'motor' } : { scene: 'main', layer: 'landscape' }
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_EXECUTABLE_PATH,
   args: process.env.SWIFTSHADER ? ['--enable-unsafe-swiftshader']
@@ -79,16 +83,37 @@ const runs = []
 try {
   for (const playing of [false, true]) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'es-ES' })
+    if (process.env.STAGE_LOCAL_CATALOG) {
+      await page.route('https://remakelive.github.io/stage-assets/api/v2/**', async route => {
+        const file = new URL(route.request().url()).pathname.split('/').at(-1)
+        if (!/^[a-zA-Z0-9-]+\.(bin|jpg|json)$/.test(file)) return route.abort()
+        await route.fulfill({
+          headers: { 'access-control-allow-origin': '*' },
+          body: await readFile('.tmp/catalog/dist/api/v2/' + file),
+        })
+      })
+    }
     let wasm = 0
     page.on('request', request => { if (new URL(request.url()).pathname.endsWith('.wasm')) wasm++ })
-    await page.goto(new URL('#engine', url).href)
+    await page.goto(new URL('#' + project, url).href)
     await page.waitForFunction(() => window.stageControl)
-    await page.evaluate(async playing => {
+    const frame = await (await page.locator('.stage iframe').elementHandle()).contentFrame()
+    const canvas = await frame.locator('[data-layer=' + target.layer + '] canvas').elementHandle()
+    // Opening a source example can download the compiler. Count gesture work separately.
+    const openWasm = wasm
+    wasm = 0
+    await page.evaluate(async ({ playing, target }) => {
       const { execute } = window.stageControl
       await execute('pause')
       await execute('seek', { time: 2700 })
-      await execute('select', { scene: 'engine', layer: 'motor' })
+      await execute('select', target)
       if (playing) await execute('play')
+      window.compilerRequests = 0
+      const post = Worker.prototype.postMessage
+      Worker.prototype.postMessage = function (message, ...rest) {
+        if (message?.document && message.id !== undefined) window.compilerRequests++
+        return post.call(this, message, ...rest)
+      }
       const time = () => performance.timeOrigin + performance.now()
       document.addEventListener('pointermove', e => {
         if (e.buttons) {
@@ -104,25 +129,23 @@ try {
           trace.replies.push({ id: data.id, revision: data.revision, at: time(), error: data.error })
         }
       })
-    }, playing)
+    }, { playing, target })
     for (let i = 0; i < Math.abs(+zoom - 100) / 25; i++) {
       await page.getByRole('button', { name: +zoom > 100 ? 'Acercar' : 'Alejar', exact: true }).click()
     }
     const title = page.locator('.canvas .box.chosen span')
-    const frame = await (await page.locator('.stage iframe').elementHandle()).contentFrame()
-    const canvas = await frame.locator('[data-layer=motor] canvas').elementHandle()
     const renderer = await canvas.evaluate(node => {
       node.addEventListener('webglcontextlost', () => { window.contextLost = true })
       const gl = node.getContext('webgl2')
       const info = gl.getExtension('WEBGL_debug_renderer_info')
       return gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER)
     })
-    await frame.evaluate(() => {
+    await frame.evaluate(target => {
       window.addEventListener('message', ({ data }) => {
         const trace = window.trace
         if (!trace) return
         if (data.kind === 'load') trace.loads++
-        if (data.kind === 'placement' && data.scene === 'engine' && data.layer === 'motor') {
+        if (data.kind === 'placement' && data.scene === target.scene && data.layer === target.layer) {
           trace.commits++
           trace.commit = { id: data.id, revision: data.revision }
         }
@@ -135,7 +158,7 @@ try {
           requestAnimationFrame(() => { trace.painted[index] = time() })
         })
       })
-    })
+    }, target)
     const trials = []
     let stopTrace
     await page.keyboard.down('Alt')
@@ -171,8 +194,8 @@ try {
       const { at: ack, error } = await reply.jsonValue()
       assert.equal(error, undefined, 'Placement failed')
       assert.equal(loads, 0, 'Player reloaded during placement')
-      assert.equal(await frame.evaluate(() => window.contextLost), undefined, 'Motor lost its WebGL context')
-      assert.equal(await canvas.evaluate(node => node.isConnected), true, 'Motor canvas was replaced')
+      assert.equal(await frame.evaluate(() => window.contextLost), undefined, 'Layer lost its WebGL context')
+      assert.equal(await canvas.evaluate(node => node.isConnected), true, 'Layer canvas was replaced')
       if (i < 2) continue
       // A merged batch has no reliable one-to-one correspondence beyond its first paint.
       const samples = moves.length === calls ? painted.map((at, j) => at - moves[j]) : []
@@ -180,6 +203,8 @@ try {
         applyMs: applied - moves[0], paintMs: painted[0] - moves[0], confirmMs: ack - up, moves: moves.length, calls, missed60Hz, samples,
       })
     }
+    const compilerRequests = await page.evaluate(() => window.compilerRequests)
+    assert.equal(compilerRequests, 0, 'Compiler work during test')
     assert.equal(wasm, 0, 'Compiler download during test')
     function summarize(values) {
       values.sort((a, b) => a - b)
@@ -199,10 +224,10 @@ try {
       ...summarize([...presentation]),
       samples: presentation.length, expected: trials.length * 8,
     }
-    runs.push({ playing, renderer, wasm, trials, presentation, stats })
+    runs.push({ playing, renderer, openWasm, wasm, compilerRequests, trials, presentation, stats })
     await page.close()
   }
-  console.log(JSON.stringify({ browser: browser.version(), zoom: +zoom, runs }, null, 2))
+  console.log(JSON.stringify({ browser: browser.version(), project, zoom: +zoom, runs }, null, 2))
 } finally {
   await browser.close()
 }
