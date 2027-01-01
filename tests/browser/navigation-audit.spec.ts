@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './catalog.ts'
 
 test('Enter and Space toggle Components without advancing the presentation', async ({ page }) => {
   await page.goto('/#animation')

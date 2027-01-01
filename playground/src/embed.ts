@@ -1,7 +1,6 @@
 import { watch } from 'vue'
 import type { Studio } from './studio.ts'
 import { setLocale } from './i18n.ts'
-import { examples } from './examples.ts'
 
 const query = new URLSearchParams(location.search)
 export const embedded = window.parent !== window && window.origin === 'null'
@@ -34,7 +33,7 @@ export function bindProject(studio: Studio, activeFile: () => string) {
     const { document, example, locale } = event.data
     setLocale(locale)
     const ok = document ? await studio.run('set_document', { document })
-      : await studio.run('load_example', { name: Object.hasOwn(examples, example) ? example : 'overlay' })
+      : example ? await studio.run('load_example', { name: example }) : await studio.run('new_document')
     if (port !== channel) return
     if (!ok) {
       channel.postMessage({ type: 'error', message: studio.error.value })

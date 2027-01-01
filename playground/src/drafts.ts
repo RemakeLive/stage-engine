@@ -89,12 +89,21 @@ export function mergeComponentDraft({ base, text }: Draft, current: string) {
 const storage = 'stage-engine:pending-drafts'
 
 /** Reload recovery is tab-local. Never add unapplied code to project files or exports. */
-export function saveDrafts(project: StageDocument, file: string, drafts: Map<string, Draft>) {
+export function saveDrafts(project: StageDocument, file: string, drafts: Map<string, Draft>, example: string) {
   try {
     // Exact identity prevents attaching a stale draft to an unrelated project with the same IDs.
-    sessionStorage.removeItem(storage)
-    if (drafts.size) sessionStorage.setItem(storage, JSON.stringify({ project, file, drafts: [...drafts] }))
+    if (drafts.size) sessionStorage.setItem(storage, JSON.stringify({ project, file, example, drafts: [...drafts] }))
+    else sessionStorage.removeItem(storage)
   } catch { /* Storage can be disabled or full. The applied project has its own autosave. */ }
+}
+
+// An unapplied edit belongs to the exact downloaded revision, which may no
+// longer be available. Restore it through the normal document validation path.
+export function pendingExample(name: string): StageDocument | undefined {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(storage) ?? 'null')
+    if (name && saved?.example === name && Array.isArray(saved.drafts) && saved.drafts.length) return saved.project
+  } catch { /* A missing snapshot doesn't prevent an ordinary catalog load. */ }
 }
 
 export function recoverDrafts(project: StageDocument, drafts: Map<string, Draft>) {

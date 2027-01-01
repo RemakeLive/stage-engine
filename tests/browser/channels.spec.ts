@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './catalog.ts'
 import { pathToFileURL } from 'node:url'
 
 const call = (page: Page, name: string, args = {}) =>

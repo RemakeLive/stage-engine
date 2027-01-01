@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './catalog.ts'
 
 test.use({ locale: 'en-US' })
 

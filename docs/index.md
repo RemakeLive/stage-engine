@@ -5,14 +5,14 @@ hero:
   text: Animate a Vue scene.
   tagline: Start with a running project. Change a component, connect a live signal or export an offline player.
   image:
-    src: /yoru.jpg
+    src: https://remakelive.github.io/stage-assets/api/v2/yoru-preview.jpg
     alt: Lanterns floating over the lake in Yoru
   actions:
     - theme: brand
       text: Make your first edit
       link: /start
     - theme: alt
-      text: Browse nine examples
+      text: Browse examples
       link: /examples
 features:
   - title: Build a timeline

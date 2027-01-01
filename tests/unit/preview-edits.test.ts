@@ -1,8 +1,13 @@
 import { expect, test } from 'vitest'
-import animation from '../../examples/animation/document.ts'
+import { emptyDocument } from '../../playground/src/commands.ts'
 import { previewEdit } from '../../playground/src/preview-edits.ts'
 import { createNodeCompiler } from '../../src/compiler/node.ts'
 
+const animation = { ...emptyDocument(), components: {
+  station: { source: '<script setup>const frequency = 1</script><template><header>RADIO FM</header><p>{{ frequency }} MHz</p></template><style scoped>header{top:82px;font-weight:900;}</style>' },
+  tuner: { source: '<template><h1>Onda Corta FM</h1></template>' },
+  program: { source: '<template><p/></template><style scoped>p{top:70px}</style>' },
+} }
 test('opening project text and declaration edits match full Vue compilation', async () => {
   const compiler = await createNodeCompiler()
   const original = await compiler.compile(animation)
@@ -14,7 +19,7 @@ test('opening project text and declaration edits match full Vue compilation', as
   next.components.program!.source = next.components.program!.source.replace('70px', '45px')
   const compiled = await compiler.compile(next)
   for (const [id, { source }] of Object.entries(next.components)) {
-    const result = previewEdit(animation.components[id]!.source, source, original.components[id]!)
+    const result = previewEdit(animation.components[id as keyof typeof animation.components].source, source, original.components[id]!)
     expect(result, id).toEqual(compiled.components[id])
   }
   const base = animation.components.station!.source
@@ -36,7 +41,7 @@ test('mixed text and Engine static labels stay equivalent to recompilation witho
   expect(previewEdit(initial, station, animationBundle.components.station!)).toEqual((await compiler.compile(edited)).components.station)
   expect(previewEdit(initial, initial.replace('{{ frequency }} MHz', '{{ speed }} kHz'), animationBundle.components.station!)).toBeUndefined()
 
-  const engine = (await import('../../examples/engine/document.ts')).default
+  const engine = { ...emptyDocument(), components: { Motor: { source: '<template><canvas aria-label="Engine build" /></template><style scoped>canvas { width: 100%; }</style>' } } }
   const original = await compiler.compile(engine)
   const source = engine.components.Motor.source
   const motor = source.replace('aria-label="Engine build"', 'aria-label="Montaje del motor"').replace('width: 100%;', 'width: 94%;')

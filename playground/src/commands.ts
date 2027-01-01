@@ -1,16 +1,10 @@
-import { blockNames, catalog, type BlockName } from '../../examples/blocks/catalog.ts'
-import type { Block } from '../../examples/blocks/index.ts'
+import type { Block } from './examples.ts'
 import { boundedTime, pointsOf } from './keyframe-sampling.ts'
 import { commands as base, editDocument as edit, findLayer, findScene, free, input, insert, type Args, type Command } from '../../src/control/commands.ts'
 import type { ContentSizes } from '../../src/core/layout.ts'
 import { layoutScene, type Layer, type StageDocument } from '../../src/index.ts'
 
 export { checkArgs, emptyDocument, findLayer, findScene, restoreStyles, shortenStyles } from '../../src/control/commands.ts'
-
-const signalOf = (id: BlockName) => {
-  const row = catalog[id] as { signal?: { name: string } }
-  return row.signal ? ` (señal "${row.signal.name}")` : ''
-}
 
 /** The studio adds the `design`: this file is also read by Node, which cannot import components. */
 function addBlock(document: StageDocument, { block: name, scene, design }: Args) {
@@ -52,10 +46,11 @@ export const commands: Record<string, Command> = {
     description: 'Repite un tramo en la vista previa de una secuencia finita. Usa milisegundos o {} para volver a la secuencia completa.',
     input: input({ start: { type: 'number' }, end: { type: 'number' } }),
   },
-  load_example: { description: 'Abre un ejemplo: engine, impact, music, animation, overlay, presentation, webgl, yoru o nadir.', input: input({ name: { type: 'string', enum: ['engine', 'impact', 'music', 'animation', 'overlay', 'presentation', 'webgl', 'yoru', 'nadir'] } }, 'name') },
+  list_catalog: { description: 'Lista los proyectos y bloques publicados con sus identificadores.', input: input({}), readOnly: true },
+  load_example: { description: 'Abre un proyecto stage-2d por su identificador de list_catalog.', input: input({ name: { type: 'string' } }, 'name') },
   add_block: {
-    description: `Añade un bloque ya diseñado y animado, con su componente y su tipografía. Los que responden a una señal crean su propia escena, salvo que indiques scene. ${blockNames.map(id => `${id}: ${catalog[id].title}${signalOf(id)}`).join('; ')}.`,
-    input: input({ block: { type: 'string', enum: blockNames }, scene: { type: 'string', description: 'Id de la escena' } }, 'block'),
+    description: 'Añade un bloque de list_catalog. Las señales crean su propia escena salvo que indiques scene.',
+    input: input({ block: { type: 'string' }, scene: { type: 'string', description: 'Id de la escena' } }, 'block'),
     edit: addBlock,
   },
   nudge_keyframe: {

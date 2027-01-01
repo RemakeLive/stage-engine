@@ -1,5 +1,5 @@
 import { build } from 'esbuild'
-import { expect, test } from '@playwright/test'
+import { expect, test } from './catalog.ts'
 import { pathToFileURL } from 'node:url'
 import { synthesize } from '../../src/core/audio.ts'
 

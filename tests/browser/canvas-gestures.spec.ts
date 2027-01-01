@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './catalog.ts'
 
 const command = (page: Page, name: string, args: object = {}) =>
   page.evaluate(({ name, args }) => (window as any).stageControl.execute(name, args), { name, args })

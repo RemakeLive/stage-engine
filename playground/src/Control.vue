@@ -62,7 +62,8 @@ const descriptions: Record<string, string> = {
   send_signal: 'Sends a named signal. Opens any scenes waiting for it.',
   export_html: 'Downloads an offline HTML file in the browser.',
   capture: 'Returns a canvas image of the current time or a specified scene and time, without changing the visible demo.',
-  load_example: 'Opens an example: engine, impact, music, animation, overlay, presentation, webgl, yoru or nadir.',
+  list_catalog: 'Lists the published projects and reusable blocks with their identifiers.',
+  load_example: 'Opens a stage-2d project by ID from list_catalog.',
   add_block: 'Adds a designed, animated block and its component and typography. Signal-triggered blocks create their own scene unless scene is specified.',
 }
 const description = computed(() => locale.value === 'en' ? descriptions[name.value] ?? command.value.description : command.value.description)

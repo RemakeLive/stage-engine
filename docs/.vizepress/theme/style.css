@@ -10,7 +10,7 @@
   --vp-c-brand-3: #16726f;
 }
 .vp-doc img { border-radius: 10px; }
-.vp-doc img[src*="/example-"] { width: min(100%, 460px); aspect-ratio: 16/9; object-fit: cover; }
+.vp-doc img[src*="/stage-assets/api/v2/"] { width: min(100%, 460px); aspect-ratio: 16/9; object-fit: cover; }
 .VPHomeHero .image-src {
   border-radius: 14px;
   max-width: min(82%, 30rem);

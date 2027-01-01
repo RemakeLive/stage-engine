@@ -15,5 +15,5 @@ export default defineConfig(({ command }) => ({
   optimizeDeps: { exclude: ['@vizejs/wasm', '@windrust/wasm'] },
   server: { port: 4180, strictPort: true, fs: { allow: ['..'] } },
   preview: { port: 4180, strictPort: true, cors: { origin: 'null' } },
-  build: { outDir: '../dist-playground', emptyOutDir: true, rolldownOptions: { input: ['index.html', 'capture.html', 'yoru.html'].map(file => path.join(import.meta.dirname, file)) } },
+  build: { outDir: '../dist-playground', emptyOutDir: true, rolldownOptions: { input: ['index.html', 'capture.html', 'engine.html', 'yoru.html'].map(file => path.join(import.meta.dirname, file)) } },
 }))

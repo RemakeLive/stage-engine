@@ -9,7 +9,7 @@
 | Pose rigs and export a character project | `/characters/` in the experimental build |
 | Compile the Characters component and export HTML | `/characters/studio/` in the experimental build |
 
-[Stage Characters](https://github.com/RemakeLive/stage-engine/tree/25b5539d46cfc76594d2c52d1a6d7e5832de4e76/extensions/stage-characters) is an optional experiment. [Voxel import](https://github.com/RemakeLive/stage-engine/pull/126) and the [TypeScript fair recipe](https://github.com/RemakeLive/stage-engine/pull/127) merged into `experiment/decoupled-characters`. The [optional Pages build](./project-api.md) reuses its scene editor and compositor. The following instructions cover the full lab with extra apps and built-in scenes. Keep it in a separate checkout.
+[Stage Characters](https://github.com/RemakeLive/stage-engine/tree/25b5539d46cfc76594d2c52d1a6d7e5832de4e76/extensions/stage-characters) is an optional experiment. [Voxel import](https://github.com/RemakeLive/stage-engine/pull/126) and the [TypeScript fair recipe](https://github.com/RemakeLive/stage-engine/pull/127) merged into `experiment/decoupled-characters`. The [optional Pages build](./project-api.md) reuses its scene editor and compositor. The following instructions cover a pinned experimental revision with extra apps and example scenes. Keep it in a separate checkout. The current editor loads its projects from the [Stage Assets catalog](./project-api.md).
 
 ## Build the 3D editor
 
@@ -46,7 +46,9 @@ The [Stage Assets catalog](https://remakelive.github.io/stage-assets/) supplies 
 
 A project replaces the current scene. A structure adds objects. Start with **Examples → Empty scene** for a clear comparison. At time zero, position the parent to move the entire group. At a later time, edits can create animation keys. Preserve a copy with **Export Stage**.
 
-## Try the built-in scenes
+<a name="try-the-built-in-scenes"></a>
+
+## Try the experimental scenes
 
 - **Orbital study** uses reusable objects. Switch to free view, orbit and return to the shot camera to compare framing without changing its keys.
 - **The observatory** opens the 40-second *The Last Signal* cinematic. Scrub the weather and portal effects. To regenerate its JSON and HTML, run `node scripts/preview-cinematic.mjs` in `extensions/stage-characters` after the builds.
