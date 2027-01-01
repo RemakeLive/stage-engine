@@ -140,6 +140,16 @@ test('cached model bytes survive cloning but mutable overrides and changed asset
   expect(decoder).toHaveBeenCalledTimes(1)
 })
 
+test('a storm without keys keeps live Studio edits on the existing renderer', () => {
+  const props = validateNativeProps({ ...scene, storm: { intensity: 1, seed: 2 } }, 2000)
+  const state = liveScene(props)
+  expect(Object.hasOwn(state.storm!, 'keys')).toBe(false)
+  const next = structuredClone(props)
+  next.lighting = { fill: 1 }
+  expect(refreshScene(state, next)).toBe(true)
+  expect(refreshScene(state, structuredClone(props))).toBe(true)
+})
+
 test('live weather reuses the render pass while history retains the old atmosphere', () => {
   const props = validateNativeProps({ ...scene, atmosphere: { outdoors: outdoorDefaults() } }, 2000)
   const state = liveScene(props)

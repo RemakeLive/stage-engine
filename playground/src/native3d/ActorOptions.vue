@@ -31,6 +31,7 @@ const labels: Record<string, string> = {
   climb: 'Escalar', swim: 'Nadar', fly: 'Volar', sit: 'Sentarse', wave: 'Saludar', clap: 'Aplaudir',
   point: 'Señalar', cheer: 'Celebrar', dance: 'Bailar', punch: 'Puñetazos', sword: 'Espadazo',
   kick: 'Patada', hurt: 'Recibir golpe', death: 'Caer derrotado',
+  amaze: 'Asombro', cower: 'Encogerse',
 }
 function label(name: string) {
   if (Object.hasOwn(props.actor.clips ?? {}, name)) return name
@@ -39,7 +40,10 @@ function label(name: string) {
   return name === 'climb' ? l('Escalar', english, undefined, 'Escalar (movimiento)') : l(labels[name]!, english)
 }
 function patch(changes: Partial<Actor>) {
-  if (!props.disabled) emit('edit', replaceActor(props.model, { ...props.actor, ...changes }))
+  if (props.disabled) return
+  const next = { ...props.actor, ...changes }
+  if (!next.gaze) delete next.gaze
+  emit('edit', replaceActor(props.model, next))
 }
 function changeRig(kind: Rig) {
   const prior = props.actor.look
@@ -109,6 +113,26 @@ function numeric(event: Event, previous: number | undefined, apply: (value: numb
     <template v-else>
       <button :disabled="disabled || full" @click="motion({})"><DiamondPlus />{{ l('Añadir acción', 'Add cue') }}</button>
       <small>{{ l('Cambiar el movimiento añade una acción en este instante.', 'Changing the motion adds a cue at the playhead.') }}</small>
+    </template>
+    <label>{{ l('Seguir un punto', 'Track a point') }}
+      <input type="checkbox" :disabled="disabled" :checked="!!actor.gaze"
+        @change="patch(($event.target as HTMLInputElement).checked
+          ? { gaze: { target: { point: [0, 8, -4] }, strength: 1 } }
+          : { gaze: undefined })">
+    </label>
+    <template v-if="actor.gaze?.target?.point">
+      <label v-for="(axis, i) in (['X', 'Y', 'Z'] as const)" :key="'gaze-' + axis">{{ axis }}
+        <input type="number" step=".25" min="-500" max="500" :disabled="disabled" :value="actor.gaze.target.point[i]"
+          @change="numeric($event, actor.gaze!.target!.point![i], n => {
+            const point = [...actor.gaze!.target!.point!] as [number, number, number]
+            point[i] = n
+            patch({ gaze: { ...actor.gaze, target: { point } } })
+          })">
+      </label>
+      <label>{{ l('Fuerza', 'Strength') }}
+        <input type="number" min="0" max="1" step=".05" :disabled="disabled" :value="actor.gaze.strength ?? 1"
+          @change="numeric($event, actor.gaze!.strength ?? 1, strength => patch({ gaze: { ...actor.gaze, strength } }))">
+      </label>
     </template>
   </details>
   <details>

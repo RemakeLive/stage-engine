@@ -35,7 +35,7 @@ export function primitiveBatches(group: Object3D) {
     const separate: SceneObject[] = []
     const rows = new Map<string, SceneObject[]>()
     for (const item of items) {
-      if (items.length < 512 || item.parent || item.keys?.length || item.visible === false ||
+      if (items.length < 512 || item.parent || item.physics?.body === 'dynamic' || item.keys?.length || item.visible === false ||
           (item.kind !== 'box' && item.kind !== 'plane') || (item.material?.opacity ?? 1) !== 1 ||
           item.scale?.some(v => v <= 0) || item.animation || item.voxel) {
         separate.push(item)

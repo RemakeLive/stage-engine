@@ -11,6 +11,7 @@ export function liveScene(props: AuthoringProps) {
     ...props, environment: props.environment || undefined,
     objects: [...props.objects ?? []], actors: props.actors.map(actor => ({ ...actor })),
     lighting: { ...props.lighting }, vfx: { ...props.vfx },
+    storm: props.storm ? { ...props.storm, ...(props.storm.keys ? { keys: [...props.storm.keys] } : {}) } : undefined,
     ...(props.atmosphere || props.atmosphereKeys ? {
       atmosphere: { ...props.atmosphere, ...(outdoors && { outdoors: { ...outdoors } }) },
       atmosphereKeys: [...props.atmosphereKeys ?? []],
@@ -27,6 +28,7 @@ export function refreshScene(scene: ReturnType<typeof liveScene>, next: Authorin
   if (scene.environment !== (next.environment || undefined) || scene.skeleton !== next.skeleton ||
     scene.renderStyle !== next.renderStyle || scene.background !== next.background ||
     !sameData(scene.terrain, next.terrain) || !sameData(scene.shaderPack, next.shaderPack) ||
+    !sameData(scene.storm, next.storm) ||
     !!scene.atmosphere !== !!(next.atmosphere || next.atmosphereKeys) ||
     !!outdoors !== !!climate || !sameData(outdoors?.dome, climate?.dome) ||
     outdoors?.water?.object !== climate?.water?.object || outdoors?.water?.material !== climate?.water?.material ||
@@ -43,8 +45,8 @@ export function refreshScene(scene: ReturnType<typeof liveScene>, next: Authorin
   scene.objects.length = objects.length
   for (let i = 0; i < objects.length; i++) scene.objects[i] = objects[i]!
   scene.actors.forEach((actor, i) => {
-    const { path, height, cues, clips } = next.actors[i]!
-    Object.assign(actor, { path, height, cues, clips })
+    const { path, height, cues, clips, gaze } = next.actors[i]!
+    Object.assign(actor, { path, height, cues, clips, gaze })
   })
   for (const key of ['lighting', 'vfx', 'atmosphere'] as const) {
     const target = scene[key]

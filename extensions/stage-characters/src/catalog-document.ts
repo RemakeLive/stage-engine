@@ -62,7 +62,7 @@ export function catalogDocument(value: unknown, duration: number, title: string,
     Array.isArray(raw?.actors) && !raw.actors.length &&
     Array.isArray(raw.objects) && raw.objects.length &&
     Object.keys(raw).every(key =>
-      ['actors', 'shots', 'objects', 'lighting', 'atmosphere', 'atmosphereKeys', 'captions'].includes(key)) &&
+      ['actors', 'shots', 'objects', 'lighting', 'atmosphere', 'atmosphereKeys', 'captions', 'storm', 'vfx'].includes(key)) &&
     [data.width, data.height].every(n => Number.isInteger(n) && Number(n) > 0 && Number(n) <= 4096))
   checkObjectBudget(raw.objects)
   const props = {

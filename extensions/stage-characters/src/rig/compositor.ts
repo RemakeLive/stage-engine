@@ -3,6 +3,8 @@ import { primitiveBatches } from './primitive-batches.ts'
 import { checkObjectBudget, MAX_COMPLEX_OBJECTS, MAX_PARTICLES, ObjectBudgetError } from '../object-budget.ts'
 import { bindMaterials, materialSlots, validateOverrides, validateTextureBudget, type MaterialOverrides } from './model-materials.ts'
 import { bindModelAnimations, modelClips, validateModelAnimation, type AnimationSource, type ModelAnimation } from './model-animation.ts'
+import { bindProceduralLife, validateProceduralLife, type ProceduralLife } from './procedural-life.ts'
+import { validateObjectPhysics, type ObjectPhysics } from './physics-data.ts'
 import * as THREE from 'three'
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import type { Vec3 } from './pose.ts'
@@ -18,6 +20,10 @@ export interface SceneObject {
   reveal?: Reveal
   materialOverrides?: MaterialOverrides
   animation?: ModelAnimation
+  /** Procedural secondary motion for animals without GLB clips. */
+  life?: ProceduralLife
+  /** Optional rigid body. Dynamic bodies are driven by the physics sampler. */
+  physics?: ObjectPhysics
   voxel?:VoxelBuild; keys?: TransformKey[]; material?: SurfaceMaterial; glb?: string; particle?: {count:number; speed:number; spread:number; size:number}
 }
 export const objectKinds: ObjectKind[] = ['group','box','sphere','cylinder','cone','plane','torus','light','model','particles']
@@ -35,6 +41,43 @@ export function sampleObject(item: SceneObject,time:number): ObjectTransform {
   return {position:mix(a.position,b.position),rotation:mix(a.rotation,b.rotation),scale:mix(a.scale,b.scale)}
 }
 
+const worldEuler = new THREE.Euler(), worldPosition = new THREE.Vector3(), worldQuaternion = new THREE.Quaternion(), worldScale = new THREE.Vector3()
+function localMatrix(transform: ObjectTransform) {
+  const rad = Math.PI / 180
+  worldEuler.set(transform.rotation[0] * rad, transform.rotation[1] * rad, transform.rotation[2] * rad, 'XYZ')
+  return new THREE.Matrix4().compose(
+    new THREE.Vector3(...transform.position),
+    new THREE.Quaternion().setFromEuler(worldEuler),
+    new THREE.Vector3(...transform.scale),
+  )
+}
+
+/** Compose parent groups so gaze and other world-space queries match the rendered pose. */
+export function sampleWorldObject(item: SceneObject, items: SceneObject[], time: number, local?: ObjectTransform): ObjectTransform {
+  const byId = new Map(items.map(row => [row.id, row]))
+  const chain: SceneObject[] = []
+  let cursor: SceneObject | undefined = item
+  const seen = new Set<string>()
+  while (cursor && !seen.has(cursor.id)) {
+    seen.add(cursor.id)
+    chain.push(cursor)
+    cursor = cursor.parent ? byId.get(cursor.parent) : undefined
+  }
+  const matrix = new THREE.Matrix4()
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const node = chain[i]!
+    matrix.multiply(localMatrix(node === item && local ? local : sampleObject(node, time)))
+  }
+  matrix.decompose(worldPosition, worldQuaternion, worldScale)
+  worldEuler.setFromQuaternion(worldQuaternion, 'XYZ')
+  const deg = 180 / Math.PI
+  return {
+    position: [worldPosition.x, worldPosition.y, worldPosition.z],
+    rotation: [worldEuler.x * deg, worldEuler.y * deg, worldEuler.z * deg],
+    scale: [worldScale.x, worldScale.y, worldScale.z],
+  }
+}
+
 /** Validate parent references before graph mutation. Only groups may parent nodes. */
 export function validateHierarchy(objects: SceneObject[]) {
   checkObjectBudget(objects)
@@ -42,6 +85,7 @@ export function validateHierarchy(objects: SceneObject[]) {
   if(ids.size!==objects.length)throw Error('Duplicate object ID')
   const checked=new Map<string, number>()
   for(const item of objects){
+    if (item.parent && item.physics) throw Error('Physics bodies must be root objects')
     if (!item.parent || checked.has(item.id)) continue
     let cursor=item
     const visited=new Set<string>()
@@ -170,6 +214,15 @@ export function validateBuilds(items:SceneObject[]){
  let total=0
  for(const item of items){
   validatePlayback(item)
+  if(item.life!==undefined){
+   if(item.kind!=='model'||item.voxel!==undefined)throw Error('Procedural life requires a GLB model without a voxel build')
+   validateProceduralLife(item.life)
+  }
+  if(item.physics!==undefined){
+   validateObjectPhysics(item.physics)
+   if(item.kind==='group'||item.kind==='light'||item.kind==='particles')
+     throw Error('Physics requires a solid object')
+  }
   if(item.voxel===undefined) continue
   if(item.kind!=='model')throw Error('Voxel build requires model')
   const {plan}=validateVoxelBuild(item.voxel)
@@ -205,6 +258,7 @@ interface Entry {
   glb?: string
   owners?: ModelOwners
   motion?: ReturnType<typeof bindModelAnimations>
+  life?: ReturnType<typeof bindProceduralLife>
   materials?: ReturnType<typeof bindMaterials>
   plan?: VoxelPlan
   reveal?: ReturnType<typeof createVoxelReveal>
@@ -241,6 +295,7 @@ export function createCompositor(scene:THREE.Scene){
   function release(entry: Entry) {
     entry.node.removeFromParent()
     if (entry.surface) return releaseSurface(entry.surface)
+    entry.life?.dispose()
     entry.motion?.dispose()
     entry.materials?.reset()
     if (!entry.owners || --entry.owners.count === 0) disposeMeshTree(entry.node)
@@ -304,7 +359,9 @@ export function createCompositor(scene:THREE.Scene){
             node.add(entry.reveal.object)
           }
           entry.motion = plan ? undefined : bindModelAnimations(gltf)
+          entry.life = plan ? undefined : bindProceduralLife(gltf.scene)
           validatePlayback(item, entry.motion?.clips ?? [])
+          if(item.life!==undefined)validateProceduralLife(item.life)
           entry.materials = bindMaterials(node, gltf)
           entry.materials.update(item.materialOverrides)
           pending.set(id, entry)
@@ -321,12 +378,17 @@ export function createCompositor(scene:THREE.Scene){
     }
     pending.forEach((entry,id)=>entries.set(id,entry))
   }
-  function sync(items:SceneObject[],time:number){
+  function sync(items:SceneObject[],time:number,physicsPose?:Map<string,ObjectTransform>){
     validateHierarchy(items)
     if(disposed)throw Error('Compositor closed')
     if(!Number.isFinite(time))throw Error('Invalid model animation time')
     for(const item of items){
       if(item.animation!==undefined)validatePlayback(item,entries.get(item.id)?.motion?.clips??[])
+      if(item.life!==undefined){
+        if(item.kind!=='model'||item.voxel!==undefined)throw Error('Procedural life requires a GLB model without a voxel build')
+        validateProceduralLife(item.life)
+      }
+      if(item.physics!==undefined)validateObjectPhysics(item.physics)
       if(item.voxel!==undefined && (item.kind!=='model'||!item.voxel?.plan))throw Error('Invalid voxel model')
       if(item.kind!=='model')continue
       const entry=entries.get(item.id)
@@ -363,11 +425,18 @@ export function createCompositor(scene:THREE.Scene){
         entry = { kind: item.kind, node, surface }
         entries.set(item.id, entry)
       }
-      const {node}=entry,transform=revealPose(sampleObject(item,time),item.reveal,time)
+      const simulated = physicsPose?.get(item.id)
+      const {node}=entry,transform=revealPose(simulated ?? sampleObject(item,time),item.reveal,time)
       if (!transform) { node.visible = false; continue }
       node.position.set(...transform.position);node.rotation.set(...transform.rotation.map(n=>n*Math.PI/180) as Vec3);node.scale.set(...transform.scale)
       node.visible=item.visible!==false
+      entry.life?.reset()
       entry.motion?.seek(item.animation,time)
+      entry.life?.seek(item.life,time)
+      // Life can move bones after clip seeking, including models with no clips.
+      if (entry.life) node.traverse(child => {
+        if (child instanceof THREE.SkinnedMesh) Object.assign(child, { boundingSphere: null, boundingBox: null })
+      })
       if(entry.reveal&&item.voxel)entry.reveal.seek(time,item.voxel.start,item.voxel.duration)
       if(node instanceof THREE.Points) {
         const m=node.material as THREE.ShaderMaterial,p=item.particle

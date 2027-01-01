@@ -15,6 +15,9 @@ import { sampleCues, type Clip, type Cue } from './clip.ts'
 import { Character, type Look } from './character.ts'
 import { limbs, parents, toFrame, type Joint, type Vec3 } from './pose.ts'
 import { presets, type PresetName } from './presets.ts'
+import { aimGaze, sampleGaze, type Gaze } from './gaze.ts'
+import { createStorm, sampleStorm, validateStorm, type StormOptions } from './storm.ts'
+import { createPhysicsWorld } from './physics.ts'
 
 export interface Actor {
   id: string
@@ -25,6 +28,8 @@ export interface Actor {
   height?: number
   /** Places over time, in ms; y is elevation above the floor. The actor turns to `yaw` degrees; 0 faces the camera. */
   path?: Array<{ at: number; x: number; z?: number; y?: number; yaw?: number }>
+  /** Head tracking toward a point, object or actor. Applied after cue poses. */
+  gaze?: Gaze
 }
 export interface Shot { at: number; from: Vec3; to: Vec3; fov?: number; /** Hard cut into this key. */ cut?: boolean }
 export interface Lighting { exposure?: number; fill?: number; fog?: number }
@@ -34,6 +39,8 @@ export interface SceneOptions {
   shaderPack?: ShaderPack; terrain?: TerrainOptions; renderStyle?: RenderStyle; atmosphere?: Atmosphere; atmosphereKeys?: AtmosphereKey[]
   captions?: Array<{ at: number; text: string }>
   vfx?: { weather?: number; portalStrength?: number }
+  /** Standalone storm / hurricane effect. Works outside the cinematic room. */
+  storm?: StormOptions
 }
 const defaultShot: Shot = { at: 0, from: [0, 4.8, 25], to: [0, 3, 0], fov: 32 }
 export function sampleActorPath(actor: Actor, time: number) {
@@ -206,11 +213,12 @@ function staticShadows({ sun, camera }: ReturnType<typeof createWorld>, group: T
 }
 
 /** Every actor, path and camera at an absolute time. An injected editor world is owned and disposed by this show. */
-export async function createShow(canvas: HTMLCanvasElement, { actors, shots, background, skeleton = false, environment, lighting, objects = [], vfx, atmosphere, atmosphereKeys, renderStyle, terrain, shaderPack }: SceneOptions, editorWorld?: ReturnType<typeof createWorld>) {
+export async function createShow(canvas: HTMLCanvasElement, { actors, shots, background, skeleton = false, environment, lighting, objects = [], vfx, atmosphere, atmosphereKeys, renderStyle, terrain, shaderPack, storm }: SceneOptions, editorWorld?: ReturnType<typeof createWorld>) {
   const cast: Array<{ actor: Actor; character: Character; nativeHeight: number }> = []
   // A failed asset must release any previously loaded actor.
   try {
     if (atmosphere?.outdoors !== undefined) validateOutdoors(atmosphere.outdoors,objects)
+    if (storm !== undefined) validateStorm(storm)
     for (const actor of actors) {
       const character=await Character.load(actor.look)
       // Measure the neutral, unscaled body, not accessories or posed arms.
@@ -260,6 +268,9 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
     const primitives = createCompositor(world.scene)
     owned.push(primitives.dispose)
     await primitives.loadModels(objects)
+    const weather = storm ? createStorm(world.scene) : undefined
+    if (weather) owned.push(weather.dispose)
+    let physics: ReturnType<typeof createPhysicsWorld> | undefined
     const outdoors = climate && createOutdoorPass(world,climate,({object,material})=>{
       const surface=primitives.modelMaterials(object)?.surface(material)
       if(!surface)throw Error('Missing environment surface')
@@ -267,7 +278,8 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
     })
     if (outdoors) owned.push(outdoors.dispose)
     for (const { actor, character } of cast) character.object.userData.stageObjectId = actor.id
-    const updateShadows = !cast.length && !environment && !terrain && !outdoors && !shaderPack && renderStyle !== 'voxel'
+    const updateShadows = !cast.length && !environment && !terrain && !outdoors && !shaderPack && !storm && renderStyle !== 'voxel'
+      && !objects.some(item => item.animation?.enabled || item.life || item.physics?.body === 'dynamic')
       ? staticShadows(world, primitives.group) : undefined
     const raycaster = new THREE.Raycaster()
     const views: SkeletonView[] = []
@@ -299,13 +311,19 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
         return undefined
       },
       draw(time: number, editorView?: ReturnType<typeof sampleShot>) {
+        const stormSample = sampleStorm(storm, time)
+        weather?.draw(stormSample)
+        if (!physics && objects.some(item => item.physics)) physics = createPhysicsWorld(storm)
+        const physicsPose = physics?.sample(objects, time)
         for (const { actor, character, nativeHeight } of cast) {
           character.object.scale.setScalar((actor.height??nativeHeight)/nativeHeight)
           const { frame, active } = sampleCues(actor.cues, time, actor.clips, character.reach)
-          const { x,y,z,yaw } = sampleActorPath(actor,time)
-          character.object.position.set(x,y,z)
-          character.object.rotation.y = yaw * Math.PI / 180
-          character.pose(frame, { prop: active && (actor.clips?.[active.play] ?? presets[active.play as PresetName]).prop })
+          const place = sampleActorPath(actor,time)
+          const gaze = sampleGaze(actor, time, actors, objects, physicsPose)
+          const aimed = aimGaze(frame, place, actor.height ?? nativeHeight, gaze.target, gaze.strength)
+          character.object.position.set(place.x, place.y, place.z)
+          character.object.rotation.y = (place.yaw + aimed.bodyYaw) * Math.PI / 180
+          character.pose(aimed.frame, { prop: active && (actor.clips?.[active.play] ?? presets[active.play as PresetName]).prop })
         }
         for (const view of views) view.update()
         const shot = editorView ?? sampleShot(shots,time)
@@ -320,7 +338,7 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
           sky?.draw(look,world.camera);world.floor.visible=!generated&&look.floor;world.sun.color.set(look.sunColor);world.sun.intensity=look.sunPower
           if(fog){fog.color.set(look.fogColor);fog.near=look.fogNear;fog.far=Math.max(look.fogNear+.1,look.fogFar)}
         }
-        primitives.sync(objects,time)
+        primitives.sync(objects,time,physicsPose)
         updateShadows?.(objects)
         if(renderStyle==='voxel'){applyVoxelStyle(world.scene);world.renderer.shadowMap.type=THREE.PCFShadowMap;world.renderer.toneMapping=THREE.ACESFilmicToneMapping}
         if (!cinematic && renderStyle!=='voxel') world.renderer.toneMapping = lighting?.exposure === undefined || lighting.exposure === 1 ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping

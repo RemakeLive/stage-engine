@@ -2,6 +2,10 @@ import type { Reveal } from '../../../extensions/stage-characters/src/rig/reveal
 import { l } from '../i18n.ts'
 import { outdoorDefaults, type Outdoors } from '../../../extensions/stage-characters/src/rig/outdoor-data.ts'
 import type { ModelAnimation } from '../../../extensions/stage-characters/src/rig/animation-data.ts'
+import type { ProceduralLife } from '../../../extensions/stage-characters/src/rig/life-data.ts'
+import type { ObjectPhysics } from '../../../extensions/stage-characters/src/rig/physics-data.ts'
+import type { Gaze } from '../../../extensions/stage-characters/src/rig/gaze-data.ts'
+import type { StormOptions } from '../../../extensions/stage-characters/src/rig/storm-data.ts'
 import type { MaterialOverrides } from '../../../extensions/stage-characters/src/rig/material-data.ts'
 
 // Data only. The optional runtime validates advanced layers. Studio never
@@ -19,6 +23,7 @@ export type Item = {
   position: Vec3; rotation?: Vec3; scale?: Vec3; keys?: Key[]
   color?: string; intensity?: number; particle?: Particle
   glb?: string; materialOverrides?: MaterialOverrides; animation?: ModelAnimation
+  life?: ProceduralLife; physics?: ObjectPhysics
   material?: { roughness?: number; metalness?: number; opacity?: number; emissive?: string; emissiveIntensity?: number }
 }
 export type ActorPose = { at: number; x: number; y?: number; z?: number; yaw?: number }
@@ -32,6 +37,7 @@ export type Actor = {
         colors?: { skin?: string; shirt?: string; pants?: string } }
   // Imported clips are opaque to these controls. Cue edits only change references.
   clips?: Record<string, unknown>
+  gaze?: Gaze
 }
 export type Model = {
   actors: Actor[]; shots: Shot[]; objects: Item[]; background: string
@@ -41,6 +47,7 @@ export type Model = {
   environment?: 'cinematic' | 'village' | ''
   atmosphere?: { outdoors?: Outdoors; [key: string]: unknown }
   atmosphereKeys?: { at: number }[]
+  storm?: StormOptions
 }
 export { MAX_SCENE_OBJECTS as maxObjects } from '../../../extensions/stage-characters/src/object-budget.ts'
 import { MAX_ACTORS as maxActors, MAX_TRACK_KEYS as maxKeys, MAX_SCENE_LIGHTS as maxLights,

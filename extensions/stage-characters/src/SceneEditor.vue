@@ -64,6 +64,14 @@ const lightingFields = [
   { key: 'fog', es: 'Densidad de niebla', en: 'Fog density', min: .25 },
 ] as const
 const vfxFields = [{ key: 'weather', es: 'Clima', en: 'Weather' }, { key: 'portalStrength', es: 'Energía del portal', en: 'Portal energy' }] as const
+const lifeModes = ['flap', 'walk', 'hop', 'swim'] as const
+const storm = computed(() => props.value.storm)
+function toggleStorm(event: Event) {
+  remember()
+  if ((event.target as HTMLInputElement).checked)
+    props.value.storm = { intensity: 1, position: [0, 0, 0], radius: 18, seed: 1 }
+  else delete props.value.storm
+}
 const icons = { group:Layers,box:Box,sphere:Circle,cylinder:Cylinder,cone:Shapes,plane:Shapes,torus:Circle,light:Lightbulb,model:Box,particles:Shapes }
 const duration = computed(() => project.value.scene.duration!)
 const props = computed(() => project.value.props)
@@ -228,6 +236,7 @@ onBeforeUnmount(() => {
 // Track structural changes only. Position/camera/lighting edits feed the live
 // renderer's same arrays and objects, without rebuilding the WebGL context.
 watch(project, () => { void rebuild() })
+watch(() => props.value.storm, () => { void rebuild() })
 watch(() => snapshot([props.value.environment, props.value.background, props.value.skeleton, props.value.renderStyle, props.value.terrain, props.value.shaderPack, !!props.value.atmosphere, !!props.value.atmosphereKeys,
   !!outdoors.value, outdoors.value?.water?.object, outdoors.value?.water?.material, outdoors.value?.dome?.object, outdoors.value?.dome?.material,
   props.value.actors.map(a => [a.id, a.look]),props.value.objects?.filter(o=>o.kind==='model').map(o=>[o.id,o.glb,o.voxel?.plan])]), () => { void rebuild() })
@@ -711,6 +720,19 @@ function pointerUp(event: PointerEvent) {
         <label class="field">{{l('Altura (unidades)','Height (units)')}}<input type="number" min=".1" max="100" step=".1" :value="actor.height??5" @change="updateNumeric($event,n=>{if(actor)actor.height=n},actor.height??5,.1,100)"></label>
         <label class="field">{{ l('Giro Y (°)', 'Yaw (°)') }}<input :disabled="transformFull" type="number" min="-720" max="720" step="5" :value="pretty(path.yaw)"
           @change="updateNumeric($event, n => keyActor({ yaw: n }), path!.yaw, -720, 720)"></label>
+        <p class="tree-label">{{ l('Mirada','Gaze') }}</p>
+        <label class="check-field"><input type="checkbox" :checked="!!actor.gaze" @change="remember(); if (($event.target as HTMLInputElement).checked) actor.gaze = { target: { point: [0, 8, -4] }, strength: 1 }; else delete actor.gaze">{{ l('Seguir un punto','Track a point') }}</label>
+        <template v-if="actor.gaze?.target?.point">
+          <div class="coordinates">
+            <label v-for="axis in axes" :key="'gaze-' + axis"><span>{{ names[axis] }}</span>
+              <input type="number" step=".25" min="-500" max="500" :value="pretty(actor.gaze.target.point[axis]!)"
+                @change="updateNumeric($event, n => { if (actor?.gaze?.target?.point) actor.gaze.target.point[axis] = n }, actor.gaze.target.point[axis]!, -500, 500)">
+            </label>
+          </div>
+          <label class="field">{{ l('Fuerza','Strength') }}
+            <input type="number" min="0" max="1" step=".05" :value="actor.gaze.strength ?? 1"
+              @change="updateNumeric($event, n => { if (actor?.gaze) actor.gaze.strength = n }, actor.gaze.strength ?? 1, 0, 1)"></label>
+        </template>
         <label class="field">{{ l('Movimiento', 'Motion') }}
           <select :disabled="full(actor.cues)" :value="motion" @change="remember(); keyMotion(($event.target as HTMLSelectElement).value); track = 'motion'">
             <option v-for="(preset, name) in presets" :key="name" :value="name">{{ t(preset.label as Message) }}</option>
@@ -721,10 +743,45 @@ function pointerUp(event: PointerEvent) {
       <div v-else-if="selectedObject" class="inspector-content">
         <p class="inspector-name"><component :is="icons[selectedObject.kind]" />{{ selectedObject.name ?? selectedObject.id }} <small>{{ objectName(selectedObject.kind) }}</small></p>
         <label class="field">{{ l('Nombre','Name') }}<input :value="selectedObject.name ?? selectedObject.id" maxlength="100" @change="remember();selectedObject.name=($event.target as HTMLInputElement).value"></label>
-        <label class="field">{{ l('Grupo padre','Parent group') }}<select :value="selectedObject.parent ?? ''" @change="setParent"><option value="">{{ l('Raíz','Root') }}</option><option v-for="item in parentChoices" :key="item.id" :value="item.id">{{ item.name ?? item.id }}</option></select></label>
+        <label class="field">{{ l('Grupo padre','Parent group') }}<select :disabled="!!selectedObject.physics" :value="selectedObject.parent ?? ''" @change="setParent"><option value="">{{ l('Raíz','Root') }}</option><option v-for="item in parentChoices" :key="item.id" :value="item.id">{{ item.name ?? item.id }}</option></select></label>
         <div class="row-actions"><button @click="remember();selectedObject.visible=selectedObject.visible===false"><EyeOff v-if="selectedObject.visible===false"/><Eye v-else/>{{ l('Visibilidad','Visibility') }}</button><button @click="duplicateObject"><Copy/>{{ l('Duplicar','Duplicate') }}</button></div>
         <ModelAnimationInspector v-if="modelClips?.length" :key="'animation-' + selectedObject.id"
           :clips="modelClips" :animation="selectedObject.animation" :time="time" @change="editAnimation" />
+        <template v-if="selectedObject.kind === 'model' && !selectedObject.voxel">
+          <p class="tree-label">{{ l('Vida procedural','Procedural life') }}</p>
+          <label class="field">{{ l('Modo','Mode') }}
+            <select :value="selectedObject.life?.mode ?? ''" @change="remember(); {
+              const mode = ($event.target as HTMLSelectElement).value
+              if (!mode) delete selectedObject.life
+              else selectedObject.life = { mode: mode as typeof lifeModes[number], enabled: true, rate: selectedObject.life?.rate ?? 1, amplitude: selectedObject.life?.amplitude ?? 1, phaseMs: selectedObject.life?.phaseMs ?? 0 }
+            }">
+              <option value="">{{ l('Ninguno','None') }}</option>
+              <option v-for="mode in lifeModes" :key="mode" :value="mode">{{ mode }}</option>
+            </select>
+          </label>
+          <template v-if="selectedObject.life">
+            <label class="field">{{ l('Velocidad','Rate') }}<input type="number" min="-8" max="8" step=".05" :value="selectedObject.life.rate ?? 1" @change="updateNumeric($event, n => { if (selectedObject?.life) selectedObject.life.rate = n }, selectedObject.life.rate ?? 1, -8, 8)"></label>
+            <label class="field">{{ l('Amplitud','Amplitude') }}<input type="number" min="0" max="2" step=".05" :value="selectedObject.life.amplitude ?? 1" @change="updateNumeric($event, n => { if (selectedObject?.life) selectedObject.life.amplitude = n }, selectedObject.life.amplitude ?? 1, 0, 2)"></label>
+          </template>
+        </template>
+        <template v-if="selectedObject.kind !== 'group' && selectedObject.kind !== 'light' && selectedObject.kind !== 'particles'">
+          <p class="tree-label">{{ l('Física','Physics') }}</p>
+          <label class="field">{{ l('Cuerpo','Body') }}
+            <select :disabled="!!selectedObject.parent" :value="selectedObject.physics?.body ?? ''" @change="remember(); {
+              const body = ($event.target as HTMLSelectElement).value
+              if (!body) delete selectedObject.physics
+              else selectedObject.physics = { body: body as 'static' | 'dynamic', mass: selectedObject.physics?.mass ?? 1 }
+            }">
+              <option value="">{{ l('Ninguno','None') }}</option>
+              <option value="static">{{ l('Estático','Static') }}</option>
+              <option value="dynamic">{{ l('Dinámico','Dynamic') }}</option>
+            </select>
+          </label>
+          <label v-if="selectedObject.physics?.body === 'dynamic'" class="field">{{ l('Masa','Mass') }}
+            <input type="number" min=".01" max="1000" step=".05" :value="selectedObject.physics.mass ?? 1"
+              @change="updateNumeric($event, n => { if (selectedObject?.physics) selectedObject.physics.mass = n }, selectedObject.physics.mass ?? 1, .01, 1000)">
+          </label>
+        </template>
         <MaterialInspector v-if="surface" :key="selectedObject.id" :slots="surface.slots" :preview="surface.preview"
           :overrides="selectedObject.materialOverrides" @change="editMaterials" />
         <fieldset :disabled="transformFull" v-for="field in transforms" :key="field">
@@ -777,6 +834,29 @@ function pointerUp(event: PointerEvent) {
           <label v-for="{ key, es, en } in vfxFields" :key="key" class="field">{{ l(es, en) }}
             <input type="number" min="0" max="2" step=".05" :value="vfx[key] ?? 1"
               @change="updateNumeric($event, n => { vfx[key] = n }, vfx[key] ?? 1, 0, 2)"></label>
+        </template>
+        <p class="tree-label">{{ l('Tormenta / huracán','Storm / hurricane') }}</p>
+        <label class="check-field"><input type="checkbox" :checked="!!storm" @change="toggleStorm">{{ l('Activar tormenta','Enable storm') }}</label>
+        <template v-if="storm">
+          <label class="field">{{ l('Intensidad','Intensity') }}
+            <input type="number" min="0" max="2" step=".05" :value="storm.intensity ?? 1"
+              @change="updateNumeric($event, n => { storm!.intensity = n }, storm.intensity ?? 1, 0, 2)"></label>
+          <label class="field">{{ l('Radio','Radius') }}
+            <input type="number" min="1" max="500" step="1" :value="storm.radius ?? 18"
+              @change="updateNumeric($event, n => { storm!.radius = n }, storm.radius ?? 18, 1, 500)"></label>
+          <label class="field">{{ l('Semilla','Seed') }}
+            <input type="number" min="0" max="1000000000" step="1" :value="storm.seed ?? 1"
+              @change="updateNumeric($event, n => { storm!.seed = Math.round(n) }, storm.seed ?? 1, 0, 1000000000)"></label>
+          <fieldset>
+            <legend>{{ l('Centro','Center') }}</legend>
+            <div class="coordinates">
+              <label v-for="axis in axes" :key="'storm-' + axis"><span>{{ names[axis] }}</span>
+                <input type="number" step=".25" min="-500" max="500"
+                  :value="pretty((storm.position ?? [0, 0, 0])[axis]!)"
+                  @change="updateNumeric($event, n => { const p = [...(storm!.position ?? [0, 0, 0])] as [number, number, number]; p[axis] = n; storm!.position = p }, (storm.position ?? [0, 0, 0])[axis]!, -500, 500)">
+              </label>
+            </div>
+          </fieldset>
         </template>
         <label class="field">{{l('Estilo de render','Render style')}}<select :value="props.renderStyle??'natural'" @change="remember();props.renderStyle=($event.target as HTMLSelectElement).value as 'natural'|'voxel'"><option value="natural">{{l('Natural','Natural')}}</option><option value="voxel">{{ l('Cine voxel', 'Voxel cinema') }}</option></select></label>
         <p class="tree-label">{{l('Shader packs · experimental','Shader packs · experimental')}}</p>

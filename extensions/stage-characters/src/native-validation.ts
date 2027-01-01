@@ -37,7 +37,7 @@ function pose(item: { position: number[]; rotation?: number[]; scale?: number[] 
 }
 
 function validateActor(actor: Actor, skin: (value: string) => void) {
-  fields(actor, ['id', 'look', 'height', 'path', 'cues', 'clips'])
+  fields(actor, ['id', 'look', 'height', 'path', 'cues', 'clips', 'gaze'])
   check(actor.id !== '@world')
   const { look } = actor
   if (look.kind === 'minecraft') {
@@ -63,6 +63,11 @@ function validateActor(actor: Actor, skin: (value: string) => void) {
     fields(cue, ['at', 'play', 'speed', 'fade'])
     check(cue.play.length <= 100 && (cue.speed ?? 1) <= 1000 && (cue.fade ?? 0) <= 3600000)
   }
+  if (actor.gaze !== undefined) {
+    fields(actor.gaze, ['target', 'strength', 'keys'])
+    if (actor.gaze.target !== undefined) fields(actor.gaze.target, ['point', 'object', 'actor'])
+    for (const key of actor.gaze.keys ?? []) fields(key, ['at', 'strength', 'point', 'object', 'actor'])
+  }
   const clips = Object.entries(actor.clips ?? {})
   check(clips.length <= 1280)
   for (const [name, clip] of clips) {
@@ -87,7 +92,7 @@ function validateActor(actor: Actor, skin: (value: string) => void) {
 /** Accept data only. Check the exact bundled grade before the standalone
  * shader syntax validator. Projects cannot add shader programs or scripts. */
 export function validateNativeProps(value: unknown, duration: number) {
-  fields(value as object, ['actors', 'objects', 'shots', 'lighting', 'background', 'vfx', 'captions', 'environment',
+  fields(value as object, ['actors', 'objects', 'shots', 'lighting', 'background', 'vfx', 'storm', 'captions', 'environment',
     'skeleton', 'atmosphere', 'atmosphereKeys', 'terrain', 'renderStyle', 'shaderPack'])
   const { objects: rawObjects } = value as Record<string, unknown>
   if (Array.isArray(rawObjects)) checkObjectBudget(rawObjects)
@@ -109,12 +114,16 @@ export function validateNativeProps(value: unknown, duration: number) {
     fields(caption, ['text', 'at'])
     check(caption.text.length <= 8192)
   }
+  if (props.storm !== undefined) {
+    fields(props.storm, ['intensity', 'position', 'radius', 'seed', 'keys'])
+    for (const key of props.storm.keys ?? []) fields(key, ['at', 'intensity', 'position', 'radius'])
+  }
   let keys = 0, lights = 0
   const objects = new Map(props.objects?.map(o => [o.id, o]))
   for (const item of objects.values()) {
     fields(item, ['kind', 'id', 'name', 'position', 'parent', 'rotation', 'scale', 'visible', 'color', 'intensity',
-      'keys', 'reveal', 'particle', 'material', 'glb', 'materialOverrides', 'voxel', 'animation'])
-    check(item.id !== '@world' && item.parent !== '' && (item.kind === 'model' || (item.glb === undefined && item.animation === undefined)))
+      'keys', 'reveal', 'particle', 'material', 'glb', 'materialOverrides', 'voxel', 'animation', 'life', 'physics'])
+    check(item.id !== '@world' && item.parent !== '' && (item.kind === 'model' || (item.glb === undefined && item.animation === undefined && item.life === undefined)))
     if (item.kind === 'light') check(++lights <= MAX_SCENE_LIGHTS)
     if (item.particle !== undefined) {
       check(item.kind === 'particles')

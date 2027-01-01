@@ -12,6 +12,10 @@ import type { Actor, SceneObject, SceneOptions, Shot } from './rig/scene.ts'
 import type { Vec3 } from './rig/pose.ts'
 import { sampleObject, objectKinds, validateHierarchy, validateBuilds, decodeGLB } from './rig/compositor.ts'
 import { presets } from './rig/presets.ts'
+import { validateGaze } from './rig/gaze.ts'
+import { validateStorm } from './rig/storm.ts'
+import { validateProceduralLife } from './rig/procedural-life.ts'
+import { validateObjectPhysics } from './rig/physics-data.ts'
 
 /** Snapshot the inverse parent transform at drag start. Offsets have no translation. */
 export function dragSpace(objects: SceneObject[], item: SceneObject, time: number): (delta: Vec3) => Vec3 {
@@ -48,6 +52,7 @@ export interface AuthoringProps {
   atmosphereKeys?: SceneOptions['atmosphereKeys']
   lighting?: SceneOptions['lighting']
   vfx?: SceneOptions['vfx']
+  storm?: SceneOptions['storm']
   captions?: SceneOptions['captions']
 }
 export interface AuthoringProject { document: StageDocument; scene: Scene; layer: Layer; props: AuthoringProps }
@@ -89,9 +94,11 @@ function* sceneTracks(props: AuthoringProps): Generator<{ at: number }[]> {
   yield props.shots
   if (props.atmosphereKeys) yield props.atmosphereKeys
   if (props.captions) yield props.captions
+  if (props.storm?.keys) yield props.storm.keys
   for (const item of props.objects ?? []) if (item.keys) yield item.keys
   for (const actor of props.actors) {
     if (actor.path) yield actor.path
+    if (actor.gaze?.keys) yield actor.gaze.keys
     yield actor.cues
   }
 }
@@ -155,6 +162,12 @@ export function validateSceneProps(p: unknown, duration: number, nativeModel?: (
   }
   validateHierarchy(props.objects ?? [])
   validateBuilds(props.objects ?? [])
+  if (props.storm !== undefined) validateStorm(props.storm, duration)
+  for (const actor of props.actors) if (actor.gaze !== undefined) validateGaze(actor.gaze, duration)
+  for (const item of props.objects ?? []) {
+    if (item.life !== undefined) validateProceduralLife(item.life)
+    if (item.physics !== undefined) validateObjectPhysics(item.physics)
+  }
   if (props.atmosphere?.outdoors !== undefined) validateOutdoors(props.atmosphere.outdoors, props.objects ?? [], slotsOf)
   for (const item of props.objects ?? []) if (item.kind === 'model') {
     if (nativeModel) nativeModel(item)
