@@ -1,3 +1,4 @@
+import type { IsolatedPlayer } from '../../src/player/isolated.ts'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
@@ -219,4 +220,145 @@ test('audio retries HTTP and decode failures explicitly and keeps successful buf
   await page.evaluate(() => (window as any).stage.load(stageExport.bundle))
   await expect.poll(starts).toBeGreaterThan(before)
   expect(requests).toBe(3)
+})
+
+test('a hidden composition advances on host frames and reconciles current runs on reveal', async ({ page }, info) => {
+  const main = await openStage(page, info, {
+    duration: 12000,
+    layers: [{ ...card, motions: [{ at: 1, duration: 500, properties: { opacity: [0, 1] } }] }],
+  }, `${clock}<template><b>{{ layer.time }}|{{ layer.step }}|{{ $attrs.label }}</b></template>`,
+  { autoplay: false }, [{ id: 'overlay', start: 'manual', duration: null, layers: [card] }])
+  const overlay = page.frameLocator('iframe').locator('[data-scene="overlay"]')
+  await expect(main.locator('b')).toHaveText('0|0|')
+  const frame = await (await page.locator('iframe').elementHandle())!.contentFrame()
+  // Simulate Chromium suspending a non-visible iframe, including on
+  // configurations that happen to leave its animation callbacks running.
+  await frame!.evaluate(() => { window.requestAnimationFrame = () => 0 })
+  await page.evaluate(async () => {
+    const stage: IsolatedPlayer = (window as any).stage
+    await stage.setCompositionHidden(true)
+    stage.show('overlay')
+    stage.next()
+    stage.play()
+    await stage.flush()
+  })
+  await page.waitForFunction(() => (window as any).stage.state.time > 80)
+  const result = await page.evaluate(async () => {
+    const stage: IsolatedPlayer = (window as any).stage
+    stage.pause()
+    stage.seek(123.5)
+    stage.seek(456, 'overlay')
+    await stage.setProps('main', 'card', { label: 'first' })
+    await stage.setProps('main', 'card', { label: 'final' })
+    return stage.state
+  })
+  expect(result).toMatchObject({ playing: false, time: 123.5, step: 1, active: [{ scene: 'main' }, { scene: 'overlay', time: 456 }] })
+  await expect(page.evaluate(() => (window as any).stage.whenRendered())).rejects.toThrow(/composition is hidden/)
+  await expect(main.locator('b')).toHaveText('0|0|')
+  await expect(overlay).toHaveCount(0)
+  await page.evaluate(() => (window as any).stage.setCompositionHidden(false))
+  await expect(main.locator('b')).toHaveText('123.5|1|final')
+  await expect(overlay.locator('b')).toHaveText('456|0|')
+  await page.evaluate(async () => {
+    const stage: IsolatedPlayer = (window as any).stage
+    await stage.setCompositionHidden(true)
+    await stage.load(stageExport.bundle, [{ method: 'seek', args: [321] }])
+  })
+  await expect(main).toHaveCount(0)
+  await page.evaluate(() => (window as any).stage.setCompositionHidden(false))
+  await expect(main.locator('b')).toHaveText('321|0|')
+  await expect(overlay).toHaveCount(0)
+})
+
+test('acknowledged props patches recover mismatches and never replay into a replacement', async ({ page }, info) => {
+  const main = await openStage(page, info, { layers: [{ ...card, props: { label: 'base' } }] },
+    '<template><b>{{ $attrs.label }}|{{ $attrs.detail }}</b></template>')
+  const text = main.locator('b')
+  await expect(text).toHaveText('base|')
+  await page.evaluate(async () => {
+    const stage: IsolatedPlayer = (window as any).stage
+    await stage.setProps('main', 'card', { label: 'preview' }, true)
+    await stage.updateProps('main', 'card', { label: 'base' }, { label: 'base', detail: 1 })
+  })
+  await expect(text).toHaveText('base|1')
+  await page.evaluate(async () => {
+    const stage: IsolatedPlayer = (window as any).stage
+    // Both requests use the same last-acknowledged base. The second must
+    // recover with its own full snapshot when the frame is already ahead.
+    await Promise.all([
+      stage.updateProps('main', 'card', { label: 'base', detail: 1 }, { label: 'changed', detail: 1 }),
+      stage.updateProps('main', 'card', { label: 'base', detail: 1 }, { label: 'base', detail: 2 }),
+    ])
+  })
+  await expect(text).toHaveText('base|2')
+  expect(await page.evaluate(async () => {
+    const stage: IsolatedPlayer = (window as any).stage
+    const pending = stage.updateProps('main', 'card', { label: 'base', detail: 2 }, { label: 'late' })
+      .catch(error => error.message)
+    await stage.load(stageExport.bundle)
+    return pending
+  })).toBe('Replaced by another document')
+  await expect(text).toHaveText('base|')
+})
+
+test('reveal waits for canvas readiness without iframe frames and a later hide cancels it', async ({ page }, info) => {
+  const main = await openStage(page, info, { duration: 12000 }, `<script setup>
+    import { ref, watch } from 'vue'
+    const props = defineProps({ revision: Number })
+    const busy = ref(false)
+    watch(() => props.revision, () => { busy.value = true }, { flush: 'post' })
+  </script>
+  <template><div :aria-busy="busy" @ready="busy = false"><canvas :key="revision" /></div></template>`)
+  const root = main.locator('[aria-busy]')
+  await expect(root).toHaveAttribute('aria-busy', 'false')
+  const frame = await (await page.locator('iframe').elementHandle())!.contentFrame()
+  await frame!.evaluate(() => { window.requestAnimationFrame = () => 0 })
+  const begin = async (revision: number) => {
+    await page.evaluate(async revision => {
+      const stage: IsolatedPlayer = (window as any).stage
+      await stage.setCompositionHidden(true)
+      await stage.setProps('main', 'card', { revision })
+      ;(window as any).result = 'waiting'
+      stage.setCompositionHidden(false).then(
+        () => { (window as any).result = 'ready' },
+        error => { (window as any).result = error.message },
+      )
+    }, revision)
+    await expect(root).toHaveAttribute('aria-busy', 'true')
+  }
+  const result = () => page.evaluate(() => (window as any).result)
+  await begin(1)
+  await page.evaluate(() => (window as any).stage.play())
+  await page.waitForFunction(() => (window as any).stage.state.time > 80)
+  expect(await result()).toBe('waiting')
+  await page.evaluate(() => (window as any).stage.pause())
+  await root.dispatchEvent('ready')
+  await expect.poll(result).toBe('ready')
+  await begin(2)
+  await page.evaluate(() => (window as any).stage.setCompositionHidden(true))
+  await expect.poll(result).toBe('Frame superseded')
+  await root.dispatchEvent('ready')
+  await page.evaluate(() => (window as any).stage.setCompositionHidden(false))
+  await expect(root).toHaveAttribute('aria-busy', 'false')
+})
+
+test('a mismatched props base falls back to the full snapshot and preserves write order', async ({ page }, info) => {
+  const main = await openStage(page, info, {}, '<template><b>{{ $attrs.color }}|{{ $attrs.x }}</b></template>')
+  await page.evaluate(async () => {
+    const stage: IsolatedPlayer = (window as any).stage
+    await stage.setProps('main', 'card', { color:'red', x:0 })
+    await stage.updateProps('main', 'card', { color:'blue', x:0 }, { color:'blue', x:1 })
+  })
+  await expect(main.locator('b')).toHaveText('blue|1')
+  await page.evaluate(async () => {
+    const stage: IsolatedPlayer = (window as any).stage
+    const old = { color:'blue', x:2 }
+    await stage.updateProps('main','card', { color:'blue', x:1 }, old)
+    await Promise.all([
+      stage.updateProps('main','card', old, { color:'red', x:2 }),
+      stage.updateProps('main','card', old, { color:'blue', x:3 }),
+      stage.setProps('main','card', { color:'final', x:4 }),
+    ])
+  })
+  await expect(main.locator('b')).toHaveText('final|4')
 })

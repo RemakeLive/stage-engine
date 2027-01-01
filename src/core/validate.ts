@@ -207,6 +207,26 @@ function variants(value: unknown, components: Fields) {
   return ids
 }
 
+/** Reuse the same checks when only an already validated layer's props change. */
+export function validateLayerProps(row: { props?: unknown }, path: string, controls?: ComponentSource['controls']) {
+  if (row.props !== undefined) {
+    for (const [name, prop] of Object.entries(fields(row.props, `${path}.props`))) {
+      const where = `${path}.props.${name}`
+      const control = controls && Object.hasOwn(controls, name) && controls[name]
+      const binding = isBinding(prop)
+      if (binding) {
+        fields(prop, where, ['$from', 'default'])
+        if (!prop.$from.trim()) fail(where + '.$from', 'empty signal path')
+        if (prop.default === undefined) continue
+      }
+      const value = binding ? prop.default : prop
+      if (control) {
+        if (!acceptsControl(control, value)) fail(where, 'invalid value for ' + control.type + ' control')
+      } else json(value, where)
+    }
+  }
+}
+
 function layer(value: unknown, path: string, components: Fields, presets: Map<string, string>) {
   const row = fields(value, path, ['id', 'name', 'component', 'hidden', 'start', 'end', ...layoutFields, 'layouts', 'props', 'motions', 'markers', 'variant'])
   const component = text(row.component, `${path}.component`)
@@ -227,23 +247,7 @@ function layer(value: unknown, path: string, components: Fields, presets: Map<st
   layout(row, path)
   formats(row, path, layoutFields, layout)
   if (row.end !== undefined && (row.end as number) <= ((row.start as number | undefined) ?? 0)) fail(`${path}.end`, 'must be after the start')
-  if (row.props !== undefined) {
-    for (const [name, prop] of Object.entries(fields(row.props, `${path}.props`))) {
-      const where = `${path}.props.${name}`
-      const controls = (components[component] as ComponentSource).controls
-      const control = controls && Object.hasOwn(controls, name) && controls[name]
-      const binding = isBinding(prop)
-      if (binding) {
-        fields(prop, where, ['$from', 'default'])
-        if (!prop.$from.trim()) fail(where + '.$from', 'empty signal path')
-        if (prop.default === undefined) continue
-      }
-      const value = binding ? prop.default : prop
-      if (control) {
-        if (!acceptsControl(control, value)) fail(where, 'invalid value for ' + control.type + ' control')
-      } else json(value, where)
-    }
-  }
+  validateLayerProps(row, path, (components[component] as ComponentSource).controls)
   if (row.markers !== undefined) {
     for (const [id, item] of Object.entries(fields(row.markers, path + '.markers'))) {
       const at = path + '.markers.' + id

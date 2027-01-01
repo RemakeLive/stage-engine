@@ -37,6 +37,7 @@ try {
   browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
   const fixture = await desktop()
   await mobile(fixture)
+  await syncLayers(fixture)
   assert.deepEqual(errors, [])
   console.log('Native Studio 3D desktop, mobile and offline export passed')
 } finally {
@@ -423,5 +424,83 @@ async function mobile({ fixture, original }) {
   await page.screenshot({ path: out + 'touch.png' })
   await button(page, '2D').tap()
   await expect(timeline(page)).toHaveValue('1500')
+  await page.close()
+}
+
+// One authored edit may validate its own model once. A second native layer
+// must remain untouched, including when the timeline reads its duration.
+async function syncLayers({ original }) {
+  const { page } = await studio()
+  await page.route('**/stage-3d/studio-viewport.js', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: `export * from './studio-viewport.js?original'
+      import { validateNativeProps as validate } from './studio-viewport.js?original'
+      export function validateNativeProps(value, duration) {
+        window.checked?.push(value.objects[0].id)
+        return validate(value, duration)
+      }`,
+  }))
+  const doc = structuredClone(original)
+  doc.name = 'Two native layers'
+  const second = structuredClone(sceneLayer(doc))
+  second.id = 'other'
+  second.props.objects[0].id = 'unrelated'
+  second.hidden = true
+  doc.scenes[0].layers.push(second)
+  await open(page, doc)
+  await button(page, '3D').click()
+  await ready(page)
+  await page.evaluate(() => { window.checked = [] })
+  const title = page.getByLabel('Object name', { exact: true })
+  const before = await title.inputValue()
+  await title.fill('Updated')
+  await title.press('Enter')
+  await expect(title).toBeEnabled()
+  await button(page, 'Undo').click()
+  await expect(title).toHaveValue(before)
+  await button(page, 'Redo').click()
+  await expect(title).toHaveValue('Updated')
+  assert.deepEqual(await page.evaluate(() => window.checked), ['box'])
+  await button(page, '2D').click()
+  await expect(page.locator('.viewport')).toBeVisible()
+  // Enqueue a seek and enter synchronously, before the frame replies.
+  await button(page, '3D').evaluate(async button => {
+    const seeking = window.stageControl.execute('seek', { scene: 'main', time: 1678 })
+    button.click()
+    await seeking
+  })
+  await ready(page)
+  await expect(timeline(page)).toHaveValue('1678')
+  await expect(title).toHaveValue('Updated')
+  await button(page, '2D').click()
+  await button(page, 'Play').click()
+  await expect.poll(async () => Number(await timeline(page).inputValue())).toBeGreaterThan(1678)
+  await button(page, '3D').click()
+  await ready(page)
+  await expect(button(page, 'Play')).toBeVisible()
+  await expect(title).toBeEnabled()
+  await button(page, '2D').click()
+  // A previously closed signal scene still needs its show and initial seek.
+  const signal = structuredClone(original)
+  signal.scenes[0].start = { signal: 'notify' }
+  sceneLayer(signal).start = 300
+  await page.evaluate(async document => {
+    const execute = window.stageControl.execute
+    await execute('set_document', { document })
+    await execute('pause')
+    await execute('select', { scene: 'main', layer: document.scenes[0].layers[0].id })
+  }, signal)
+  await button(page, '3D').click()
+  await ready(page)
+  await expect(timeline(page)).toHaveValue('300')
+  await button(page, '2D').click()
+  // A queued replacement cannot admit the old project's requested layer.
+  await button(page, '3D').evaluate(async (button, document) => {
+    const replacing = window.stageControl.execute('set_document', { document })
+    button.click()
+    await replacing
+  }, overlay)
+  await expect(canvas(page)).toHaveCount(0)
+  assert.equal(sceneLayer(await snapshot(page)), undefined)
   await page.close()
 }

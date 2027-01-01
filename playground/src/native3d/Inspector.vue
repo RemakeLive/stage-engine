@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, inject, shallowRef, watch } from 'vue'
-import { ChevronDown, ChevronLeft, ChevronRight, Copy, DiamondMinus, DiamondPlus, RotateCcw, Trash2 } from '@lucide/vue'
+import { computed, defineAsyncComponent, inject, ref, shallowRef, watch } from 'vue'
+import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Copy, DiamondMinus, DiamondPlus, RotateCcw, Trash2 } from '@lucide/vue'
 import { actorPose, camera, descendants, duplicate, editable, editOutdoors, marks, maxActors, maxLights, maxObjects,
   pose, removeObject, replace, setShot, title, toggleKey, transform,
   type Item, type Key, type Model, type Particle, type Shot, type Transform, type Vec3 } from './model.ts'
@@ -21,9 +21,24 @@ const modelMaterials = inject<(id: string) => Materials | undefined>('nativeMode
 const modelClips = inject<(id: string) => ModelClip[] | undefined>('nativeModelClips')
 const clips = computed(() => item.value?.kind === 'model' ? modelClips?.(item.value.id) : undefined)
 const surface = computed(() => item.value?.kind === 'model' ? modelMaterials?.(item.value.id) : undefined)
+const waterBinding = computed(() => {
+  const water = props.model.atmosphere?.outdoors?.water
+  if (props.model.environment !== 'cinematic' && item.value?.kind === 'model' && water?.object === item.value.id) return water
+})
+const waterMaterial = computed(() => {
+  const material = waterBinding.value?.material
+  if (!material) return ''
+  const name = surface.value?.slots.find(slot => slot.id === material)?.name
+  return '#' + material.slice('material:'.length) + (name ? ' · ' + name : '')
+})
+const revealWater = ref(false)
 const readSlots = shallowRef<(encoded: string) => OutdoorSlot[]>()
 watch(() => props.id, async id => {
-  if (id !== '@world' || readSlots.value) return
+  if (id !== '@world') {
+    revealWater.value = false
+    return
+  }
+  if (readSlots.value) return
   try { readSlots.value = (await runtime()).outdoorSlots }
   catch (error) { emit('error', String(error)) }
 }, { immediate: true })
@@ -131,6 +146,10 @@ function remove() {
 function copy() {
   if (canDuplicate.value && !props.disabled) emit('edit', ...duplicate(props.model, props.id))
 }
+function openWaterSettings() {
+  revealWater.value = true
+  emit('select', '@world')
+}
 function onEnter(event: KeyboardEvent) {
   if (event.target instanceof HTMLInputElement && ['number', 'text'].includes(event.target.type)) event.target.blur()
 }
@@ -147,6 +166,11 @@ function onEnter(event: KeyboardEvent) {
         :aria-label="actor ? l('Eliminar actor', 'Delete actor') : removeTitle" :disabled="disabled || children.size > 1" @click="remove"><Trash2 /></button>
     </header>
     <header v-else><h2>{{ id === '' ? l('Cámara', 'Camera') : l('Iluminación', 'Lighting') }}</h2></header>
+
+    <div v-if="waterBinding" class="water-binding">
+      <p>{{ l('Superficie de agua del exterior animado', 'Animated outdoors water surface') }} · {{ waterMaterial }}</p>
+      <button type="button" @click="openWaterSettings">{{ l('Abrir ajustes del agua', 'Open water settings') }} <ArrowRight /></button>
+    </div>
 
     <template v-if="item || actor || id === ''">
       <div class="native-keys">
@@ -247,7 +271,7 @@ function onEnter(event: KeyboardEvent) {
       </label>
       <fieldset v-if="readSlots && model.environment !== 'cinematic'" :disabled="disabled">
         <OutdoorInspector :es="es" :objects="model.objects" :settings="model.atmosphere?.outdoors"
-          :read-slots="readSlots" @change="emit('edit', editOutdoors(model, $event))" />
+          :read-slots="readSlots" :reveal-water="revealWater" @change="emit('edit', editOutdoors(model, $event))" />
       </fieldset>
     </template>
   </section>
@@ -257,6 +281,9 @@ function onEnter(event: KeyboardEvent) {
 .native-inspector > * { flex: none }
 .native-inspector header { padding-bottom: 6px }
 .native-inspector header :is(.title, h2) { flex: 1; min-width: 0; text-overflow: ellipsis; overflow: hidden }
+.water-binding { display: grid; justify-items: start; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 6px }
+.water-binding p { margin: 0; overflow-wrap: anywhere }
+.water-binding svg { width: 14px; color: var(--accent-text) }
 .native-keys, .prop-row { display: flex; align-items: center; justify-content: space-between; gap: 4px }
 .native-keys button:not(.icon) { flex: 1; padding-inline: 6px }
 .native-keys output { font: 11px 'JetBrains Mono Variable', monospace }

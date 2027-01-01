@@ -1,6 +1,6 @@
 import type { Layer, StageDocument } from '../../../src/index.ts'
 import { free, findScene, editDocument } from '../../../src/control/commands.ts'
-import { validateDocument } from '../../../src/core/validate.ts'
+import { validateDocument, validateLayerProps } from '../../../src/core/validate.ts'
 import { catalogDocument, checkCredits } from '../../../extensions/stage-characters/src/catalog-document.ts'
 import { trustedGrade } from '../../../extensions/stage-characters/src/rig/grade.ts'
 import { heldRates } from '../../../extensions/stage-characters/src/rig/held-rates.ts'
@@ -105,6 +105,19 @@ export function insertLayer(doc: StageDocument, scene: string) {
   return next
 }
 
+// Only validated immutable Studio snapshots are memoized. Full document
+// loads and explicit updates always recheck their input, including shaders.
+const models = new WeakMap<Layer, Model>()
+
+export function inspectModel(layer: Layer): Model {
+  return models.get(layer) ?? readModel(layer)
+}
+
+export function validateInspectorEdit(layer: Layer) {
+  validateLayerProps(layer, 'Stage3D')
+  readModel(layer)
+}
+
 // Trimming or moving a clip must not erase keys beyond its visible range.
 export function readModel(layer: Layer): Model {
   if (layer.variant !== undefined) throw Error('Stage 3D does not support variant overrides')
@@ -113,7 +126,9 @@ export function readModel(layer: Layer): Model {
     throw Error('Invalid Stage 3D layer')
   }
   const validate = validator() ?? validateModel
-  return validate(layer.props, 3_600_000)
+  const model = validate(layer.props, 3_600_000)
+  models.set(layer, model)
+  return model
 }
 
 export async function checkNativeLayers(doc: StageDocument) {
