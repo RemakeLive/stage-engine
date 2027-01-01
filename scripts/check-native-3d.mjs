@@ -454,6 +454,20 @@ async function mobile({ fixture, original }) {
   assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
   const { x, y, width, height } = await canvas(page).boundingBox()
   const cdp = await page.context().newCDPSession(page)
+  // Start orbit before a second input enables flight. The first finger's
+  // release must reach OrbitControls so the next single touch can orbit.
+  const touch = dx => [{ x: x + 26 + dx, y: y + 24 }]
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: touch(0) })
+  await toolbar(page, 'flight').evaluate(el => el.click())
+  await expect(toolbar(page, 'flight')).toHaveAttribute('aria-pressed', 'true')
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await toolbar(page, 'flight').evaluate(el => el.click())
+  await toolbar(page, 'camera').tap()
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: touch(0) })
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: touch(40) })
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await expect(toolbar(page, 'camera')).toHaveAttribute('aria-pressed', 'false')
+  await toolbar(page, 'camera').tap()
   const finger = dx => [{ x: x + width / 2 + height * .1 + dx, y: y + height / 2 }]
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: finger(0) })
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: finger(30) })

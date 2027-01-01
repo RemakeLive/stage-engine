@@ -315,6 +315,9 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
   // that began off the gizmo still pass both pointers through to OrbitControls.
   function guardPointer(event: PointerEvent) {
     if (flying) {
+      // A touch that began in orbit must still reach Three's document-level
+      // cleanup if a second input toggles flight before that touch ends.
+      if (pointer?.id !== event.pointerId && (event.type === 'pointerup' || event.type === 'pointercancel')) return
       event.stopImmediatePropagation()
       if (pointer?.id !== event.pointerId) return
       if (event.type !== 'pointermove') { pointer = undefined; return }
@@ -348,6 +351,7 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
     if (tap && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > 5) tap = undefined
   }, { capture: true, signal })
   canvas.addEventListener('pointerup', event => {
+    if (flying) return
     gizmo.enabled = true
     const start = tap
     tap = undefined
