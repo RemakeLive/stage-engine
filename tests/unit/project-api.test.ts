@@ -401,3 +401,46 @@ test('verified model reuse is bounded and cancellation does not admit a failed f
   for (let i = 1; i <= 16; i++) await read(i * 16)
   expect(await read(0)).toBe(16)
 })
+
+test('sequence recipes resolve only on demand and check all existing v1 rows before fetching any', async () => {
+  const signal = new AbortController().signal
+  const chapters = ['west', 'east'].map(id => ({
+    project: { ...row, id, thumbnail: id + '.webp', file: id + '-' + row.sha256 + '.bin' },
+    duration: 2000, fadeIn: 0, fadeOut: 300, shots: [{ at: 0, from: [0,1,3], to: [0,0,0] }],
+  }))
+  function recipe(parts: unknown[]) {
+    const raw = JSON.stringify({ version: 1, background: '#fedcba', chapters: parts })
+    const data = gzipSync(raw)
+    const hash = createHash('sha256').update(data).digest('hex')
+    const item: Project = { ...row, id: 'pair', format: 'sequence-v1', thumbnail: 'pair.webp',
+      file: 'pair-' + hash + '.bin', bytes: data.length, sha256: hash, jsonBytes: Buffer.byteLength(raw), assetBytes: body.length * 2 }
+    return { item, data }
+  }
+  const { item, data } = recipe(chapters)
+  const request = vi.fn().mockResolvedValueOnce(Response.json({ ...index, tours: 'tours.json' }))
+    .mockResolvedValueOnce(Response.json({ version: 2, projects: [], sequences: [item] }))
+    .mockResolvedValueOnce(response(data)).mockResolvedValueOnce(response()).mockResolvedValueOnce(response())
+  vi.stubGlobal('fetch', request)
+  const rows = await catalog(signal)
+  expect(rows.map(r => r.id)).toEqual([row.id, 'pair'])
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(transferBytes(item)).toBe(data.length + 2 * body.length)
+  const progress = vi.fn()
+  expect(await projectData(rows[1]!, signal, progress)).toMatchObject({
+    background: '#fedcba', parts: chapters.map(c => ({ ...c, data: JSON.parse(json) })),
+  })
+  expect(progress).toHaveBeenLastCalledWith(transferBytes(item))
+  expect(request).toHaveBeenLastCalledWith(root + chapters[1]!.project.file, expect.anything())
+  const last = chapters[1]!
+  for (const patch of [
+    { duration: 3000 }, { fadeIn: -1 }, { fadeOut: 2001 }, { shots: [] },
+    { project: item }, { project: chapters[0]!.project },
+    { project: { ...last.project, bytes: 1 } }, { project: { ...last.project, jsonBytes: 32 * 1024 ** 2 } },
+    { project: { ...last.project, file: '../remote' } },
+  ]) {
+    const invalid = recipe([chapters[0], { ...last, ...patch }])
+    request.mockClear().mockResolvedValueOnce(response(invalid.data))
+    await expect(projectData(invalid.item, signal)).rejects.toThrow()
+    expect(request).toHaveBeenCalledTimes(1)
+  }
+})

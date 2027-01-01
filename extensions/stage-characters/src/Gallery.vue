@@ -37,6 +37,7 @@ async function start(id: string | null) {
     if (id === null) return
     const item = list.find(row => row.id === id || row.tour?.id === id)
     if (!item) throw Error()
+    if (item.format === 'sequence-v1') return location.replace('../#' + item.id)
     selected.value = item
     const [{data, entry}, reader, component] = await Promise.all([
       loadEntry(item, signal, (n, row) => {
@@ -47,7 +48,7 @@ async function start(id: string | null) {
       import('./project.ts'), import('./SceneEditor.vue'),
     ])
     signal.throwIfAborted()
-    if (!('editor' in entry) || entry.editor !== 'stage-3d') throw Error()
+    if (!('editor' in entry) || entry.editor !== 'stage-3d' || entry.format === 'sequence-v1') throw Error()
     const project = reader.fromCatalog(data, entry.duration, entry.title[locale.value === 'es' ? 'es' : 'en'], entry.format, entry.credits, entry.layerName)
     signal.throwIfAborted()
     editor.value = component.default
@@ -107,7 +108,7 @@ void start(requested)
       <a v-if="requested" href="./">{{ l('Ver todos','All projects') }}</a>
       <p v-if="!error && items.length">{{ l('Elige un proyecto para editar una copia. Guarda los cambios con Exportar Stage.', 'Choose a project to edit a copy. Save changes with Export Stage.') }}</p>
       <nav>
-        <a v-for="item in items" :key="item.id" :href="'?project=' + item.id">
+        <a v-for="item in items" :key="item.id" :href="item.format === 'sequence-v1' ? '../#' + item.id : '?project=' + item.id">
           <img :src="thumbnail(item)" alt="" loading="lazy" referrerpolicy="no-referrer">
           <strong>{{ l(item.title.es, item.title.en) }}</strong> · {{ formatNumber(item.duration / 1000) }} s · {{ mib(transferBytes(item)) }} MiB
           <p>{{ l(item.description.es, item.description.en) }}</p>
