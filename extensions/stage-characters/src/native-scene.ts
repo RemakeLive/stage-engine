@@ -38,7 +38,10 @@ export function refreshScene(scene: ReturnType<typeof liveScene>, next: Authorin
   if (current.length !== models.length || current.some((item, i) => item.id !== models[i]!.id ||
     item.glb !== models[i]!.glb || !sameVoxelPlan(item.voxel?.plan, models[i]!.voxel?.plan))) return false
 
-  scene.objects.splice(0, scene.objects.length, ...next.objects ?? [])
+  // Keep the show’s array identity without passing tens of thousands of arguments.
+  const objects = next.objects ?? []
+  scene.objects.length = objects.length
+  for (let i = 0; i < objects.length; i++) scene.objects[i] = objects[i]!
   scene.actors.forEach((actor, i) => {
     const { path, height, cues, clips } = next.actors[i]!
     Object.assign(actor, { path, height, cues, clips })

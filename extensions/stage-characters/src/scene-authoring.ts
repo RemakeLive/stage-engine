@@ -2,8 +2,8 @@ import { validateOutdoors, type outdoorSlots } from './rig/outdoors.ts'
 import { Euler, Matrix3, Matrix4, Vector3 } from 'three'
 import {validShaderPack} from './rig/shader-pack.ts'
 import {validTerrain} from './rig/terrain.ts'
-export const MAX_TRACK_KEYS = 1024
-import { checkObjectBudget } from './object-budget.ts'
+import { checkObjectBudget, MAX_ACTORS, MAX_PARTICLES, MAX_TRACK_KEYS } from './object-budget.ts'
+export { MAX_TRACK_KEYS }
 export { MAX_SCENE_OBJECTS } from './object-budget.ts'
 export const MAX_PROJECT_BYTES = 64 * 1024 * 1024
 import type { Layer, Scene, StageDocument } from '@remakelive/stage-engine'
@@ -97,7 +97,7 @@ function* sceneTracks(props: AuthoringProps): Generator<{ at: number }[]> {
 /** Common data contract for the legacy document and a single native layer. */
 export function validateSceneProps(p: unknown, duration: number, nativeModel?: (item: SceneObject) => void, slotsOf?: typeof outdoorSlots): AuthoringProps {
   if (object(p) && Array.isArray(p.objects)) checkObjectBudget(p.objects)
-  if (!object(p) || !inRange(duration, 0, 3600000) || !Array.isArray(p.actors) || p.actors.length > 32 || !Array.isArray(p.shots)
+  if (!object(p) || !inRange(duration, 0, 3600000) || !Array.isArray(p.actors) || p.actors.length > MAX_ACTORS || !Array.isArray(p.shots)
     || !p.shots.length || p.shots.length > MAX_TRACK_KEYS || !p.shots.every(shot => object(shot) && inRange(shot.at, 0, duration)
       && vector(shot.from) && vector(shot.to) && shot.from.some((coord, i) => Math.abs(coord - (shot.to as Vec3)[i]!) > 1e-6)
       && (shot.fov === undefined || inRange(shot.fov, 10, 100)) && (shot.cut === undefined || typeof shot.cut === 'boolean'))
@@ -127,7 +127,7 @@ export function validateSceneProps(p: unknown, duration: number, nativeModel?: (
       && (item.parent === undefined || typeof item.parent === 'string')
       && (item.visible === undefined || typeof item.visible === 'boolean')
       && (item.kind !== 'model' || typeof item.glb === 'string' && item.glb.length <= 12*1024*1024)
-      && (item.particle === undefined || object(item.particle) && inRange(item.particle.count,0,4096) && Number.isInteger(item.particle.count) && inRange(item.particle.speed,-10,10) && inRange(item.particle.spread,.1,100) && inRange(item.particle.size,.1,32))
+      && (item.particle === undefined || object(item.particle) && inRange(item.particle.count,0,MAX_PARTICLES) && Number.isInteger(item.particle.count) && inRange(item.particle.speed,-10,10) && inRange(item.particle.spread,.1,100) && inRange(item.particle.size,.1,32))
       && (item.material === undefined || object(item.material) && Object.entries(item.material).every(([k,v]) => k === 'emissive' ? typeof v === 'string' && /^#[\da-f]{6}$/i.test(v) : k === 'emissiveIntensity' ? inRange(v,0,10) : ['roughness','metalness','opacity'].includes(k) && inRange(v,0,1)))
       && (item.keys === undefined || Array.isArray(item.keys) && item.keys.length <= MAX_TRACK_KEYS && item.keys.every(key => object(key) && inRange(key.at,0,duration) && vector(key.position) && vector(key.rotation) && vector(key.scale) && key.scale.every(n=>n>0) && (key.interpolation===undefined || ['linear','smooth','hold'].includes(String(key.interpolation))))))))
     || ![undefined, '', 'village', 'cinematic'].includes(p.environment as Room | undefined)

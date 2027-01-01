@@ -64,14 +64,14 @@ test('catalog and serialized snapshots agree on timing and background', () => {
   }
 })
 
-test('full tracks accept replacements but never emit an unreadable 1025th key', () => {
+test('full tracks accept replacements but never emit an unreadable 10241st key', () => {
   const shots = Array.from({ length: MAX_TRACK_KEYS }, (_, i) => ({ ...props.shots[0]!, at: i + 1 }))
-  for (const at of [0, 1025]) setKey(shots, { ...shots[0]!, at })
-  expect(shots).toHaveLength(1024)
+  for (const at of [0, MAX_TRACK_KEYS + 1]) setKey(shots, { ...shots[0]!, at })
+  expect(shots).toHaveLength(MAX_TRACK_KEYS)
   setKey(shots, { ...shots[0]!, at: 20, from: [1, 2, 3] })
   expect(shots[19]!.from).toEqual([1, 2, 3])
-  const project = fromCatalog({ ...data, props: { ...props, shots } }, 4000, 'Demo')
-  expect(openProject(JSON.parse(JSON.stringify(project.document))).props.shots).toHaveLength(1024)
+  const project = fromCatalog({ ...data, duration: 12000, props: { ...props, shots } }, 12000, 'Demo')
+  expect(openProject(JSON.parse(JSON.stringify(project.document))).props.shots).toHaveLength(MAX_TRACK_KEYS)
 })
 
 test('map world drag offsets through nested groups without translating or normalizing them', () => {
@@ -99,15 +99,15 @@ test('map world drag offsets through nested groups without translating or normal
   expect(dragSpace(items, outer, 0)([6, 2, 4])).toEqual([6, 2, 4])
 })
 
-test('catalog and portable files share the large scene limit without increasing expensive object counts', () => {
-  const objects = Array.from({ length: 8192 }, (_, i) => ({ id: 'tile' + i, kind: 'box', position: [i, 0, 0] }))
+test('catalog and portable files share the large scene limit with a separate complex object cap', () => {
+  const objects = Array.from({ length: 81920 }, (_, i) => ({ id: 'tile' + i, kind: 'box', position: [i, 0, 0] }))
   const source = { ...data, props: { ...props, objects } }
   const { document } = fromCatalog(source, 4000, 'Tiles')
-  expect(openProject(document).props.objects).toHaveLength(8192)
+  expect(openProject(document).props.objects).toHaveLength(81920)
   objects.push({ id: 'extra', kind: 'plane', position: [0, 0, 0] })
-  expect(() => fromCatalog(source, 4000, 'Tiles')).toThrow('8192')
-  const spheres = objects.slice(0, 2049).map(item => ({ ...item, kind: 'sphere' }))
-  expect(() => fromCatalog({ ...source, props: { ...props, objects: spheres } }, 4000, 'Tiles')).toThrow('2048')
+  expect(() => fromCatalog(source, 4000, 'Tiles')).toThrow('81920')
+  const spheres = objects.slice(0, 20481).map(item => ({ ...item, kind: 'sphere' }))
+  expect(() => fromCatalog({ ...source, props: { ...props, objects: spheres } }, 4000, 'Tiles')).toThrow('20480')
 })
 
 test('only a loader-supplied, time-bounded MPEG-1 Layer III stream becomes an embedded scene clip', () => {

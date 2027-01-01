@@ -1,3 +1,4 @@
+import { instanceBounds } from './rig/primitive-batches.ts'
 import { advance, look } from './native-flight.ts'
 import { Box3, Color, Fog, MathUtils, Object3D, Scene, Vector3 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
@@ -370,8 +371,9 @@ export function createViewport(canvas: HTMLCanvasElement, callbacks: ViewportCal
     const center = selection.position.clone()
     let radius = 1
     world.scene.traverse(node => {
-      if (node.userData.stageObjectId !== target?.id) return
-      const bounds = new Box3().setFromObject(node)
+      const instance = target && instanceBounds(node, target.id)
+      if (!instance && node.userData.stageObjectId !== target?.id) return
+      const bounds = instance ?? new Box3().setFromObject(node)
       if (bounds.isEmpty()) return
       bounds.getCenter(center)
       radius = bounds.getSize(new Vector3()).length() * .5

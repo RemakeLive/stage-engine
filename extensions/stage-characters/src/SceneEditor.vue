@@ -6,6 +6,7 @@ import MaterialInspector from './MaterialInspector.vue'
 import ModelAnimationInspector from './ModelAnimationInspector.vue'
 import type { ModelAnimation } from './rig/model-animation.ts'
 import {validateTextureBudget,type MaterialOverrides} from './rig/model-materials.ts'
+import { MAX_ACTORS, MAX_PARTICLES } from './object-budget.ts'
 import { MAX_TRACK_KEYS, MAX_PROJECT_BYTES, MAX_SCENE_OBJECTS, type AuthoringProject } from './scene-authoring.ts'
 import { openProject, standalone } from './project.ts'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
@@ -292,7 +293,7 @@ function addId(base: string) {
   return `${base}-${i}`
 }
 function addActor(kind: 'minecraft' | 'R15' | 'R6') {
-  if (props.value.actors.length >= 32) return
+  if (props.value.actors.length >= MAX_ACTORS) return
   remember()
   const id = addId(kind === 'minecraft' ? 'block' : 'avatar')
   props.value.actors.push({
@@ -493,7 +494,7 @@ function updateShotVector(side: 'from' | 'to', axis: Axis, value: number) {
 }
 function updateParticle(field:'count'|'speed'|'spread'|'size',event:Event) {
   if(!selectedObject.value)return
-  const item=selectedObject.value,defaults={count:256,speed:.5,spread:3,size:4},min={count:0,speed:-10,spread:.1,size:.1},max={count:4096,speed:10,spread:100,size:32}
+  const item=selectedObject.value,defaults={count:256,speed:.5,spread:3,size:4},min={count:0,speed:-10,spread:.1,size:.1},max={count:MAX_PARTICLES,speed:10,spread:100,size:32}
   updateNumeric(event,n=>{item.particle??={...defaults};item.particle[field]=field==='count'?Math.round(n):n},item.particle?.[field]??defaults[field],min[field],max[field])
 }
 function objectTransform(field: Transform) {

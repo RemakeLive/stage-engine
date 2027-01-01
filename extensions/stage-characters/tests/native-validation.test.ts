@@ -181,13 +181,29 @@ test('live edits preserve actor and renderer bindings, structural changes reques
   expect(refreshScene(state, { ...next, actors: [{ ...actor, look: { kind: 'roblox' } }] })).toBe(false)
 })
 
-test('native layers allow lightweight additions without raising the model or emitter budget', () => {
-  const items = Array.from({ length: 8192 }, (_, i) => ({ id: 'tile' + i, kind: 'box', position: [0, 0, 0] }))
+test('native layers allow lightweight additions with separate model and emitter budgets', () => {
+  const items = Array.from({ length: 81920 }, (_, i) => ({ id: 'tile' + i, kind: 'box', position: [0, 0, 0] }))
   const props = { ...scene, objects: items }
   expect(validateNativeProps(props, 2000)).toBe(props)
-  expect(() => validateNativeProps({ ...props, objects: [...items, items[0]] }, 2000)).toThrow('8192')
+  expect(() => validateNativeProps({ ...props, objects: [...items, items[0]] }, 2000)).toThrow('81920')
   for (const kind of ['particles', 'light', 'model']) {
-    const objects = items.slice(0, 2049).map(item => ({ ...item, kind }))
-    expect(() => validateNativeProps({ ...props, objects }, 2000)).toThrow('2048')
+    const objects = items.slice(0, 20481).map(item => ({ ...item, kind }))
+    expect(() => validateNativeProps({ ...props, objects }, 2000)).toThrow('20480')
   }
+})
+
+test('native authored lighting, actors, particles and depth accept the ceiling and reject overflow', () => {
+  const lamps = Array.from({ length: 81 }, (_, i) => ({ id: 'p' + i, kind: 'light', position: [i, 0, 0] }))
+  const actors = Array.from({ length: 321 }, (_, i) => ({ ...actor, id: 'a' + i }))
+  const chain = Array.from({ length: 82 }, (_, i) => ({
+    id: 'g' + i, kind: 'group', position: [i, 0, 0], ...(i && { parent: 'g' + (i - 1) }),
+  }))
+  const sparks = (count: number) => ({ id: 'dust', position: [0, 0, 0], kind: 'particles',
+    particle: { count, speed: 1, spread: 1, size: 1 } })
+  const check = (patch: object) => () => validateNativeProps({ ...scene, ...patch }, 2000)
+  expect(check({ objects: [...lamps.slice(1), ...chain.slice(0, 81), sparks(40960)], actors: actors.slice(1) })).not.toThrow()
+  expect(check({ objects: lamps })).toThrow()
+  expect(check({ actors })).toThrow()
+  expect(check({ objects: chain })).toThrow()
+  expect(check({ objects: [sparks(40961)] })).toThrow()
 })

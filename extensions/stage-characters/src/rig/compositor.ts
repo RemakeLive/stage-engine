@@ -1,4 +1,5 @@
-import { checkObjectBudget, MAX_COMPLEX_OBJECTS, ObjectBudgetError } from '../object-budget.ts'
+import { primitiveBatches } from './primitive-batches.ts'
+import { checkObjectBudget, MAX_COMPLEX_OBJECTS, MAX_PARTICLES, ObjectBudgetError } from '../object-budget.ts'
 import { bindMaterials, materialSlots, validateOverrides, validateTextureBudget, type MaterialOverrides } from './model-materials.ts'
 import { bindModelAnimations, modelClips, validateModelAnimation, type AnimationSource, type ModelAnimation } from './model-animation.ts'
 import * as THREE from 'three'
@@ -22,8 +23,8 @@ export function sampleObject(item: SceneObject,time:number): ObjectTransform {
   const fallback = {position:item.position,rotation:item.rotation ?? [0,0,0] as Vec3,scale:item.scale ?? [1,1,1] as Vec3}
   const keys=item.keys??[]
   if (!keys.length || time<keys[0]!.at) return fallback
-  let i=0
-  while(i+1<keys.length && keys[i+1]!.at<=time)i++
+  let i=0, end=keys.length
+  while(i+1<end){const mid=(i+end)>>>1;if(keys[mid]!.at<=time)i=mid;else end=mid}
   const a=keys[i]!,b=keys[i+1]
   if(!b || a.interpolation==='hold')return {position:[...a.position],rotation:[...a.rotation],scale:[...a.scale]}
   let f=(time-a.at)/(b.at-a.at)
@@ -52,8 +53,8 @@ export function validateHierarchy(objects: SceneObject[]) {
     }
     let depth = checked.get(cursor.id) ?? -1
     for (const id of [...visited].reverse()) {
-      if (++depth > 32 && objects.length > MAX_COMPLEX_OBJECTS)
-        throw new ObjectBudgetError('Stage 3D scenes above 2048 objects support at most 32 parent groups. Flatten the hierarchy.')
+      if (++depth > 320 && objects.length > MAX_COMPLEX_OBJECTS)
+        throw new ObjectBudgetError('Stage 3D scenes above 20480 objects support at most 320 parent groups. Flatten the hierarchy.')
       checked.set(id, depth)
     }
   }
@@ -138,10 +139,17 @@ function geometry(kind:ObjectKind):THREE.BufferGeometry{
   }
 }
 // A deterministic emitter, one draw call, no frame-dependent simulation.
-function particleNode(){
-  const count=4096, data=new Float32Array(count*3)
+// Immutable deterministic seeds are shared across emitters. Each instance
+// still has its own draw range, time, tint and material.
+let particleSeeds: THREE.BufferAttribute | undefined
+function seeds(){
+  if (particleSeeds) return particleSeeds
+  const count=MAX_PARTICLES, data=new Float32Array(count*3)
   for(let i=0;i<count;i++){const rand=(k:number)=>{const n=Math.sin((i+1)*127.1+k*311.7)*43758.5453;return n-Math.floor(n)};data.set([rand(1),rand(2),rand(3)],i*3)}
-  const g=new THREE.BufferGeometry().setAttribute('position',new THREE.BufferAttribute(data,3))
+  return particleSeeds = new THREE.BufferAttribute(data,3)
+}
+function particleNode(){
+  const g=new THREE.BufferGeometry().setAttribute('position',seeds())
   const m=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
     uniforms:{t:{value:0},speed:{value:1},spread:{value:2},size:{value:4},tint:{value:new THREE.Color('#ffd77e')}},
     vertexShader:'uniform float t,speed,spread,size; void main(){vec3 p=position; float phase=fract(p.y+t*speed); p=vec3((p.x-.5)*spread,phase*spread,(p.z-.5)*spread); vec4 mv=modelViewMatrix*vec4(p,1.); gl_Position=projectionMatrix*mv; gl_PointSize=clamp(size*16./max(1.,-mv.z),1.,32.);}',
@@ -201,8 +209,9 @@ interface Entry {
 }
 export function createCompositor(scene:THREE.Scene){
   const group=new THREE.Group();scene.add(group)
+  const batches = primitiveBatches(group)
   const entries=new Map<string,Entry>();let disposed=false,revision=0
-  // Keep one picking node per authored object. Geometry is bounded by the
+  // Unbatched objects retain a picking node. Geometry is bounded by the
   // primitive kinds, while edited material variants leave the pool at zero users.
   const shapes = new Map<ObjectKind, THREE.BufferGeometry>()
   const surfaces = new Map<string, SharedSurface>()
@@ -325,6 +334,7 @@ export function createCompositor(scene:THREE.Scene){
     }
     validateTextureBudget(items)
     for(const item of items)if(item.kind==='model')entries.get(item.id)!.materials?.update(item.materialOverrides)
+    items = batches.partition(items)
     const ids=new Set(items.map(x=>x.id))
     for(const [id,entry]of entries)if(!ids.has(id)){// Detach children before recursively releasing this group.
       for(const child of entry.node.children.slice())if(child.userData.stageObjectId)group.add(child)
@@ -358,7 +368,7 @@ export function createCompositor(scene:THREE.Scene){
       if(entry.reveal&&item.voxel)entry.reveal.seek(time,item.voxel.start,item.voxel.duration)
       if(node instanceof THREE.Points) {
         const m=node.material as THREE.ShaderMaterial,p=item.particle
-        node.geometry.setDrawRange(0,Math.min(4096,Math.max(0,p?.count??256)))
+        node.geometry.setDrawRange(0,Math.min(MAX_PARTICLES,Math.max(0,p?.count??256)))
         m.uniforms.t!.value=time/1000;m.uniforms.speed!.value=p?.speed??.5;m.uniforms.spread!.value=p?.spread??3;m.uniforms.size!.value=p?.size??4;m.uniforms.tint!.value.set(item.color??'#ffd77e')
       } else if (entry.surface && node instanceof THREE.Mesh) {
         entry.surface = surfaceFor(item, entry.surface)
@@ -375,5 +385,5 @@ export function createCompositor(scene:THREE.Scene){
   function modelAnimations(id:string) {
     return entries.get(id)?.motion?.clips.map(clip=>({...clip}))
   }
-  return {group,loadModels,sync,modelMaterials,modelAnimations,dispose(){if(disposed)return;disposed=true;for(const entry of entries.values())entry.node.removeFromParent();for(const entry of entries.values())release(entry);entries.clear();shapes.forEach(shape=>shape.dispose());shapes.clear();group.removeFromParent()}}
+  return {group,loadModels,sync,modelMaterials,modelAnimations,dispose(){if(disposed)return;disposed=true;batches.dispose();for(const entry of entries.values())entry.node.removeFromParent();for(const entry of entries.values())release(entry);entries.clear();shapes.forEach(shape=>shape.dispose());shapes.clear();group.removeFromParent()}}
 }

@@ -21,7 +21,7 @@ export interface VoxelBuild {
   start: number
   duration: number
 }
-export const MAX_VOXEL_PIECES = 100000
+export const MAX_VOXEL_PIECES = 1_000_000
 const label = (s: unknown) => typeof s === 'string' && !!s.trim() && s.length <= 100
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const vector = (v: unknown): v is Vec3 =>
