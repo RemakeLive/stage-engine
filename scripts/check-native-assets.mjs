@@ -63,6 +63,7 @@ try {
   await page.close()
   await offline()
   await largeProjectReload()
+  await duplicateConflict()
   page = await studioPage(true)
   await mobile()
   await page.close()
@@ -132,6 +133,17 @@ async function animateModel({ field, input, button, timeline, props }) {
   await button('Hold pose').click()
   await expect(field('Rate (×)')).toHaveValue('0')
   await page.locator('[data-node="box"]').click()
+  // A normal Studio edit clones the held model even while its panel is gone.
+  await page.locator('input.name').fill('Held clip')
+  await page.locator('input.name').press('Tab')
+  await expect.poll(() => page.evaluate(async () =>
+    (await window.stageControl.execute('get_document')).name)).toBe('Held clip')
+  await page.evaluate(async () => {
+    const control = window.stageControl
+    const scene = (await control.execute('get_document')).scenes[0]
+    await control.execute('update_layer', { scene: scene.id, layer: scene.layers[0].id, changes: { id: 'held' } })
+    await control.execute('update_scene', { scene: scene.id, changes: { id: 'renamed' } })
+  })
   await page.locator('[data-node="model"]').click()
   await button('2D').click()
   await button('3D').click()
@@ -414,6 +426,54 @@ async function largeProjectReload() {
       assert.equal(name, 'Latest revision')
       assert.equal(await tab.evaluate(() => sessionStorage.getItem('stage-engine:document')), null)
     }
+  } finally {
+    await tab.close()
+  }
+}
+
+async function duplicateConflict() {
+  const tab = await studioPage(false)
+  const pointer = page => page.evaluate(() => sessionStorage.getItem('stage-engine:document'))
+  async function edit(page, name) {
+    const old = await pointer(page)
+    await page.evaluate(name => window.stageControl.execute('update_document', { changes: { name } }), name)
+    await page.waitForFunction(old => sessionStorage.getItem('stage-engine:document') !== old, old)
+  }
+  async function reload(page, name) {
+    await page.reload()
+    await page.waitForFunction(() => !!window.stageControl)
+    assert.equal(await page.evaluate(async () => (await window.stageControl.execute('get_document')).name), name)
+  }
+  try {
+    // Another save wins before this tab publishes its large document.
+    await tab.evaluate(() => {
+      localStorage.setItem('stage-engine:document', 'null')
+      return window.stageControl.execute('set_document', { document: {
+        version: 1, name: 'Private revision', width: 500, height: 300, components: {},
+        styles: '/*' + 'x'.repeat(5.5 * 1024 * 1024) + '*/',
+        scenes: [{ id: 'main', start: 'load', layers: [] }],
+      } })
+    })
+    await tab.waitForFunction(() => sessionStorage.getItem('stage-engine:document')?.startsWith('stage:idb:'))
+    const opened = tab.waitForEvent('popup')
+    await tab.evaluate(() => { window.open(location.href) })
+    const popup = await opened
+    await popup.waitForFunction(() => !!window.stageControl)
+    assert.equal(await pointer(popup), await pointer(tab))
+    // Age out the startup grace so the active window's lock is essential.
+    await tab.evaluate(() => localStorage.setItem('stage-engine:tab-snapshot:' + sessionStorage.getItem('stage-engine:document'), '1'))
+    await edit(popup, 'First')
+    await reload(tab, 'Private revision')
+    // While the tab is away it has no lock. Back must still recover its copy.
+    await tab.goto('about:blank')
+    for (const name of ['Second', 'Third']) await edit(popup, name)
+    await tab.goBack()
+    await reload(tab, 'Private revision')
+    await edit(tab, 'Parent revision')
+    await reload(popup, 'Third')
+    await reload(tab, 'Parent revision')
+    assert.equal(await tab.evaluate(() => localStorage.getItem('stage-engine:document')), 'null')
+    await popup.close()
   } finally {
     await tab.close()
   }

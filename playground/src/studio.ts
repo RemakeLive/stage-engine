@@ -425,6 +425,12 @@ export function createStudio(inFrame = false) {
     if (edit && next.document.components.Stage3D) {
       const { name, args } = edit
       const native = await nativeExtension(next.document)
+      if (native && !next.replaceProject) {
+        const rename = (name === 'update_scene' || name === 'update_layer') && args.changes.id
+          ? { scene: args.scene, layer: name === 'update_layer' ? args.layer : undefined, to: args.changes.id }
+          : undefined
+        native.carryHeldRates(document.value, next.document, rename)
+      }
       if (native && (name === 'set_document' || name === 'remove_layer' || name === 'remove_scene' ||
         (name === 'update_layer' && args.changes.component))) {
         native.forgetUnusedAdapter(next.document)

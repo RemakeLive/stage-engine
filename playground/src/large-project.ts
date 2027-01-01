@@ -75,8 +75,8 @@ export async function recoverWrite(storage: string) {
         localStorage.setItem(storage, key)
         if (shared !== key) discardSnapshot(shared)
       } else {
+        // The old tab pointer can still belong to a duplicated window.
         sessionStorage.setItem(storage, key)
-        if (tab !== key && tab !== shared) discardSnapshot(tab)
       }
       committed()
       return json
@@ -85,5 +85,70 @@ export async function recoverWrite(storage: string) {
 }
 
 export function discardSnapshot(value: string | null) {
-  if (value?.startsWith(prefix)) void transaction('readwrite', store => store.delete(value)).catch(() => {})
+  if (!value?.startsWith(prefix)) return
+  try { if (localStorage.getItem(marker + value)) return } catch { return }
+  void transaction('readwrite', store => store.delete(value)).catch(() => {})
+}
+
+// A popup inherits sessionStorage by value. Neither window owns its
+// snapshot exclusively. A shared lock pins it for the document's lifetime.
+// Also allow a new window to initialize, and preserve Back/reload recovery
+// when the document is no longer alive to hold a lock.
+const marker = 'stage-engine:tab-snapshot:'
+const grace = 10_000
+const away = 86_400_000
+let release: (() => void) | undefined
+let cleanup: ReturnType<typeof setTimeout> | undefined
+
+export function trackTab(storage: string, key: string | null) {
+  release?.()
+  release = undefined
+  if (key?.startsWith(prefix)) {
+    const protect = (ms: number) => {
+      try {
+        const until = Math.max(Number(localStorage.getItem(marker + key)), Date.now() + ms)
+        localStorage.setItem(marker + key, String(until))
+      } catch { /* Storage disabled or full. */ }
+    }
+    const leaving = () => protect(away)
+    addEventListener('pagehide', leaving)
+    if (navigator.locks) {
+      const held = new Promise<void>(resolve => {
+        release = () => { removeEventListener('pagehide', leaving); resolve() }
+      })
+      void navigator.locks.request(key, { mode: 'shared' }, () => held).catch(leaving)
+      protect(grace)
+    } else {
+      // Browsers without Web Locks use a renewable lease.
+      leaving()
+      const heartbeat = setInterval(leaving, 60_000)
+      release = () => { removeEventListener('pagehide', leaving); clearInterval(heartbeat) }
+    }
+  }
+  collectTabs(storage)
+}
+
+function collectTabs(storage: string) {
+  clearTimeout(cleanup)
+  try {
+    let next = Infinity
+    for (const name of Object.keys(localStorage)) {
+      if (!name.startsWith(marker + prefix)) continue
+      const until = Number(localStorage.getItem(name))
+      if (until > Date.now()) {
+        next = Math.min(next, until)
+        continue
+      }
+      const key = name.slice(marker.length)
+      const collect = async () => {
+        if (Number(localStorage.getItem(name)) > Date.now() || key === localStorage.getItem(storage)) return
+        await transaction('readwrite', store => store.delete(key))
+        localStorage.removeItem(name)
+      }
+      if (navigator.locks) {
+        void navigator.locks.request(key, { ifAvailable: true }, lock => lock && collect()).catch(() => {})
+      } else void collect().catch(() => {})
+    }
+    if (Number.isFinite(next)) cleanup = setTimeout(() => collectTabs(storage), Math.max(1000, next - Date.now()))
+  } catch { /* Storage disabled. Keep the recovery data. */ }
 }

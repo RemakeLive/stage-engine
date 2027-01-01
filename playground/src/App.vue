@@ -13,7 +13,7 @@ import Code from './Code.vue'
 import { pendingExample, recoverDrafts, saveDrafts, type Draft } from './drafts.ts'
 import ProjectLinks from './ProjectLinks.vue'
 import { validId } from './project-api.ts'
-import { committed, discardSnapshot, prepareStorage, readSnapshot, recoverWrite, writeLarge } from './large-project.ts'
+import { committed, discardSnapshot, prepareStorage, readSnapshot, recoverWrite, trackTab, writeLarge } from './large-project.ts'
 import Inspector from './Inspector.vue'
 import Library from './Library.vue'
 import LoadingStatus from './LoadingStatus.vue'
@@ -245,10 +245,9 @@ async function store(project: StageDocument, source: StageDocument) {
     // A stale tab can keep editing and recovering its own copy without replacing the shared one.
     if (saveConflict.value || (shared !== savedSnapshot && shared !== snapshot)) {
       try {
-        const old = sessionStorage.getItem(storage)
         sessionStorage.setItem(storage, snapshot)
         committed()
-        if (old !== snapshot && old !== shared) discardSnapshot(old)
+        trackTab(storage, snapshot)
         saveConflict.value = 'saved'
       } catch {
         discardSnapshot(snapshot)
@@ -409,6 +408,7 @@ onMounted(async () => {
   let tabSnapshot: string | null = null
   try { tabSnapshot = sessionStorage.getItem(storage) } catch { /* The shared autosave is still available. */ }
   if (tabSnapshot) saveConflict.value = 'saved'
+  trackTab(storage, tabSnapshot)
   try { stored = JSON.parse(interrupted ?? await readSnapshot(tabSnapshot ?? savedSnapshot ?? 'null')) } catch { say('No se pudo leer el proyecto guardado.') }
   if (validId(name)) {
     const draft = pendingExample(name)

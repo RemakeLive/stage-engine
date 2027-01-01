@@ -1,12 +1,7 @@
-<script lang="ts">
-// Playback intent belongs to this held snapshot, even when the inspector
-// unmounts. The portable clip format only stores the current rate (zero).
-const heldRates = new WeakMap<object, number>()
-</script>
-
 <script setup lang="ts">
 import { computed, ref, toRaw } from 'vue'
 import { MAX_MODEL_PHASE_MS, modelTimeMs, type ModelAnimation, type ModelClip } from './rig/animation-data.ts'
+import { heldRates } from './rig/held-rates.ts'
 
 const props = defineProps<{ es: boolean; clips: readonly ModelClip[]; animation?: ModelAnimation; time: number }>()
 const emit = defineEmits<{ change: [value: ModelAnimation | undefined] }>()
