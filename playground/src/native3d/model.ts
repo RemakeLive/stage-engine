@@ -2,10 +2,10 @@ import type { Reveal } from '../../../extensions/stage-characters/src/rig/reveal
 import { l } from '../i18n.ts'
 import { outdoorDefaults, type Outdoors } from '../../../extensions/stage-characters/src/rig/outdoor-data.ts'
 import type { ModelAnimation } from '../../../extensions/stage-characters/src/rig/animation-data.ts'
-import type { ProceduralLife } from '../../../extensions/stage-characters/src/rig/procedural-life.ts'
+import type { ProceduralLife } from '../../../extensions/stage-characters/src/rig/life-data.ts'
 import type { ObjectPhysics } from '../../../extensions/stage-characters/src/rig/physics-data.ts'
-import type { Gaze } from '../../../extensions/stage-characters/src/rig/gaze.ts'
-import type { StormOptions } from '../../../extensions/stage-characters/src/rig/storm.ts'
+import type { Gaze } from '../../../extensions/stage-characters/src/rig/gaze-data.ts'
+import type { StormOptions } from '../../../extensions/stage-characters/src/rig/storm-data.ts'
 import type { MaterialOverrides } from '../../../extensions/stage-characters/src/rig/material-data.ts'
 
 // Data only. The optional runtime validates advanced layers. Studio never
