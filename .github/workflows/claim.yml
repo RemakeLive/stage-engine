@@ -1,33 +1,40 @@
-name: Claim issue
+name: Issue claims
 
 on:
+  schedule:
+    - cron: '2,17,32,47 * * * *'
+  workflow_dispatch: # Preview only, no changes to issues
   issue_comment:
     types: [created]
 
 permissions:
   contents: read
-  issues: write
+
+concurrency:
+  group: issue-claims
+  queue: max
 
 jobs:
   claim:
+    name: Process issue claim
     if: >-
-      github.event.issue.pull_request == null &&
-      github.event.issue.state == 'open' &&
-      github.event.comment.user.type == 'User' &&
-      startsWith(github.event.comment.body, '/claim')
-    concurrency:
-      group: claim-${{ github.event.issue.number }}
-      queue: max
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) ||
+      (github.event_name == 'issue_comment' &&
+       github.event.issue.state == 'open' &&
+       github.event.issue.pull_request == null &&
+       github.event.comment.user.type == 'User' &&
+       (startsWith(github.event.comment.body, '/claim') ||
+        startsWith(github.event.comment.body, '/unclaim')))
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
     steps:
-      # issue_comment uses the default branch. Never check out a contributor's branch.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          sparse-checkout: scripts/claim.mjs
-          sparse-checkout-cone-mode: false
-      - run: node scripts/claim.mjs
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+      # See the pinned action's issue-claims/README.md for the 48-hour policy.
+      - name: Process claims
+        id: process
+        uses: RemakeLive/.github/issue-claims@688ab0fe5c61d6f328a11aaf55d60d92562a8ace

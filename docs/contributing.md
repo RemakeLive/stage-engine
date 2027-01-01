@@ -45,6 +45,12 @@ On an open, unassigned issue, post a new comment containing only `/claim`.
 Check the Assignees field before starting work. The workflow assigns the person
 who commented, skips pull requests and leaves existing assignments intact.
 
+Post `/unclaim` in a new comment to release your claim immediately.
+Claims expire 48 hours after assignment. The next successful sweep (scheduled
+every 15 minutes) releases expired claims unless an open PR links the issue
+for closure. Comments and retries do not reset the clock. Manual assignments
+and claims from before an issue was reopened are exempt from automatic release.
+
 ## Performance checks
 
 Measure [motor playback](./performance-playback.md) or [layer placement latency](./performance-playback.md#measure-placement-latency) in a production build. Record the browser and renderer with the results.

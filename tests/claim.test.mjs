@@ -1,38 +1,23 @@
-import test from 'node:test'
 import assert from 'node:assert/strict'
-import { claim } from '../scripts/claim.mjs'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
 
-const user = { type: 'User', id: 12, login: 'artist' }
-const issue = { number: 35, state: 'open', assignees: [] }
-const comment = { user, body: '/claim' }
-const event = { action: 'created', issue, comment }
+// Behavioral tests live alongside the shared action in RemakeLive/.github.
+const workflow = readFileSync(new URL('../.github/workflows/claim.yml', import.meta.url), 'utf8')
+const claim = workflow.split('\n  scaffold:')[0]
 
-test('only a new standalone command from a person on an open issue can call the API', async () => {
-  for (const change of [
-    { action: 'edited' },
-    { issue: { ...issue, pull_request: {} } },
-    { issue: { ...issue, state: 'closed' } },
-    { comment: { ...comment, user: { ...user, type: 'Bot' } } },
-    ...['/claim @someone', '/claim\nanything', '/claimant', 'Please /claim'].map(body => ({ comment: { user, body } })),
-  ]) assert.equal(await claim({ ...event, ...change }, assert.fail), 'ignored')
+test('commands and expiry share a queue and use only pinned code', () => {
+  assert.match(claim, /group: issue-claims\s+queue: max/)
+  assert.match(claim, /schedule:\s+- cron:/)
+  assert.match(claim, /workflow_dispatch:/)
+  assert.match(claim, /uses: RemakeLive\/\.github\/issue-claims@[a-f0-9]{40}\s*$/)
+  assert.doesNotMatch(claim, /checkout|\brun:|\bscript:|contents: write|pull-requests: write/)
 })
 
-test('rechecks live state and preserves existing assignments, including on retries', async () => {
-  for (const change of [{ state: 'closed' }, { assignees: [user] }, { assignees: [{ id: 42 }] }]) {
-    assert.equal(await claim(event, async (path, body) => {
-      assert.equal(path, '/issues/35')
-      assert.equal(body, undefined)
-      return { ...issue, ...change }
-    }), 'unavailable')
+test('only new human commands on open issues reach the handler', () => {
+  assert.match(claim, /issue_comment:\s+types: \[created\]/)
+  for (const guard of ["issue.state == 'open'", 'issue.pull_request == null',
+    "comment.user.type == 'User'", "comment.body, '/claim'", "comment.body, '/unclaim'"]) {
+    assert.ok(claim.includes(guard), guard)
   }
-})
-
-test('assigns only the commenter and checks the returned user ID', async () => {
-  const calls = []
-  assert.equal(await claim(event, async (path, body) => {
-    calls.push([path, body])
-    return body ? { assignees: [user] } : issue
-  }), 'assigned')
-  assert.deepEqual(calls, [['/issues/35', undefined], ['/issues/35/assignees', { assignees: ['artist'] }]])
-  await assert.rejects(claim(event, async () => issue), /did not assign/)
 })
