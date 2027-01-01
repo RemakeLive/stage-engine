@@ -28,7 +28,7 @@ interface Document {
 }
 
 // Only triangle surfaces referenced by the default scene are editable.
-export function materialSlots(doc: Document): ModelMaterial[] {
+export function surfaceIndices(doc: Document) {
   const stack = [...(doc.scenes?.[doc.scene ?? 0]?.nodes ?? [])]
   const visited = new Set<number>(),
     used = new Set<number>()
@@ -45,8 +45,12 @@ export function materialSlots(doc: Document): ModelMaterial[] {
         used.add(primitive.material)
     }
   }
+  return [...used].sort((a, b) => a - b)
+}
+
+export function materialSlots(doc: Document): ModelMaterial[] {
   const slots: ModelMaterial[] = []
-  for (const index of [...used].sort((a, b) => a - b)) {
+  for (const index of surfaceIndices(doc)) {
     const material = doc.materials?.[index]
     if (!material || material.extensions?.KHR_materials_unlit) continue
     const pbr = material.pbrMetallicRoughness
@@ -167,15 +171,21 @@ export function bindMaterials(root: THREE.Object3D, gltf: GLTF) {
   const slots = materialSlots(gltf.parser.json)
   const original = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>()
   const ids = new Map<Surface, MaterialId>()
+  const surfaces = new Map<MaterialId, THREE.Mesh[]>()
   const previews = new Map<MaterialId, HTMLImageElement>()
   root.traverse((mesh) => {
     if (!(mesh instanceof THREE.Mesh)) return
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
     for (const material of materials) {
-      if (!(material instanceof THREE.MeshStandardMaterial)) continue
       const index = gltf.parser.associations.get(material)?.materials
       if (index === undefined) continue
       const id: MaterialId = `material:${index}`
+      // GLTFLoader splits triangle primitives, including unlit sky shells, into individual meshes.
+      if (!Array.isArray(mesh.material)) {
+        if (!surfaces.has(id)) surfaces.set(id, [])
+        surfaces.get(id)!.push(mesh)
+      }
+      if (!(material instanceof THREE.MeshStandardMaterial)) continue
       ids.set(material, id)
       original.set(mesh, mesh.material)
       if (material.map?.image) previews.set(id, material.map.image as HTMLImageElement)
@@ -239,5 +249,9 @@ export function bindMaterials(root: THREE.Object3D, gltf: GLTF) {
       throw error
     }
   }
-  return { update, reset, slots, preview: (id: MaterialId) => previews.get(id) }
+  function surface(id: MaterialId) {
+    const meshes = surfaces.get(id)
+    if (meshes?.length) return { root, meshes }
+  }
+  return { update, reset, slots, surface, preview: (id: MaterialId) => previews.get(id) }
 }

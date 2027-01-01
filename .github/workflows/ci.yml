@@ -68,6 +68,7 @@ jobs:
       - run: node scripts/check-native-3d.mjs
       - run: node scripts/check-native-assets.mjs
       - run: node scripts/check-3d.mjs
+      - run: node extensions/stage-characters/scripts/check-outdoors.mjs
       - run: bun run setup:catalog-tests
       - run: node scripts/check-catalog.mjs .tmp/catalog/dist/api
       - run: node extensions/stage-characters/scripts/check-materials.mjs
