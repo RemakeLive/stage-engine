@@ -270,7 +270,7 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
     await primitives.loadModels(objects)
     const weather = storm ? createStorm(world.scene) : undefined
     if (weather) owned.push(weather.dispose)
-    const physics = objects.some(item => item.physics) ? createPhysicsWorld(storm) : undefined
+    let physics: ReturnType<typeof createPhysicsWorld> | undefined
     const outdoors = climate && createOutdoorPass(world,climate,({object,material})=>{
       const surface=primitives.modelMaterials(object)?.surface(material)
       if(!surface)throw Error('Missing environment surface')
@@ -313,6 +313,7 @@ export async function createShow(canvas: HTMLCanvasElement, { actors, shots, bac
       draw(time: number, editorView?: ReturnType<typeof sampleShot>) {
         const stormSample = sampleStorm(storm, time)
         weather?.draw(stormSample)
+        if (!physics && objects.some(item => item.physics)) physics = createPhysicsWorld(storm)
         const physicsPose = physics?.sample(objects, time)
         for (const { actor, character, nativeHeight } of cast) {
           character.object.scale.setScalar((actor.height??nativeHeight)/nativeHeight)

@@ -94,3 +94,22 @@ describe('procedural life', () => {
     }, 1000, 'Bad')).toThrow()
   })
 })
+
+it('layers flapping over a sampled clip without resetting the legs or accumulating offsets', () => {
+  const root = new THREE.Group(), leg = new THREE.Group(), wing = new THREE.Group()
+  wing.name = 'Wing_L'
+  leg.name = 'Leg_L'
+  root.add(wing, leg)
+  const binding = bindProceduralLife(root)
+  leg.position.y = 3
+  wing.rotation.x = .4
+  const clip = wing.quaternion.clone()
+  binding.seek({ mode: 'flap' }, 110)
+  expect(leg.position.y).toBe(3)
+  const first = wing.quaternion.clone()
+  expect(first.equals(clip)).toBe(false)
+  binding.seek({ mode: 'flap' }, 110)
+  expect(wing.quaternion.equals(first)).toBe(true)
+  binding.seek(undefined, 110)
+  expect(wing.quaternion.equals(clip)).toBe(true)
+})

@@ -162,21 +162,27 @@ export function createPhysicsWorld(storm?: StormOptions) {
     const next = signatureOf(items)
     const targets = items.filter(item => item.physics)
     if (!targets.length) { cached = []; cachedAt = -1; signature = next; return [] }
-    const goal = Math.max(0, Number.isFinite(time) ? time : 0) / 1000
+    // Absolute capped step index makes paused, incremental and random seeks agree.
+    const seconds = Math.max(0, Number.isFinite(time) ? time : 0) / 1000
+    const goal = Math.min(PHYSICS_MAX_STEPS, Math.round(seconds / PHYSICS_DT))
     if (next !== signature || goal < cachedAt || cachedAt < 0) {
       cached = targets.map(initialBody)
       cachedAt = 0
       signature = next
     }
-    let t = cachedAt
-    let guard = 0
-    while (t + PHYSICS_DT * 0.5 < goal && guard < PHYSICS_MAX_STEPS) {
-      const sample = sampleStorm(storm, t * 1000)
-      step(cached, sample, PHYSICS_DT)
-      t += PHYSICS_DT
-      guard++
+    if (cachedAt < goal) {
+      const keyed = targets.flatMap((item, i) => !cached[i]!.dynamic && item.keys?.length ? [{ item, body: cached[i]! }] : [])
+      while (cachedAt < goal) {
+        const t = cachedAt * PHYSICS_DT
+        for (const { item, body } of keyed) {
+          const pose = sampleObject(item, (t + PHYSICS_DT) * 1000)
+          body.position = pose.position
+          body.half = halfExtents(item, pose)
+        }
+        step(cached, sampleStorm(storm, t * 1000), PHYSICS_DT)
+        cachedAt++
+      }
     }
-    cachedAt = t
     return snapshot(cached)
   }
 

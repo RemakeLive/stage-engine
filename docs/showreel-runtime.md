@@ -123,7 +123,7 @@ Objects may declare `physics`. Dynamic bodies use an in-house 120 Hz rigid-body 
 }
 ```
 
-**Why in-house:** Stage already samples absolute time. A WASM physics engine would need a bake pass or a heavy rewind cache for scrubbing. The fixed-step sampler stays tiny, seeded through the storm field, and easy to unit-test. Limits: no meshes beyond AABB proxies, no constraints/joints, soft tumbling rather than a full ragdoll, and a two-minute simulation cap per seek.
+**Why in-house:** Stage already samples absolute time. A WASM physics engine would need a bake pass or a heavy rewind cache for scrubbing. The fixed-step sampler stays tiny, seeded through the storm field, and easy to unit-test. Limits: no meshes beyond AABB proxies, no constraints/joints, soft tumbling rather than a full ragdoll, and a two-minute absolute simulation cap. Dynamic bodies hold their final pose after 120 seconds while authored static transforms continue to follow their keys.
 
 ## Minimal combined example
 
@@ -168,3 +168,5 @@ cd extensions/stage-characters && bun test tests/procedural-life.test.ts tests/s
 ```
 
 These suites assert schema validation, seek determinism and project round-trips for every channel.
+
+For live editing regressions, serve the assembled Studio with Stage 3D enabled. Run `node extensions/stage-characters/scripts/check-showreel.ts http://localhost:4173/` from the repository root with Node 24 and Playwright Chromium. Substitute your preview URL including its trailing slash. This checks the standalone weather and body controls, then the first dynamic body edit and undo in Studio.

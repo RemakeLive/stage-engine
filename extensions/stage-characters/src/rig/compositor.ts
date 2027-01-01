@@ -392,6 +392,7 @@ export function createCompositor(scene:THREE.Scene){
       if (!transform) { node.visible = false; continue }
       node.position.set(...transform.position);node.rotation.set(...transform.rotation.map(n=>n*Math.PI/180) as Vec3);node.scale.set(...transform.scale)
       node.visible=item.visible!==false
+      entry.life?.reset()
       entry.motion?.seek(item.animation,time)
       entry.life?.seek(item.life,time)
       if(entry.reveal&&item.voxel)entry.reveal.seek(time,item.voxel.start,item.voxel.duration)

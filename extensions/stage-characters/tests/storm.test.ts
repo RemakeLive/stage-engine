@@ -69,3 +69,9 @@ describe('storm', () => {
     expect(project.props.storm?.intensity).toBe(1)
   })
 })
+
+it('holds all channels until the first storm key', () => {
+  const first = { at: 5000, position: [1, 2, 3] as [number, number, number], radius: 7, intensity: 0 }
+  const keys = [first, { at: 6000, position: [4, 5, 6] as [number, number, number], radius: 10, intensity: 1 }]
+  expect(sampleStorm({ keys }, 0)).toMatchObject({ position: first.position, radius: 7, intensity: 0 })
+})

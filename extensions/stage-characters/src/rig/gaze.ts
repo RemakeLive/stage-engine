@@ -180,7 +180,7 @@ export function applyGaze(
   const target = new THREE.Vector3(...worldTarget)
   const yaw0 = place.yaw * Math.PI / 180
   const local = target.clone().sub(origin)
-  const cos = Math.cos(-yaw0), sin = Math.sin(-yaw0)
+  const cos = Math.cos(yaw0), sin = Math.sin(yaw0)
   const lx = local.x * cos - local.z * sin
   const lz = local.x * sin + local.z * cos
   const ly = local.y

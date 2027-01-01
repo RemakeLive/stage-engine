@@ -5,7 +5,7 @@ import type { Vec3 } from './pose.ts'
 export type LifeMode = 'flap' | 'walk' | 'hop' | 'swim'
 export interface ProceduralLife {
   mode: LifeMode
-  /** False restores the bind pose for this channel. Defaults to true. */
+  /** False restores the underlying clip or bind pose for this channel. Defaults to true. */
   enabled?: boolean
   /** Playback multiplier from −8 to 8. Zero freezes the pose at the phase. */
   rate?: number
@@ -88,27 +88,35 @@ function applyEuler(node: THREE.Object3D, rest: Rest, euler: Vec3) {
 export function bindProceduralLife(root: THREE.Object3D) {
   const parts = classify(root)
   const body = { node: root, rest: capture(root), side: 0 as const, role: 'body' as const }
+  const channels = [...parts, body]
+  const wings = parts.filter(p => p.role === 'wing')
+  const legs = parts.filter(p => p.role === 'leg')
   let active: ProceduralLife | undefined
 
   function reset() {
+    if (!active) return
+    active = undefined
     for (const part of parts) restore(part.node, part.rest)
     restore(body.node, body.rest)
   }
 
   return {
+    reset,
     seek(life: ProceduralLife | undefined, layerTimeMs: number) {
+      reset()
       if (!life || life.enabled === false) {
-        if (active) { reset(); active = undefined }
         return
       }
       validateProceduralLife(life)
-      if (!active) active = life
-      else active = life
-      reset()
+      active = life
+      // Capture the current clip sample after the previous offset has been removed.
+      for (const part of channels) {
+        part.rest.position.copy(part.node.position)
+        part.rest.quaternion.copy(part.node.quaternion)
+        part.rest.scale.copy(part.node.scale)
+      }
       const seconds = lifeTimeMs(life, layerTimeMs) / 1000
       const amp = life.amplitude ?? 1
-      const wings = parts.filter(p => p.role === 'wing')
-      const legs = parts.filter(p => p.role === 'leg')
       if (life.mode === 'flap') {
         const beat = Math.sin(seconds * TAU * 2.4)
         if (wings.length) {
@@ -157,7 +165,7 @@ export function bindProceduralLife(root: THREE.Object3D) {
       const wave = Math.sin(seconds * TAU * 1.1)
       const wiggle = Math.sin(seconds * TAU * 2.2)
       if (wings.length || legs.length) {
-        for (const part of [...wings, ...legs]) {
+        for (const part of parts) {
           const side = part.side || 1
           applyEuler(part.node, part.rest, part.role === 'wing'
             ? [0.4 * amp + wave * 0.35 * amp, 0, side * 0.2 * amp]

@@ -108,7 +108,7 @@ export function sampleStorm(storm: StormOptions | undefined, time: number): Stor
     position = [...(a.position ?? position)] as Vec3
     radius = a.radius ?? radius
     if (b) {
-      const t = ease((at - a.at) / Math.max(1, b.at - a.at))
+      const t = ease(clamp01((at - a.at) / Math.max(1, b.at - a.at)))
       intensity = mix(intensity, b.intensity ?? intensity, t)
       position = mixVec(position, (b.position ?? position) as Vec3, t)
       radius = mix(radius, b.radius ?? radius, t)

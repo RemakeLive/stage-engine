@@ -66,3 +66,12 @@ describe('character gaze and reactions', () => {
     expect(project.props.actors[0]!.gaze?.target?.point).toEqual([0, 8, -6])
   })
 })
+
+it('looks straight ahead along the actor’s rotated positive Z axis', () => {
+  for (const yaw of [-45, 45, 90]) {
+    const a = yaw * Math.PI / 180
+    const frame = toFrame({})
+    const result = applyGaze(frame, { x: 0, y: 0, z: 0, yaw }, 5, [Math.sin(a), 4.25, Math.cos(a)], 1)
+    expect(toAngles(result.rotations.head, 'head')[1]).toBeCloseTo(toAngles(frame.rotations.head, 'head')[1])
+  }
+})

@@ -236,6 +236,7 @@ onBeforeUnmount(() => {
 // Track structural changes only. Position/camera/lighting edits feed the live
 // renderer's same arrays and objects, without rebuilding the WebGL context.
 watch(project, () => { void rebuild() })
+watch(() => props.value.storm, () => { void rebuild() })
 watch(() => snapshot([props.value.environment, props.value.background, props.value.skeleton, props.value.renderStyle, props.value.terrain, props.value.shaderPack, !!props.value.atmosphere, !!props.value.atmosphereKeys,
   !!outdoors.value, outdoors.value?.water?.object, outdoors.value?.water?.material, outdoors.value?.dome?.object, outdoors.value?.dome?.material,
   props.value.actors.map(a => [a.id, a.look]),props.value.objects?.filter(o=>o.kind==='model').map(o=>[o.id,o.glb,o.voxel?.plan])]), () => { void rebuild() })

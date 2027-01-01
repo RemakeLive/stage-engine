@@ -1,3 +1,5 @@
+import { Scene } from 'three'
+import { createCompositor } from '../src/rig/compositor.ts'
 import { describe, expect, it } from 'vitest'
 import { createPhysicsWorld, PHYSICS_DT, validateObjectPhysics } from '../src/rig/physics.ts'
 import { fromCatalog } from '../src/project.ts'
@@ -63,4 +65,36 @@ describe('deterministic physics', () => {
     }, 3000, 'Debris')
     expect(project.props.objects![0]!.physics).toEqual({ body: 'dynamic', mass: 0.8, friction: 0.3 })
   })
+})
+
+it('holds the absolute simulation limit across repeated, incremental and reverse seeks', () => {
+  const items: SceneObject[] = [{ id: 'crate', kind: 'box', position: [2, 4, 3], physics: { body: 'dynamic' } }]
+  const world = createPhysicsWorld({ intensity: 1 })
+  const pose = world.sample(items, 180000)
+  expect(world.sample(items, 180000)).toEqual(pose)
+  world.sample(items, 50000)
+  expect(world.sample(items, 180000)).toEqual(pose)
+  expect(world.sample(items, 120000)).toEqual(pose)
+})
+
+it('collides with keyed static geometry at its current position and extent', () => {
+  const items: SceneObject[] = [
+    { id: 'crate', kind: 'box', position: [1, 5, 0], physics: { body: 'dynamic', restitution: 0, linearDamping: 0 } },
+    { id: 'platform', kind: 'box', position: [8, 2, 0], physics: { body: 'static' },
+      keys: [8, 0].map((x, i) => ({ at: i * 250, position: [x, 2, 0], scale: [1 + i * 3, 1, 1], rotation: [0, 0, 0] })) },
+  ]
+  expect(createPhysicsWorld().sample(items, 1000).get('crate')!.position[1]).toBeCloseTo(3)
+})
+
+it('takes a newly dynamic primitive out of a live batch', () => {
+  const items: SceneObject[] = Array.from({ length: 512 }, (_, i) => ({ id: String(i), kind: 'box', position: [i, 4, 0] }))
+  const renderer = createCompositor(new Scene())
+  try {
+    renderer.sync(items, 0)
+    items[0]!.physics = { body: 'dynamic' }
+    const poses = createPhysicsWorld().sample(items, 500)
+    renderer.sync(items, 500, poses)
+    const box = renderer.group.children.find(o => o.userData.stageObjectId === '0')
+    expect(box?.position.y).toBe(poses.get('0')!.position[1])
+  } finally { renderer.dispose() }
 })
