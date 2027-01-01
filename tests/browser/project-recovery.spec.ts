@@ -363,3 +363,68 @@ test('a tab with only unapplied Vue and JSON changes keeps both drafts when anot
   expect(await command(other, 'get_document')).toMatchObject({ name: 'Shared' })
   expect(await stored(page)).toMatchObject({ name: 'Newer' })
 })
+
+test('a scene field losing focus during project replacement belongs to the old document', async ({ page }) => {
+  await page.goto('/#animation')
+  await ready(page)
+  await command(page, 'new_document')
+  const field = page.getByLabel('Nombre de la escena', { exact: true })
+  for (const ids of [['beach-cove', 'beach-basalt', 'beach-cape'], ['main'], ['main'], ['west', 'east'], ['west', 'east']]) {
+    const doc = {
+      version: 1, name: 'Sequence', width: 800, height: 450, components: {},
+      scenes: ids.map(id => ({ id, duration: 8000, layers: [], start: 'manual' })),
+      sequence: { scenes: ids, loop: true },
+    }
+    await field.fill('Previous project')
+    await field.evaluate(async (input: HTMLInputElement, document) => {
+      const { execute } = (window as any).stageControl
+      const opening = execute('set_document', { document })
+      // A pending change event can run before Vue makes the old inspector inert.
+      input.blur()
+      await opening
+    }, doc)
+    const { selection, state } = await command(page, 'get_state')
+    expect(selection.scene).toBe(ids[0])
+    expect(state.scene).toBe(ids[0])
+    await expect(page.locator('main [role=alert]')).toHaveCount(0)
+    await expect(field).toHaveValue(ids[0]!)
+    await command(page, 'seek', { scene: ids.at(-1), time: 1045 })
+    expect((await command(page, 'get_state')).state.scene).toBe(ids.at(-1))
+  }
+})
+
+test('a catalog switch ignores stale scene changes but still validates explicit commands', async ({ page }) => {
+  await page.goto('/#animation')
+  await ready(page)
+  await command(page, 'new_document')
+  const field = page.getByLabel('Nombre de la escena', { exact: true })
+  await field.fill('Old title')
+  await field.evaluate(async (input: HTMLInputElement) => {
+    const { execute } = (window as any).stageControl
+    const opening = execute('load_example', { name: 'presentation' })
+    input.blur()
+    await opening
+  })
+  await expect(page.locator('main [role=alert]')).toHaveCount(0)
+  expect((await command(page, 'get_state')).selection.scene).toBe('cover')
+  await expect(command(page, 'select', { scene: 'main' })).rejects.toThrow('No existe la escena')
+  await command(page, 'select', { scene: 'route' })
+  expect((await command(page, 'get_state')).selection.scene).toBe('route')
+})
+
+test('adding a scene cannot append to or preview in a queued replacement', async ({ page }) => {
+  await page.goto('/#presentation')
+  await ready(page)
+  const replacement = {
+    version: 1, name: 'Next', width: 800, height: 450, components: {},
+    scenes: ['other', 'escena'].map(id => ({ id, duration: 8000, layers: [], start: 'manual' })),
+    sequence: { scenes: ['other', 'escena'], loop: true },
+  }
+  await page.getByRole('button', { name: 'Añadir escena', exact: true }).evaluate(async (button: HTMLButtonElement, document) => {
+    button.click()
+    await (window as any).stageControl.execute('set_document', { document })
+  }, replacement)
+  expect((await command(page, 'get_document')).sequence).toEqual(replacement.sequence)
+  expect((await command(page, 'get_state')).selection.scene).toBe('other')
+  await expect(page.locator('main [role=alert]')).toHaveCount(0)
+})
