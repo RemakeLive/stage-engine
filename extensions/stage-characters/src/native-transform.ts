@@ -9,12 +9,18 @@ const orientation = ([x, y, z]: Vec3) => new Quaternion().setFromEuler(
 // Three's canonical Euler angles can introduce a 360° jump into an animation
 // track. Pick the closest equivalent XYZ angles to the previous drag sample.
 function continuousAngles(q: Quaternion, previous: Vec3): Vec3 {
-  const angles = new Euler().setFromQuaternion(q)
-  const [x, y, z] = [angles.x, angles.y, angles.z].map(MathUtils.radToDeg) as Vec3
+  // Euler.setFromQuaternion collapses Z near (but not at) the pole. Use
+  // both cosine terms so small rotations there still round-trip exactly.
+  const m = new Matrix4().makeRotationFromQuaternion(q).elements
+  const cosine = Math.hypot(m[0], m[4])
+  const y = MathUtils.radToDeg(Math.atan2(m[8], cosine))
   const nearest = (values: Vec3) => values.map((v, i) => v + 360 * Math.round((previous[i]! - v) / 360)) as Vec3
-  if (Math.abs(Math.abs(y) - 90) < 1e-6) {
-    return nearest([x - Math.sign(y) * previous[2], y, previous[2]])
+  if (cosine < 1e-8) {
+    const combined = MathUtils.radToDeg(Math.atan2(m[6], m[5]))
+    return nearest([combined - Math.sign(y) * previous[2], y, previous[2]])
   }
+  const x = MathUtils.radToDeg(Math.atan2(-m[9], m[10]))
+  const z = MathUtils.radToDeg(Math.atan2(-m[4], m[0]))
   const a = nearest([x, y, z])
   const b = nearest([x + 180, 180 - y, z + 180])
   const cost = (v: Vec3) => v.reduce((sum, n, i) => sum + (previous[i]! - n) ** 2, 0)

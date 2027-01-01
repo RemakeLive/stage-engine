@@ -48,6 +48,18 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
       times: api.value.marks(model.value, id.value).map(k => k.at + start.value),
     }
   })
+  // Include every track, even when the cursor moves to another object or layer.
+  const extent = computed(() => {
+    if (!installed.value || !scene.value || scene.value.duration) return
+    let end = 0
+    for (const layer of scene.value.layers) {
+      if (layer.component !== 'Stage3D' || layer.end !== undefined) continue
+      const { objects, shots } = api.value!.readModel(layer)
+      const last = Math.max(shots.at(-1)!.at, ...objects.map(o => o.keys?.at(-1)?.at ?? 0))
+      end = Math.max(end, (layer.start ?? 0) + last)
+    }
+    return end
+  })
   const ratio = computed(() => {
     const layout = studio.layout.value.scenes.find(s => s.id === selection.scene)?.layers.find(l => l.id === selection.layer)
     return (layout?.width || document.value.width) / (layout?.height || document.value.height)
@@ -106,7 +118,7 @@ function workspace(studio: Studio, ui: { embedded: boolean; opened(): void; help
     void run('pause', {}, rev)
     void run('seek', { scene: selection.scene, time: start.value + value }, rev)
   }
-  return { active, installed, es, entering, panel, track, ratio, autoKey, outside, isLocked, playing, layer, key, ui,
+  return { active, installed, extent, es, entering, panel, track, ratio, autoKey, outside, isLocked, playing, layer, key, ui,
     enter, close, edit, seek, select, report }
 }
 

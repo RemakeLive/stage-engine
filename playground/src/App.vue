@@ -469,7 +469,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-show="!wide && !collapsed" id="bottom-panel" class="bottom">
-        <Timeline v-if="bottom === 'time'" :studio="studio" :native-track="native.track.value" />
+        <Timeline v-if="bottom === 'time'" :studio="studio" :native-track="native.track.value" :native-end="native.extent.value" />
         <Mixer v-else-if="bottom === 'audio'" :key="`audio-${studio.projectRevision.value}`" :studio="studio" />
         <Signals v-else :key="studio.projectRevision.value" :studio="studio" />
       </div>

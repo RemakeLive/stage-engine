@@ -97,3 +97,14 @@ test('scale stays local and positive, hidden or singular hierarchies cannot star
   expect(gizmoFrame([{ ...group, keys: [], scale: [1, 0, 1] }, box], 1, 1000)).toBeUndefined()
   expect(gizmoFrame([{ ...group, parent: 'group' }, box], 1, 1000)).toBeUndefined()
 })
+
+test('a stationary rotation at or near a pole never creates an edit', () => {
+  for (const sign of [-1, 1]) {
+    for (const angles of [[0, 90 * sign, 70], [33, 89.99 * sign, 35]] as Vec3[]) {
+      const frame = gizmoFrame([group, { ...box, rotation: angles }], 1, 1000)!
+      const proxy = new Object3D()
+      proxy.quaternion.copy(frame.quaternion)
+      expect(changedTransform(frame.sample, frame.read(proxy, 'rotate')!)).toBe(false)
+    }
+  }
+})

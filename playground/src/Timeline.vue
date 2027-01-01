@@ -9,7 +9,7 @@ import { useKeyframes } from './keyframes.ts'
 import { labelOf } from './colors.ts'
 import type { Studio } from './studio.ts'
 
-const { studio, nativeTrack } = defineProps<{ studio: Studio; nativeTrack?: { name: string; times: number[] } }>()
+const { studio, nativeTrack, nativeEnd } = defineProps<{ studio: Studio; nativeEnd?: number; nativeTrack?: { name: string; times: number[] } }>()
 const { document, selection, run, state, locked, loading, projectRevision } = studio
 const tracks = ref<HTMLElement>()
 watch([tracks, () => selection.scene, () => selection.layer, () => selection.motion], () => {
@@ -28,7 +28,9 @@ const length = computed(() => {
   if (!scene.value) return 0
   if (scene.value.duration) return scene.value.duration
   const ends = scene.value.layers.map(layer => (layer.end ?? (layer.start ?? 0) + Math.max(0, ...timedMotions(layer).map(motion => (motionLength(motion.repeat === 'infinite' ? { ...motion, repeat: 1 } : motion))))))
-  return Math.max(3000, ...ends) + 500
+  const paused = nativeEnd !== undefined && !state.value?.playing
+    ? state.value?.active.findLast(item => item.scene === selection.scene)?.time : undefined
+  return Math.max(Math.ceil(paused ?? 0), Math.max(3000, nativeEnd ?? 0, ...ends) + 500)
 })
 const now = computed(() => {
   const active = state.value?.active.findLast(item => item.scene === scene.value?.id)
