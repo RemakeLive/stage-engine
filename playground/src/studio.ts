@@ -206,7 +206,15 @@ export function createStudio(inFrame = false) {
     })
   }
 
+  async function nativeExtension(next: StageDocument) {
+    if (import.meta.env.VITE_STAGE_3D !== '1' || !next.components.Stage3D) return
+    const bridge = await import('./native3d/bridge.ts')
+    if (bridge.nativeDocument(next)) return bridge
+  }
+
   async function compile(next: StageDocument, sources: string): Promise<StageBundle> {
+    const native = await nativeExtension(next)
+    native?.checkNativeLayers(next)
     // Layout, timing and props affect the document, not the generated component code.
     const cached = loaded && sources === loadedSources ? loaded : undefined
     if (import.meta.env.PROD && !opening && Object.keys(animation.components).every(id => Object.hasOwn(next.components, id))) {
@@ -232,7 +240,7 @@ export function createStudio(inFrame = false) {
     if (warming) await warming
     const active = getCompiler()
     const { default: anime } = await import('../../node_modules/animejs/dist/bundles/anime.esm.min.js?raw')
-    return active.compile(next, { modules: { animejs: anime } })
+    return active.compile(next, { modules: { animejs: anime, ...await native?.playerModules() } })
   }
 
   async function show(next: StageDocument, keepPosition: boolean, edit?: Edit) {
@@ -412,6 +420,20 @@ export function createStudio(inFrame = false) {
   async function commit(next: HistoryEntry, edit?: Edit) {
     // The empty placeholder before the first successful load is not a user document.
     const initialized = !!bundle.value
+    if (edit && next.document.components.Stage3D) {
+      const { name, args } = edit
+      const native = await nativeExtension(next.document)
+      if (native && (name === 'remove_layer' || name === 'remove_scene' || (name === 'update_layer' && args.changes.component))) {
+        native.forgetUnusedAdapter(next.document)
+      }
+      // A complete native prop snapshot uses the existing acknowledged live
+      // update in both directions. Other layers remain mounted during undo.
+      if (native && name === 'update_layer' && args.index === undefined && args.changes.props &&
+        Object.keys(args.changes).length === 1 && findLayer(next.document, args).component === 'Stage3D') {
+        native.readModel(findLayer(next.document, args))
+        next.live = { scene: args.scene, layer: args.layer, kind: 'props' }
+      }
+    }
     const previous = await transition(next, edit)
     if (initialized) past.value = [...past.value, previous].slice(-100)
     future.value = []
@@ -569,6 +591,14 @@ export function createStudio(inFrame = false) {
   }
 
   async function perform(name: string, args: Args) {
+    // Private UI action. Compose two validated edits in one queue item, with
+    // one undo entry and no intermediate project/selection reset.
+    if (name === 'add_stage_3d' && !inFrame && import.meta.env.VITE_STAGE_3D === '1') {
+      const { insertLayer } = await import('./native3d/bridge.ts')
+      const next = insertLayer(document.value, args.scene)
+      await commit({ document: next })
+      return { ok: true }
+    }
     const command = Object.hasOwn(commands, name) ? commands[name]! : undefined
     if (!command) throw new Error(`No existe el comando "${name}"`)
     if (command.remote) throw new Error(`"${name}" requiere el servidor de control JSON o MCP`)

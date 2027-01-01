@@ -1,0 +1,80 @@
+import { Euler, MathUtils, Matrix4, Quaternion, Vector3, type Object3D } from 'three'
+import { sampleObject, type ObjectTransform, type SceneObject } from './rig/compositor.ts'
+import type { Vec3 } from './rig/pose.ts'
+
+const orientation = ([x, y, z]: Vec3) => new Quaternion().setFromEuler(
+  new Euler(MathUtils.degToRad(x), MathUtils.degToRad(y), MathUtils.degToRad(z)),
+)
+
+// Three's canonical Euler angles can introduce a 360° jump into an animation
+// track. Pick the closest equivalent XYZ angles to the previous drag sample.
+function continuousAngles(q: Quaternion, previous: Vec3): Vec3 {
+  const angles = new Euler().setFromQuaternion(q)
+  const [x, y, z] = [angles.x, angles.y, angles.z].map(MathUtils.radToDeg) as Vec3
+  const nearest = (values: Vec3) => values.map((v, i) => v + 360 * Math.round((previous[i]! - v) / 360)) as Vec3
+  if (Math.abs(Math.abs(y) - 90) < 1e-6) {
+    return nearest([x - Math.sign(y) * previous[2], y, previous[2]])
+  }
+  const a = nearest([x, y, z])
+  const b = nearest([x + 180, 180 - y, z + 180])
+  const cost = (v: Vec3) => v.reduce((sum, n, i) => sum + (previous[i]! - n) ** 2, 0)
+  return cost(a) <= cost(b) ? a : b
+}
+
+/**
+ * TransformControls operates on an unparented proxy. Convert positions through
+ * the full sampled parent matrix (including shear). For the orientation axes,
+ * compose rotations only. Decomposing a sheared world matrix as TRS would drift
+ * under rotated, non-uniformly scaled groups. Scale stays in object space.
+ */
+export function gizmoFrame(objects: SceneObject[], index: number, time: number) {
+  const item = objects[index]
+  if (!item || item.visible === false) return
+  const sample = sampleObject(item, time)
+  const parentMatrix = new Matrix4()
+  const parentRotation = new Quaternion()
+  if (item.parent) {
+    const byId = new Map(objects.map(o => [o.id, o]))
+    let id: string | undefined = item.parent
+    while (id) {
+      const parent = byId.get(id)
+      if (parent?.kind !== 'group' || parent.visible === false) return
+      byId.delete(id)
+      const pose = sampleObject(parent, time)
+      const q = orientation(pose.rotation)
+      parentMatrix.premultiply(new Matrix4().compose(new Vector3(...pose.position), q, new Vector3(...pose.scale)))
+      parentRotation.premultiply(q)
+      id = parent.parent
+    }
+  }
+  const determinant = parentMatrix.determinant()
+  if (!Number.isFinite(determinant) || determinant <= 0) return
+  const position = new Vector3(...sample.position).applyMatrix4(parentMatrix)
+  const quaternion = parentRotation.clone().multiply(orientation(sample.rotation)).normalize()
+  const inverse = parentMatrix.invert()
+  const inverseRotation = parentRotation.invert()
+  return {
+    sample,
+    position,
+    quaternion,
+    read(proxy: Object3D, mode: 'translate' | 'rotate' | 'scale', previous = sample): ObjectTransform | undefined {
+      // Copy the untouched channels verbatim, including authored multi-turn rotations.
+      const next = { ...sample }
+      if (mode === 'translate') {
+        next.position = proxy.position.clone().applyMatrix4(inverse).toArray()
+      } else if (mode === 'rotate') {
+        const local = inverseRotation.clone().multiply(proxy.quaternion).normalize()
+        next.rotation = continuousAngles(local, previous.rotation)
+      } else {
+        next.scale = proxy.scale.toArray().map(n => MathUtils.clamp(n, .001, 1000)) as Vec3
+      }
+      const values = [...next.position, ...next.rotation, ...next.scale]
+      if (values.every(n => Number.isFinite(n) && Math.abs(n) <= 1e6)) return next
+    },
+  }
+}
+
+export function changedTransform(a: ObjectTransform, b: ObjectTransform) {
+  return (['position', 'rotation', 'scale'] as const).some(key =>
+    a[key].some((n, i) => Math.abs(n - b[key][i]!) > 1e-8))
+}

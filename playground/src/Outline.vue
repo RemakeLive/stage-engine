@@ -5,10 +5,12 @@ import { computed, ref, watch } from 'vue'
 import type { Scene } from '../../src/index.ts'
 import { labelOf } from './colors.ts'
 import type { Studio } from './studio.ts'
+import { useCanvasWorkspace } from './native3d/useWorkspace.ts'
 
 const { studio } = defineProps<{ studio: Studio }>()
 const emit = defineEmits<{ code: [component: string]; library: [] }>()
 const { document, selection, run, state, locked } = studio
+const native = useCanvasWorkspace()
 const outline = ref<HTMLElement>()
 watch([outline, () => selection.scene, () => selection.layer], () => {
   outline.value?.querySelector('.layer.chosen')?.scrollIntoView({ block: 'nearest' })
@@ -58,6 +60,13 @@ async function addLayer(name: string) {
   const id = free(name, layers.value.map(layer => layer.id))
   const place = selection.scene
   component.value = ''
+  if (name === 'Stage3D' && native.installed.value) {
+    const revision = studio.projectRevision.value
+    if (await run('add_stage_3d', { scene: place }, revision)) {
+      void run('select', { scene: place, layer: layers.value[0]!.id }, revision)
+    }
+    return
+  }
   if (await run('add_layer', { scene: place, layer: { id, component: name } })) run('select', { scene: place, layer: id })
 }
 function drop(kind: 'scene' | 'layer', id: string) {
@@ -76,6 +85,7 @@ function toggleLock(id: string) {
 
 <template>
   <div ref="outline" class="outline" :aria-label="t('Contenido')" role="region">
+    <slot />
     <section>
       <header><h2>{{ t('Escenas') }}</h2><button class="icon" :aria-label="t('Añadir escena')" :title="t('Añadir escena')" @click="addScene"><Plus /></button></header>
       <template v-for="row in document.scenes" :key="row.id">
