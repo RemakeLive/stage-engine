@@ -11,6 +11,18 @@
 
 After **Apply**, save the JSON. In [Stage 3D](./project-api.md) choose **Export Stage** to keep editing and **Export HTML** to play offline. The JSON needs the matching Characters adapter and module. The [experimental lab](./characters.md) also offers **Stage Studio → Export HTML**.
 
+## Use a portrait scene in OBS
+
+For a silent intermission screen, use one 1080 × 1920 scene with `start: 'load'`, `duration: null` and motion based on `useLayer().time`. For example, the phase `(layer.time % 12000) / 12000` repeats every twelve seconds. An indefinite scene alone does not repeat finite motions. Embed fonts and images. Remove audio tracks and sample buttons to avoid visible controls. For an overlay, omit the document background and any opaque full-frame layer.
+
+1. Keep the editable JSON. Export HTML to a stable local path and check the file offline.
+2. Duplicate a test scene in OBS. Add **Browser**, enable **Local file** and select the HTML. Set **Width** to 1080 and **Height** to 1920. Fit the source to a matching portrait canvas. The default transparent browser CSS works for overlays. Put a color source underneath to check alpha.
+3. Start at 30 FPS. Leave page permissions at the minimum. A self-playing file needs no OBS controls, remote server or WebSocket. The exported player's local `stage:signal` event is separate from OBS scene activation.
+4. For continuous playback leave **Shutdown source when not visible** and **Refresh browser source when scene becomes active** off. A hidden browser may throttle animation. Enable refresh to restart on scene activation, or shutdown to release resources while hidden. Reloading can delay the first frame.
+5. Switch away and back twice. Check text, a complete loop, transparency and the first frame during the transition. Monitor rendering lag in OBS Stats before replacing an existing source. After re-exporting, refresh the browser source to load the new file.
+
+The [OBS Browser Source reference](https://obsproject.com/kb/browser-source) describes the embedded Chromium browser and source settings. Test your OBS build separately. The Stage browser test covers offline loading, autoplay, viewport and reload in Chromium.
+
 ## Check HTML offline
 
 1. Open [Yoru](https://remakelive.github.io/stage-engine/#yoru) and choose **Export HTML**. Disconnect networking in the browser and open the downloaded file.
